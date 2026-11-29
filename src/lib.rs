@@ -1,5 +1,7 @@
 //! `atlassian_cli` — Unified Atlassian Jira & Confluence native terminal client (`atlassian` / `confluence` / `conf`).
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub mod adf;
 pub mod atlassian;
 pub mod auth;

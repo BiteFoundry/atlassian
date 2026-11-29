@@ -361,8 +361,10 @@ pub fn build_oauth_authorize_url<S: AsRef<str>>(
     };
     let scope_str = scope_list.join(" ");
 
-    let mut url = Url::parse(&format!("{base}/authorize"))
-        .unwrap_or_else(|_| Url::parse("https://auth.atlassian.com/authorize").unwrap());
+    let mut url = Url::parse(&format!("{base}/authorize")).unwrap_or_else(|_| {
+        Url::parse("https://auth.atlassian.com/authorize")
+            .expect("valid static Atlassian authorize URL")
+    });
     url.query_pairs_mut()
         .append_pair("audience", "api.atlassian.com")
         .append_pair("client_id", client_id.trim())
