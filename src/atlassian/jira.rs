@@ -75,6 +75,16 @@ impl AtlassianClient {
         }
     }
 
+    pub(crate) async fn get_agile_issue_fields(&self, key: &str, fields: &str) -> Result<Value> {
+        let base = self.require_site_url()?;
+        let key = urlencoding::encode(key);
+        let fields = urlencoding::encode(fields);
+        self.get_json(&format!(
+            "{base}/rest/agile/1.0/issue/{key}?fields={fields}"
+        ))
+        .await
+    }
+
     pub async fn list_projects(&self) -> Result<Vec<ProjectSummary>> {
         let base = self.require_site_url()?;
         match self.deployment() {
@@ -1005,11 +1015,6 @@ impl AtlassianClient {
         };
 
         self.put_json_empty(&url, &body).await
-    }
-
-    /// Every comment of the issue (all pages, up to the comment cap).
-    pub async fn list_issue_comments(&self, key: &str) -> Result<Vec<IssueComment>> {
-        Ok(self.list_issue_comments_collected(key).await?.0.items)
     }
 
     /// One page of issue comments plus the total the server reported, when it did.

@@ -113,6 +113,14 @@ impl AtlassianClient {
         .await
     }
 
+    /// Every active and future sprint of the board (all pages, up to the sync cap).
+    pub async fn list_board_sprints(&self, board_id: i64) -> Result<Vec<SprintSummary>> {
+        Ok(self
+            .list_all_board_sprints(board_id, SYNC_SPRINT_CAP)
+            .await?
+            .items)
+    }
+
     /// Every root page of a space, up to "cap".
     pub async fn list_all_space_root_pages(
         &self,
@@ -181,6 +189,11 @@ impl AtlassianClient {
         .await
     }
 
+    /// Every space of the site (all pages, up to the space cap).
+    pub async fn list_all_spaces(&self) -> Result<Vec<SpaceSummary>> {
+        Ok(self.list_all_spaces_collected().await?.items)
+    }
+
     /// Every comment of an issue, up to [COMMENT_CAP], plus the total the server reported.
     pub async fn list_issue_comments_collected(
         &self,
@@ -209,6 +222,11 @@ impl AtlassianClient {
         Ok((collected, total))
     }
 
+    /// Every comment of the issue (all pages, up to the comment cap).
+    pub async fn list_issue_comments(&self, key: &str) -> Result<Vec<IssueComment>> {
+        Ok(self.list_issue_comments_collected(key).await?.0.items)
+    }
+
     /// Every footer comment of a page, up to [COMMENT_CAP].
     pub async fn list_page_comments_collected(&self, page_id: &str) -> Result<Collected<ConfluenceComment>> {
         walk_pages(
@@ -219,6 +237,11 @@ impl AtlassianClient {
         .await
     }
 
+    /// Every footer comment of the page (all pages, up to the comment cap).
+    pub async fn list_page_comments(&self, page_id: &str) -> Result<Vec<ConfluenceComment>> {
+        Ok(self.list_page_comments_collected(page_id).await?.items)
+    }
+
     /// Every attachment of a page, up to [ATTACHMENT_CAP].
     pub async fn list_page_attachments_collected(&self, page_id: &str) -> Result<Collected<AttachmentItem>> {
         walk_pages(
@@ -227,6 +250,11 @@ impl AtlassianClient {
             |cursor| async move { self.list_page_attachments_page(page_id, cursor.as_deref()).await },
         )
         .await
+    }
+
+    /// Every attachment of the page (all pages, up to the attachment cap).
+    pub async fn list_page_attachments(&self, page_id: &str) -> Result<Vec<AttachmentItem>> {
+        Ok(self.list_page_attachments_collected(page_id).await?.items)
     }
 }
 
