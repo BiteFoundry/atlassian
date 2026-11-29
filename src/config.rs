@@ -146,13 +146,6 @@ impl Persona {
             Self::Confluence => "confluence",
         }
     }
-
-    pub fn display_title(self) -> &'static str {
-        match self {
-            Self::Jira => "Atlassian Jira",
-            Self::Confluence => "Atlassian Confluence",
-        }
-    }
 }
 
 /// Target Atlassian deployment flavor.
@@ -233,10 +226,6 @@ impl Default for SiteProfile {
 }
 
 impl SiteProfile {
-    pub fn normalized_site_url(&self) -> String {
-        normalize_base_url(&self.site_url)
-    }
-
     pub fn effective_confluence_root(&self) -> String {
         if !self.confluence_url.trim().is_empty() {
             return normalize_base_url(&self.confluence_url);
@@ -1216,10 +1205,6 @@ pub fn credentials_fallback_path() -> PathBuf {
 
 pub fn drafts_file_path() -> PathBuf {
     config_dir().join("drafts.json")
-}
-
-pub fn drafts_path() -> PathBuf {
-    drafts_file_path()
 }
 
 pub fn cache_db_path(profile: &str) -> PathBuf {

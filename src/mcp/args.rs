@@ -7,9 +7,28 @@ use std::{
 
 use serde_json::{Map, Value};
 
-use crate::atlassian::body::{BodyEdit, SectionReplacement};
+use crate::{
+    atlassian::{
+        body::{BodyEdit, SectionReplacement},
+        AtlassianClient,
+    },
+    config::AppConfig,
+    storage::Storage,
+};
 
-use super::{catalog::tool_catalog, BodyInputs, ASSIGNEE_REQUIRED};
+use super::{
+    catalog::tool_catalog,
+    context::{BodyInputs, ASSIGNEE_REQUIRED},
+};
+
+pub(super) struct McpContext<'a> {
+    pub(super) config: &'a AppConfig,
+    pub(super) client: &'a AtlassianClient,
+    pub(super) storage: &'a Storage,
+    pub(super) args: Args<'a>,
+    pub(super) site_arg: Option<String>,
+    pub(super) scoped_site: Option<String>,
+}
 
 /// Argument names a tool accepts: the properties of its own input schema in [tool_catalog],
 /// the one place they are declared. None for a tool the catalog does not list.

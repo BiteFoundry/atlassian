@@ -228,10 +228,6 @@ impl AppState {
         }
     }
 
-    pub fn image_cache_key(att_id: &str, cols: u16, rows: u16) -> String {
-        format!("{att_id}:{cols}x{rows}")
-    }
-
     pub fn site_display(&self) -> String {
         if let Some(label) = self.active_scope_label() {
             return label;
@@ -754,13 +750,6 @@ impl AppState {
         if let Ok(c) = counts {
             self.cache_counts = c;
         }
-    }
-
-    /// Resets the Issues tab custom JQL / Saved Filter protection flag back to default view mode.
-    pub fn reset_issues_custom_query(&mut self) {
-        self.issues_custom_query = false;
-        self.active_jql_label = None;
-        self.active_jql_site_id = None;
     }
 
     /// Re-reads `my_issues` from SQLite respecting the active `site_scope`, per-site `me_id`,

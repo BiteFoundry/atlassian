@@ -25,7 +25,7 @@ use super::{
         delete_gate, print_edit_preview, print_page_detail, prompt_line, read_body_arg,
         render_attachments_preview, select_attachment,
     },
-    open_client, open_runtime,
+    runtime::{open_client, open_runtime},
 };
 
 pub(super) async fn dispatch_wiki_subcommand(cfg: &AppConfig, command: WikiCommand) -> Result<()> {

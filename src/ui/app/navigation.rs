@@ -745,10 +745,6 @@ impl AppState {
         true
     }
 
-    pub fn open_cross_ref_without_push(&mut self, ui: &mut UiState, target: CrossRefTarget) {
-        self.open_cross_ref_without_push_for_site(ui, None, target);
-    }
-
     pub fn open_cross_ref_without_push_for_site(
         &mut self,
         ui: &mut UiState,

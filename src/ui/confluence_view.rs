@@ -24,10 +24,9 @@ use crate::{
             space_group_key, AppState, CachedLineHit, CachedRenderedDoc, PaneFocus, SpacePaneRow,
             UiState,
         },
+        chrome::{draw_horizontal_hairline, fill_surface, visible_window},
         doc_view::{blocks_or_markdown, render_blocks_with_prefix, truncate_width},
-        draw_horizontal_hairline, fill_surface,
         hitmap::{ButtonId, HitMap, HitTarget},
-        visible_window,
     },
 };
 

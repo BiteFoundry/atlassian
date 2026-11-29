@@ -21,13 +21,11 @@ use crate::{
 };
 
 use super::{
-    apply_site_override,
     args::{DaemonCommand, SharedCommand},
     format::{looks_like_jira_key, select_attachment},
     login::{cmd_login, cmd_logout, cmd_whoami, LoginParams},
-    open_client, open_runtime,
+    runtime::{apply_site_override, open_client, open_runtime, JsonReported},
     sites::{cmd_doctor, cmd_sites},
-    JsonReported,
 };
 
 pub(super) async fn dispatch_shared_command(

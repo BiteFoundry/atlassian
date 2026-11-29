@@ -21,12 +21,11 @@ use crate::{
     models::{IssueDetail, StatusCategory},
     ui::{
         app::{AppState, CachedLineHit, CachedRenderedDoc, PaneFocus, UiState, WorkspaceTab},
+        chrome::{draw_horizontal_hairline, fill_surface, visible_window},
         doc_view::{
             blocks_or_markdown, pad_right_width, render_blocks_with_prefix, truncate_width,
         },
-        draw_horizontal_hairline, fill_surface,
         hitmap::{ButtonId, HitMap, HitTarget},
-        visible_window,
     },
 };
 

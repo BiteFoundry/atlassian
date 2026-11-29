@@ -1,0 +1,266 @@
+//! Action dispatcher for keyboard, mouse, overlays, and workspace tabs.
+
+mod mouse;
+mod navigation;
+mod overlays;
+#[cfg(test)]
+mod tests;
+mod workspace;
+
+use ratatui::layout::Rect;
+
+use crate::ui::{
+    app::{AppState, UiState},
+    hitmap::{ButtonId, HitTarget},
+    keymap::Action,
+    overlays::{
+        self as ui_overlays, comment::CommentTarget, path_input::UploadTarget,
+        settings::SettingsCommand, Overlay, OverlayOutcome,
+    },
+};
+
+pub use self::workspace::apply_settings_command;
+pub use crate::ui::keymap::Action as UiAction;
+
+use self::{
+    mouse::{
+        handle_mouse_click, handle_mouse_right_click, handle_mouse_scroll, record_click, MouseStep,
+    },
+    navigation::{apply_scroll_clamped, handle_inline_text_action},
+    overlays::{
+        apply_html_preview_commands, close_top_overlay_and_save_draft, dispatch_active_overlay,
+        handle_overlay_item_click, try_paste_clipboard_image, OverlayStep,
+    },
+};
+
+/// Dispatches an `Action`; returns `true` when the application should exit.
+pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
+    loop {
+        if action == Action::Quit && !ui.has_overlay() && !ui.accepts_text_input() {
+            return true;
+        }
+
+        // Handle active overlay first (except mouse clicks outside/on items).
+        if !ui.overlays.is_empty() {
+            match dispatch_when_overlay_active(action, app, ui) {
+                OverlayStep::Done => return false,
+                OverlayStep::ReDispatch(next) => {
+                    action = next;
+                    continue;
+                }
+            }
+        }
+
+        // Mouse click dispatch outside overlays.
+        if let Action::MouseClick { row, col } = action {
+            match handle_mouse_click(row, col, app, ui) {
+                MouseStep::Done => return false,
+                MouseStep::Quit => return true,
+                MouseStep::ReDispatch(next) => {
+                    action = next;
+                    continue;
+                }
+            }
+        }
+        if let Action::MouseRightClick { row, col } = action {
+            return handle_mouse_right_click(row, col, app, ui);
+        }
+
+        // Inline text bar input (JQL / Local Filter / Unified Search).
+        // Allow mouse wheel / scroll actions to pass through so results still scroll while typing.
+        if ui.accepts_text_input()
+            && !matches!(
+                action,
+                Action::MouseScroll { .. } | Action::ScrollUp | Action::ScrollDown
+            )
+        {
+            return handle_inline_text_action(action, app, ui);
+        }
+
+        if action == Action::Quit {
+            return true;
+        }
+        if let Action::MouseScroll { delta, row, col } = action {
+            handle_mouse_scroll(delta, row, col, app, ui);
+            return false;
+        }
+
+        let action = match navigation::try_dispatch(action, app, ui) {
+            Ok(quit) => return quit,
+            Err(action) => action,
+        };
+        let action = match overlays::try_dispatch(action, app, ui) {
+            Ok(quit) => return quit,
+            Err(action) => action,
+        };
+        if let Ok(quit) = workspace::try_dispatch(action, app, ui) {
+            return quit;
+        }
+        return false;
+    }
+}
+
+fn dispatch_when_overlay_active(
+    action: Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> OverlayStep {
+    match action {
+        Action::MouseClick { row, col } => {
+            let hit = ui.hitmap.hit(row, col);
+            let is_double_click = hit.is_some_and(|t| record_click(ui, t));
+            match hit {
+                Some(HitTarget::OverlayItem(idx)) => {
+                    if let Some(Overlay::FilePicker(fp)) = ui.overlays.last_mut() {
+                        let was_selected = fp.selected == idx;
+                        fp.select(idx);
+                        if fp.is_selected_directory() || is_double_click || was_selected {
+                            return dispatch_active_overlay(Action::Activate, app, ui);
+                        }
+                        return OverlayStep::Done;
+                    }
+                    return handle_overlay_item_click(idx, app, ui);
+                }
+                Some(HitTarget::OverlayItemToggle(idx)) => {
+                    let outcome = ui.overlays.last_mut().map(|o| o.click_toggle(idx));
+                    if let Some(Overlay::SiteSwitcher(ov)) = ui.overlays.last_mut() {
+                        if let Some(cmd) = ov.take_pending_command() {
+                            if matches!(outcome, Some(OverlayOutcome::Close)) {
+                                ui.pop_overlay();
+                            }
+                            app.apply_site_switcher_command(cmd, ui);
+                            return OverlayStep::Done;
+                        }
+                    }
+                    return OverlayStep::Done;
+                }
+                Some(HitTarget::OverlayField(idx)) => {
+                    if let Some(top) = ui.overlays.last_mut() {
+                        top.click_field(idx);
+                    }
+                    return OverlayStep::Done;
+                }
+                Some(HitTarget::OverlayClose) => {
+                    if let Some(top) = ui.overlays.last_mut() {
+                        top.force_close_if_editing();
+                    }
+                    close_top_overlay_and_save_draft(app, ui);
+                    return OverlayStep::Done;
+                }
+                Some(HitTarget::Button(btn)) => {
+                    if btn == ButtonId::OverlayCancel {
+                        close_top_overlay_and_save_draft(app, ui);
+                        return OverlayStep::Done;
+                    }
+                    if btn == ButtonId::OverlayImageProtocol {
+                        apply_settings_command(SettingsCommand::CycleImageProtocol, app, ui);
+                        if matches!(ui.overlays.last(), Some(Overlay::ImagePreview(_))) {
+                            app.request_load_preview_image(ui);
+                        }
+                        return OverlayStep::Done;
+                    }
+                    return dispatch_active_overlay(
+                        crate::ui::event::button_to_action(btn),
+                        app,
+                        ui,
+                    );
+                }
+                Some(HitTarget::OverlayBody | HitTarget::OverlayScrollArea) => {
+                    let cmds = if let Some(Overlay::HtmlPreview(ov)) = ui.overlays.last_mut() {
+                        ov.handle_mouse_click(row, col);
+                        ov.take_pending_commands()
+                    } else {
+                        Vec::new()
+                    };
+                    apply_html_preview_commands(cmds, app, ui);
+                    return OverlayStep::Done;
+                }
+                _ => {}
+            }
+            // Backdrop click outside any modal closes it (saving drafts if applicable).
+            close_top_overlay_and_save_draft(app, ui);
+            OverlayStep::Done
+        }
+        Action::MouseRightClick { row, col } => {
+            if matches!(ui.overlays.last(), Some(Overlay::ContextMenu(_))) {
+                ui.pop_overlay();
+                let _ = handle_mouse_right_click(row, col, app, ui);
+            }
+            OverlayStep::Done
+        }
+        Action::MouseScroll { delta, .. } if matches!(ui.overlays.last(), Some(Overlay::Help)) => {
+            let max =
+                ui_overlays::help_max_scroll_for(Rect::new(0, 0, ui.term_width, ui.term_height));
+            ui.help_max_scroll = max;
+            ui.help_scroll = apply_scroll_clamped(ui.help_scroll, delta, max);
+            OverlayStep::Done
+        }
+        Action::ScrollUp | Action::PageUp if matches!(ui.overlays.last(), Some(Overlay::Help)) => {
+            let max =
+                ui_overlays::help_max_scroll_for(Rect::new(0, 0, ui.term_width, ui.term_height));
+            ui.help_max_scroll = max;
+            ui.help_scroll = apply_scroll_clamped(ui.help_scroll, -4, max);
+            OverlayStep::Done
+        }
+        Action::ScrollDown | Action::PageDown
+            if matches!(ui.overlays.last(), Some(Overlay::Help)) =>
+        {
+            let max =
+                ui_overlays::help_max_scroll_for(Rect::new(0, 0, ui.term_width, ui.term_height));
+            ui.help_max_scroll = max;
+            ui.help_scroll = apply_scroll_clamped(ui.help_scroll, 4, max);
+            OverlayStep::Done
+        }
+        Action::PasteClipboard => {
+            let image_target = match ui.overlays.last() {
+                Some(Overlay::Comment(ov)) => Some((
+                    ov.site_id.clone(),
+                    match &ov.target {
+                        CommentTarget::Issue(key) => UploadTarget::Issue(key.clone()),
+                        CommentTarget::Page { page_id, .. } => UploadTarget::Page(page_id.clone()),
+                    },
+                )),
+                Some(Overlay::IssueForm(ov)) => ov
+                    .edit_key
+                    .clone()
+                    .map(|key| (ov.site_id.clone(), UploadTarget::Issue(key)))
+                    .or_else(|| app.active_upload_ref(ui)),
+                Some(Overlay::PageForm(ov)) => ov
+                    .edit_page_id
+                    .clone()
+                    .map(|id| (ov.site_id.clone(), UploadTarget::Page(id)))
+                    .or_else(|| app.active_upload_ref(ui)),
+                _ => None,
+            };
+            if matches!(
+                ui.overlays.last(),
+                Some(Overlay::Comment(_) | Overlay::IssueForm(_) | Overlay::PageForm(_))
+            ) && try_paste_clipboard_image(image_target, app, ui)
+            {
+                return OverlayStep::Done;
+            }
+            if let Some(top) = ui.overlays.last_mut() {
+                if top.paste_from_clipboard() {
+                    match top {
+                        Overlay::Assignee(ov) => {
+                            let site = ov.site_id.clone();
+                            let key = ov.project_or_issue_key.clone();
+                            let query = ov.query.text.clone();
+                            app.request_assignable_users(site.as_deref(), &key, &query);
+                        }
+                        Overlay::ThemePicker(picker) => {
+                            if let Some(entry) = picker.selected_entry() {
+                                ui.theme = crate::ui::theme::Theme::from_tokens(&entry.tokens);
+                                ui.wiki_render_cache = None;
+                                ui.issue_render_cache = None;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            OverlayStep::Done
+        }
+        other => dispatch_active_overlay(other, app, ui),
+    }
+}

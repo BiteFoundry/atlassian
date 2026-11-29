@@ -862,10 +862,6 @@ impl Storage {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    pub fn list_recent_pages(&self, limit: usize) -> Result<Vec<PageSummary>> {
-        self.list_recent_pages_for_site(DEFAULT_SITE_ID, limit)
-    }
-
     pub fn list_recent_pages_for_site(
         &self,
         site_id: &str,

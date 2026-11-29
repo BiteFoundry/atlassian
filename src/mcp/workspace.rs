@@ -15,7 +15,10 @@ use crate::{
     sync,
 };
 
-use super::{format_error, normalize_abs_path, resolve_mcp_client, McpContext};
+use super::{
+    args::McpContext,
+    context::{format_error, normalize_abs_path, resolve_mcp_client},
+};
 
 pub(super) async fn list_sites(ctx: &McpContext<'_>) -> Result<Value, String> {
     let config = ctx.config;

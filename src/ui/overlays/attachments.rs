@@ -189,16 +189,6 @@ impl AttachmentsOverlay {
             .is_some_and(|att| img_preview::is_image_attachment(&att.mime_type, &att.filename))
     }
 
-    pub fn is_selected_html(&self) -> bool {
-        self.selected_attachment()
-            .is_some_and(|att| html_preview::is_html_attachment(&att.mime_type, &att.filename))
-    }
-
-    pub fn is_selected_markdown(&self) -> bool {
-        self.selected_attachment()
-            .is_some_and(|att| html_preview::is_markdown_attachment(&att.mime_type, &att.filename))
-    }
-
     pub fn is_selected_markup(&self) -> bool {
         self.selected_attachment().is_some_and(|att| {
             html_preview::is_previewable_markup_attachment(&att.mime_type, &att.filename)

@@ -445,10 +445,6 @@ impl AppState {
         });
     }
 
-    pub fn active_upload_target(&self, ui: &UiState) -> Option<UploadTarget> {
-        self.active_upload_ref(ui).map(|(_, target)| target)
-    }
-
     /// Upload target plus the site it lives on (the selected issue row's site,
     /// or the opened page's site on the Confluence tab).
     pub fn active_upload_ref(&self, ui: &UiState) -> Option<(Option<String>, UploadTarget)> {

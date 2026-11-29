@@ -2,7 +2,9 @@
 
 use serde_json::{json, Value};
 
-use super::{McpOptions, LATEST_PROTOCOL_VERSION, SERVER_NAME, SUPPORTED_PROTOCOL_VERSIONS};
+use super::context::{
+    McpOptions, LATEST_PROTOCOL_VERSION, SERVER_NAME, SUPPORTED_PROTOCOL_VERSIONS,
+};
 
 pub(super) fn initialize_result(message: &Value, options: McpOptions) -> Value {
     let requested = message

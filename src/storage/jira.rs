@@ -1623,10 +1623,6 @@ impl Storage {
         Ok(results)
     }
 
-    pub fn upsert_saved_filters(&self, filters: &[SavedFilter]) -> Result<()> {
-        self.upsert_saved_filters_for_site(DEFAULT_SITE_ID, filters)
-    }
-
     pub fn upsert_saved_filters_for_site(
         &self,
         site_id: &str,

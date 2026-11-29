@@ -18,7 +18,7 @@ use crate::{
     storage::{SiteRecord, Storage},
 };
 
-use super::{format::prompt_line, open_runtime};
+use super::{format::prompt_line, runtime::open_runtime};
 
 pub(super) struct LoginParams {
     pub(super) url: Option<String>,

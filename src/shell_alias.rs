@@ -386,13 +386,6 @@ pub fn default_profile_paths(shell: ShellKind) -> Result<Vec<PathBuf>> {
     }
 }
 
-pub fn default_profile_path(shell: ShellKind) -> Result<PathBuf> {
-    default_profile_paths(shell)?
-        .into_iter()
-        .next()
-        .context("Could not determine default shell profile path")
-}
-
 pub fn find_path_collision(name: &str) -> Option<PathBuf> {
     let path_var = env::var_os("PATH")?;
     let pathext: Vec<String> = if cfg!(windows) {

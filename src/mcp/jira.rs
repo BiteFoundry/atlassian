@@ -13,8 +13,11 @@ use crate::{
 };
 
 use super::{
-    format_error, refresh_mcp_issue_cache, resolve_mcp_client, resolve_mcp_single_site_id,
-    McpContext, ASSIGNEE_REQUIRED, OFFLINE_JQL_ERROR,
+    args::McpContext,
+    context::{
+        format_error, refresh_mcp_issue_cache, resolve_mcp_client, resolve_mcp_single_site_id,
+        ASSIGNEE_REQUIRED, OFFLINE_JQL_ERROR,
+    },
 };
 
 pub(super) async fn list_projects(ctx: &McpContext<'_>) -> Result<Value, String> {

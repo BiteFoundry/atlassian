@@ -881,16 +881,6 @@ impl Theme {
         }
     }
 
-    pub fn quote_style(&self) -> Style {
-        if self.no_color {
-            Style::default().add_modifier(Modifier::ITALIC)
-        } else {
-            Style::default()
-                .fg(self.fg_secondary)
-                .add_modifier(Modifier::ITALIC)
-        }
-    }
-
     /// Native Jira status category lozenge colors adapted across all 5 palettes.
     pub fn status_lozenge_style(&self, category: StatusCategory) -> Style {
         if self.no_color {

@@ -24,7 +24,7 @@ use super::{
         delete_gate, format_kanban_board, print_edit_preview, print_issue_detail, prompt_line,
         read_body_arg, render_attachments_preview, select_attachment,
     },
-    open_client, open_runtime,
+    runtime::{open_client, open_runtime},
 };
 
 pub(super) async fn dispatch_jira_subcommand(

@@ -72,10 +72,6 @@ impl PathInputOverlay {
         }
     }
 
-    pub fn resolved_path(&self) -> PathBuf {
-        expand_path(&self.path.text)
-    }
-
     pub fn click_field(&mut self, _field_idx: usize) {}
 
     /// Pastes a file path from the system clipboard (`Ctrl+V`).

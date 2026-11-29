@@ -269,10 +269,6 @@ pub fn open_memory() -> Result<Storage> {
     })
 }
 
-pub fn init_schema(conn: &Connection) -> Result<()> {
-    init_connection(conn, false)
-}
-
 /// Configures a read-only WAL reader connection for concurrent reads.
 pub(crate) fn init_reader_connection(conn: &Connection) -> Result<()> {
     conn.set_prepared_statement_cache_capacity(64);
