@@ -17,16 +17,6 @@ use crate::{
 };
 
 impl AtlassianClient {
-    pub(crate) async fn get_agile_issue_fields(&self, key: &str, fields: &str) -> Result<Value> {
-        let base = self.require_site_url()?;
-        let key = urlencoding::encode(key);
-        let fields = urlencoding::encode(fields);
-        self.get_json(&format!(
-            "{base}/rest/agile/1.0/issue/{key}?fields={fields}"
-        ))
-        .await
-    }
-
     pub async fn move_issues_to_sprint(
         &self,
         sprint_id: i64,
@@ -278,14 +268,6 @@ impl AtlassianClient {
             has_more,
             next_cursor,
         })
-    }
-
-    /// Every active and future sprint of the board (all pages, up to the sync cap).
-    pub async fn list_board_sprints(&self, board_id: i64) -> Result<Vec<SprintSummary>> {
-        Ok(self
-            .list_all_board_sprints(board_id, super::collect::SYNC_SPRINT_CAP)
-            .await?
-            .items)
     }
 
     pub async fn list_board_issues_page(

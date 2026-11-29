@@ -102,11 +102,6 @@ impl AtlassianClient {
         Ok(self.list_spaces_page(limit, None).await?.items)
     }
 
-    /// Every space of the site (all pages, up to the space cap).
-    pub async fn list_all_spaces(&self) -> Result<Vec<SpaceSummary>> {
-        Ok(self.list_all_spaces_collected().await?.items)
-    }
-
     pub async fn list_space_root_pages_page(
         &self,
         space_id_or_key: &str,
@@ -369,14 +364,6 @@ impl AtlassianClient {
                 Ok(parse_dc_page_summary(&val, &conf_root))
             }
         }
-    }
-
-    /// Every attachment of the page (all pages, up to the attachment cap).
-    pub async fn list_page_attachments(
-        &self,
-        page_id: &str,
-    ) -> Result<Vec<crate::models::AttachmentItem>> {
-        Ok(self.list_page_attachments_collected(page_id).await?.items)
     }
 
     /// One page of a Confluence page's attachments.
@@ -1380,11 +1367,6 @@ impl AtlassianClient {
             has_more,
             next_cursor,
         })
-    }
-
-    /// Every footer comment of the page (all pages, up to the comment cap).
-    pub async fn list_page_comments(&self, page_id: &str) -> Result<Vec<ConfluenceComment>> {
-        Ok(self.list_page_comments_collected(page_id).await?.items)
     }
 
     pub async fn add_page_comment(
