@@ -860,21 +860,46 @@ mod tests {
         (app, ui)
     }
 
+    fn make_stub_rendered_image(
+        width_px: u32,
+        height_px: u32,
+        cols: u16,
+        rows: u16,
+        protocol: TerminalImageProtocol,
+        lines: Vec<Line<'static>>,
+        pixel_payload: Option<String>,
+    ) -> RenderedTerminalImage {
+        let mut png = Vec::new();
+        let img = image::DynamicImage::ImageRgba8(image::RgbaImage::new(1, 1));
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("encode 1x1 test png");
+        let mut rendered = img_preview::render_halfblocks(&png, 1, 1).expect("render 1x1 stub");
+        rendered.width_px = width_px;
+        rendered.height_px = height_px;
+        rendered.cols = cols;
+        rendered.rows = rows;
+        rendered.format_label = "PNG".into();
+        rendered.protocol = protocol;
+        rendered.lines = lines;
+        rendered.pixel_payload = pixel_payload;
+        rendered
+    }
+
     #[tokio::test]
     async fn halfblock_loads_use_the_rendered_image_budget() {
         use crate::ui::app::UiMsg;
 
         let (mut app, mut ui) = make_test_app_and_ui();
-        let image = |size| RenderedTerminalImage {
-            width_px: 384,
-            height_px: 192,
-            cols: 1,
-            rows: 1,
-            format_label: "PNG".into(),
-            protocol: TerminalImageProtocol::Halfblock,
-            lines: vec![Line::raw("▀".repeat(size))],
-            pixel_payload: None,
-            scroll_backing: None,
+        let image = |size| {
+            make_stub_rendered_image(
+                384,
+                192,
+                1,
+                1,
+                TerminalImageProtocol::Halfblock,
+                vec![Line::raw("▀".repeat(size))],
+                None,
+            )
         };
         let size = image(128).approx_heap_bytes();
         app.image_cache = DecodedImageCache::with_limits(size * 2, 64);
@@ -1040,17 +1065,15 @@ mod tests {
         let cache_key = overlay.preview_image_cache_key(cur, area.width, area.height);
         app.pixel_image_cache.insert(
             cache_key.clone(),
-            RenderedTerminalImage {
-                width_px: 320,
-                height_px: 200,
-                cols: 40,
-                rows: 12,
-                format_label: "PNG".to_string(),
-                protocol: proto,
-                lines: Vec::new(),
-                pixel_payload: Some("\x1bP0;1;q\"1;1;10;10#0;2;100;0;0#0!10~\x1b\\".to_string()),
-                scroll_backing: None,
-            },
+            make_stub_rendered_image(
+                320,
+                200,
+                40,
+                12,
+                proto,
+                Vec::new(),
+                Some("\x1bP0;1;q\"1;1;10;10#0;2;100;0;0#0!10~\x1b\\".to_string()),
+            ),
         );
 
         let pending = overlay

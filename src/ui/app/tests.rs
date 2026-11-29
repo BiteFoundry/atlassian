@@ -4,8 +4,7 @@ use crate::{
     atlassian::AtlassianClient,
     auth::{AuthManager, StoredCredentials},
     config::{
-        AppConfig, DensityMode, DeploymentKind, ImageProtocolPreference as ConfigImageProtocol,
-        Persona, SiteProfile,
+        AppConfig, DensityMode, DeploymentKind, ImageProtocolPreference, Persona, SiteProfile,
     },
     img_preview,
     models::{
@@ -682,7 +681,7 @@ fn ui_state_initializes_all_preferences_from_app_config() {
         inline_images: false,
         show_nav_rail: false,
         notify: false,
-        image_protocol: ConfigImageProtocol::Sixel,
+        image_protocol: ImageProtocolPreference::Sixel,
         ..Default::default()
     };
     let ui = UiState::from_config_with_persona(&cfg, Persona::Jira);
