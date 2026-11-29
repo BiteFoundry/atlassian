@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
+  Filters & Issues          │ JQL> ORDER BY updated DESC                             [J] Edit · [Enter] Run · [/] Filter
+────────────────────────────│───────────────────────────────────────────────────────────────────────────────────────────
+ SAVED FILTERS              │▸ ENG-101 — Issue Detail
+▸ My Open Issues            │───────────────────────────────────────────────────────────────────────────────────────────
+  Reported by Me            │ ◆ ENG / ENG-90 / ENG-101
+  Recently Updated          │ Blue/green EU gateway cutover
+  All Open Issues          ╭ Theme Picker (14) ─────────────────────────────────────────────╮w [H: HTML] [Ctrl+F]Attach…
+ ISSUES (8)                │ / Type / to filter themes...                                   │───────────────────────────
+ ▾ Acme Cloud (6)          │  Default (Terminal)       ░░ ██ ██ ██ ░░ [Term]                │
+  ▸ ◆ ENG-101 In Progress  │▶ Midnight Dark            ██ ██ ██ ██ ██ [Dark]                │ra
+      Blue/green EU gateway│  Obsidian Dark            ██ ██ ██ ██ ██ [Dark]                │
+    ◆ ENG-102 To Do        │  Daylight Light           ██ ██ ██ ██ ██ [Light]               │.0
+      Token-bucket GraphQL │  Warm Paper               ██ ██ ██ ██ ██ [Light]               │
+    🐞  ENG-103 To Do       │  Catppuccin Mocha         ██ ██ ██ ██ ██ [Dark]                │
+      Fix FTS5 WAL burst sy│  Catppuccin Latte         ██ ██ ██ ██ ██ [Light]               │
+    ☑ ENG-104 In Progress  │  Tokyo Night              ██ ██ ██ ██ ██ [Dark]                │
+      Cloud OAuth + DC heal│  Gruvbox Dark             ██ ██ ██ ██ ██ [Dark]                │ng canary ramp. See
+    ◆ ENG-105 In Review    │  Gruvbox Light            ██ ██ ██ ██ ██ [Light]               │
+      OTel spans for webhoo│  Nord                     ██ ██ ██ ██ ██ [Dark]                │
+    ◆ ENG-107 Done         │  Dracula                  ██ ██ ██ ██ ██ [Dark]                │
+      Markdown export for W│  Everforest Dark          ██ ██ ██ ██ ██ [Dark]                │
+ ▾ Acme DC (2)             │  Rosé Pine                ██ ██ ██ ██ ██ [Dark]                │
+    ☑ ENG-106 In Review    │                                                                │
+      Rotate SAML certs on │                                                                │
+    ☑ ENG-108 Done         │                                                                │
+      Trim npm binary cold-│                                                                │
+                           │ ↑/↓ Live Preview · Enter Save · / Filter · Esc Revert          │
+                           ╰────────────────────────────────────────────────────────────────╯
+                            │  ☐ ENG-110 Automate DNS weight rollback on 5xx spike
+                            │
+                            │ ▾ Linked Issues & Confluence Pages ([g] to jump)
+                            │  [Confluence] Zero-Downtime Migration Runbook
+                            │
+                            │ ▾ Attachments (2) — [d] Download · [v] Preview
+ [MAIN] [Ctrl+B] Nav · [Tab] Pane · [1-6] Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                            Cozy

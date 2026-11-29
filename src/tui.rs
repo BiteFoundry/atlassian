@@ -1203,6 +1203,17 @@ pub async fn run_with_persona(
     client: AtlassianClient,
     storage: Storage,
 ) -> Result<()> {
+    run_with_persona_and_theme(config, persona, auth, client, storage, None).await
+}
+
+pub async fn run_with_persona_and_theme(
+    config: AppConfig,
+    persona: Persona,
+    auth: AuthManager,
+    client: AtlassianClient,
+    storage: Storage,
+    theme_override: Option<String>,
+) -> Result<()> {
     let (core_tx, mut core_rx) = mpsc::unbounded_channel::<CoreEvent>();
     let (ui_tx, mut ui_rx) = mpsc::unbounded_channel::<UiMsg>();
 
@@ -1221,6 +1232,12 @@ pub async fn run_with_persona(
     };
 
     let mut ui = UiState::from_config_with_persona(&config, persona);
+    ui.theme = ui::theme::Theme::resolve_theme(
+        config.theme,
+        config.theme_name.as_deref(),
+        theme_override.as_deref(),
+        &crate::config::config_dir(),
+    );
     let mut app = AppState::new_with_persona(
         config,
         persona,
@@ -1230,6 +1247,7 @@ pub async fn run_with_persona(
         sync_ctrl.clone(),
         ui_tx,
     );
+    app.cli_theme_override = theme_override;
     app.load_cached_initial();
     app.apply_default_selection(&mut ui);
     app.spawn_bootstrap(&mut ui);

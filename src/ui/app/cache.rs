@@ -186,7 +186,14 @@ impl AppState {
     }
 
     pub fn sync_ui_from_config(&self, ui: &mut UiState) {
-        ui.theme = Theme::detect(self.config.theme);
+        ui.theme = Theme::resolve_theme(
+            self.config.theme,
+            self.config.theme_name.as_deref(),
+            self.cli_theme_override.as_deref(),
+            &crate::config::config_dir(),
+        );
+        ui.wiki_render_cache = None;
+        ui.issue_render_cache = None;
         ui.density = self.config.density;
         ui.show_nav_rail = self.config.show_nav_rail;
         ui.inline_images = self.config.inline_images;

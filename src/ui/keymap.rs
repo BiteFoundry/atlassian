@@ -62,6 +62,7 @@ pub enum Action {
     OpenSiteSwitcher,
     DiscoverCloudSites,
     OpenSettings,
+    OpenThemePicker,
     OpenContextMenu,
     OpenAttachments,
     OpenHelp,
@@ -134,6 +135,10 @@ impl Keymap {
 
         if ctrl && key.code == KeyCode::Char(',') {
             return Some(Action::OpenSettings);
+        }
+
+        if ctrl && matches!(key.code, KeyCode::Char('t') | KeyCode::Char('T')) && !has_overlay {
+            return Some(Action::OpenThemePicker);
         }
 
         if ctrl && matches!(key.code, KeyCode::Char('b') | KeyCode::Char('B')) && !has_overlay {
@@ -417,6 +422,16 @@ mod tests {
                 false
             ),
             Some(Action::OpenSettings)
+        );
+        assert_eq!(
+            km.resolve(
+                ctrl(KeyCode::Char('t')),
+                WorkspaceTab::Board,
+                PaneFocus::Main,
+                false,
+                false
+            ),
+            Some(Action::OpenThemePicker)
         );
         assert_eq!(
             km.resolve(

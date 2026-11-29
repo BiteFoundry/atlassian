@@ -68,6 +68,7 @@ pub enum OverlayKind {
     CommandPalette,
     SiteSwitcher,
     Settings,
+    ThemePicker,
     ContextMenu,
     Attachments,
     Help,
@@ -98,6 +99,7 @@ pub enum Overlay {
     CommandPalette(CommandPalette),
     SiteSwitcher(SiteSwitcherOverlay),
     Settings(SettingsOverlay),
+    ThemePicker(Box<bitefoundry_theme::ThemePickerState>),
     ContextMenu(ContextMenuOverlay),
     Attachments(AttachmentsOverlay),
     Help,
@@ -121,6 +123,7 @@ impl Overlay {
             Overlay::CommandPalette(_) => OverlayKind::CommandPalette,
             Overlay::SiteSwitcher(_) => OverlayKind::SiteSwitcher,
             Overlay::Settings(_) => OverlayKind::Settings,
+            Overlay::ThemePicker(_) => OverlayKind::ThemePicker,
             Overlay::ContextMenu(_) => OverlayKind::ContextMenu,
             Overlay::Attachments(_) => OverlayKind::Attachments,
             Overlay::Help => OverlayKind::Help,
@@ -159,6 +162,7 @@ impl Overlay {
     pub fn accepts_text(&self) -> bool {
         match self {
             Overlay::HtmlPreview(o) => o.is_editing_input(),
+            Overlay::ThemePicker(picker) => picker.filter_active,
             Overlay::Assignee(_)
             | Overlay::IssueForm(_)
             | Overlay::PageForm(_)
@@ -193,6 +197,19 @@ impl Overlay {
             Overlay::FilePicker(o) => o.paste_from_clipboard(),
             Overlay::CommandPalette(o) => o.paste_from_clipboard(),
             Overlay::SiteSwitcher(o) => o.paste_from_clipboard(),
+            Overlay::ThemePicker(picker) => {
+                let Some(text) = read_clipboard_text() else {
+                    return false;
+                };
+                let cleaned = sanitize_single_line(&text);
+                if cleaned.is_empty() {
+                    return false;
+                }
+                for ch in cleaned.chars() {
+                    picker.push_filter_char(ch);
+                }
+                true
+            }
             _ => false,
         }
     }
@@ -208,6 +225,11 @@ impl Overlay {
             Overlay::CommandPalette(o) => o.select(index),
             Overlay::SiteSwitcher(o) => o.select(index),
             Overlay::Settings(o) => o.select(index),
+            Overlay::ThemePicker(picker) => {
+                if index < picker.filtered.len() {
+                    picker.selected = index;
+                }
+            }
             Overlay::ContextMenu(o) => o.select(index),
             Overlay::Attachments(o) => o.select(index),
             Overlay::IssueForm(_)
@@ -275,6 +297,49 @@ impl Overlay {
             Overlay::CommandPalette(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
             Overlay::SiteSwitcher(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
             Overlay::Settings(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
+            Overlay::ThemePicker(picker) => match scroll_as_move.as_ref().unwrap_or(action) {
+                Action::MoveUp | Action::CursorUp => {
+                    picker.move_up();
+                    OverlayOutcome::Handled
+                }
+                Action::MoveDown | Action::CursorDown => {
+                    picker.move_down();
+                    OverlayOutcome::Handled
+                }
+                Action::PageUp => {
+                    picker.page_up(8);
+                    OverlayOutcome::Handled
+                }
+                Action::PageDown => {
+                    picker.page_down(8);
+                    OverlayOutcome::Handled
+                }
+                Action::Input('/') if !picker.filter_active => {
+                    picker.filter_active = true;
+                    OverlayOutcome::Handled
+                }
+                Action::Input(ch) if picker.filter_active => {
+                    picker.push_filter_char(*ch);
+                    OverlayOutcome::Handled
+                }
+                Action::Backspace if picker.filter_active || !picker.query.is_empty() => {
+                    picker.pop_filter_char();
+                    OverlayOutcome::Handled
+                }
+                Action::Activate | Action::Submit => {
+                    picker.confirm();
+                    OverlayOutcome::Close
+                }
+                Action::CloseOverlay => {
+                    if picker.filter_active || !picker.query.is_empty() {
+                        picker.clear_filter();
+                        OverlayOutcome::Handled
+                    } else {
+                        OverlayOutcome::Close
+                    }
+                }
+                _ => OverlayOutcome::Handled,
+            },
             Overlay::ContextMenu(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
             Overlay::Attachments(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
             Overlay::Confirm(o) => o.handle(action),
@@ -314,6 +379,19 @@ impl Overlay {
             Overlay::CommandPalette(o) => o.draw(frame, area, app, ui, hitmap),
             Overlay::SiteSwitcher(o) => o.draw(frame, area, app, ui, hitmap),
             Overlay::Settings(o) => o.draw(frame, area, app, ui, hitmap),
+            Overlay::ThemePicker(picker) => {
+                if area.width >= 12 && area.height >= 6 {
+                    let modal_w = area.width.saturating_sub(4).clamp(36.min(area.width), 66);
+                    let modal_h = area.height.saturating_sub(2).clamp(10.min(area.height), 22);
+                    let modal_x = area.x + area.width.saturating_sub(modal_w) / 2;
+                    let modal_y = area.y + area.height.saturating_sub(modal_h) / 2;
+                    hitmap.add(
+                        Rect::new(modal_x, modal_y, modal_w, modal_h),
+                        HitTarget::OverlayBody,
+                    );
+                }
+                bitefoundry_theme::draw_theme_picker(frame, area, picker, &ui.theme.to_tokens());
+            }
             Overlay::ContextMenu(o) => o.draw(frame, area, app, ui, hitmap),
             Overlay::Attachments(o) => o.draw(frame, area, app, ui, hitmap),
             Overlay::Confirm(o) => o.draw(frame, area, app, ui, hitmap),

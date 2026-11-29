@@ -464,7 +464,12 @@ impl UiState {
         Self {
             active_tab,
             focus: PaneFocus::Main,
-            theme: Theme::detect(config.theme),
+            theme: Theme::resolve_theme(
+                config.theme,
+                config.theme_name.as_deref(),
+                None,
+                &crate::config::config_dir(),
+            ),
             density: config.density,
             notify: config.notify,
             graphics_caps,
