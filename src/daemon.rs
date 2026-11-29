@@ -4,31 +4,29 @@
 //! loopback TCP fallback), broadcast `CoreEvent` streaming to attached TUI clients, and `SyncCommand` forwarding.
 
 use std::{
-    fs::{self, OpenOptions},
-    io::{self, Write},
-    net::SocketAddr,
-    path::{Path, PathBuf},
-    pin::Pin,
-    process::Stdio,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
     },
-    task::{Context as TaskContext, Poll},
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
-use anyhow::{anyhow, bail, Context, Result};
-use rand::RngCore;
-use serde::{Deserialize, Serialize};
-#[cfg(any(unix, windows))]
-use sha2::{Digest, Sha256};
-use tokio::{
-    io::{
-        AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt,
-        BufReader, ReadBuf,
+use anyhow::{bail, Context, Result};
+use bitefoundry_runtime::{
+    constant_time_eq,
+    daemon::{
+        bind_ipc_listener, cleanup_owned_state_file, cleanup_stale_files, connect_ipc,
+        generate_ipc_secret, is_scope_compatible, is_stale_connect_error, probe_endpoint_fast,
+        read_json_or_clean, read_limited_line, spawn_detached_self, wait_for_file_removal,
+        write_json_line, write_secret_file_atomic, AttachedClientGuard, DaemonPaths,
+        FastProbeResult, IpcStream, IpcTransportConfig, StartupLockGuard,
+        DEFAULT_IPC_CONNECT_TIMEOUT, DEFAULT_STARTUP_POLL_INTERVAL, DEFAULT_STARTUP_WAIT_TIMEOUT,
+        DEFAULT_STOP_POLL_INTERVAL, DEFAULT_STOP_WAIT_TIMEOUT, DEFAULT_TUI_CONNECT_TIMEOUT,
     },
-    net::{TcpListener, TcpStream},
+};
+use serde::{Deserialize, Serialize};
+use tokio::{
+    io::{AsyncWrite, BufReader},
     sync::{broadcast, mpsc, watch},
 };
 
@@ -44,17 +42,20 @@ use crate::{
     sync::{self, SyncCommand, SyncController, POLL_RETRY_SUMMARY},
 };
 
-const IPC_CONNECT_TIMEOUT: Duration = Duration::from_millis(400);
-const TUI_CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
-const FAST_TCP_PROBE_TIMEOUT: Duration = Duration::from_millis(25);
-const IPC_WRITE_TIMEOUT: Duration = Duration::from_secs(3);
-const MAX_IPC_FRAME_BYTES: usize = 4 * 1024 * 1024;
-const STARTUP_WAIT_TIMEOUT: Duration = Duration::from_secs(3);
-const STARTUP_POLL_INTERVAL: Duration = Duration::from_millis(60);
-const STOP_WAIT_TIMEOUT: Duration = Duration::from_millis(1500);
-const STOP_POLL_INTERVAL: Duration = Duration::from_millis(30);
-const LOCK_STALE_AGE: Duration = Duration::from_secs(5);
 const BROADCAST_CAPACITY: usize = 256;
+
+fn ipc_config() -> IpcTransportConfig {
+    IpcTransportConfig::new("atlassian-cli", "atlassian-daemon.sock")
+}
+
+fn daemon_paths_for_config(cfg: &AppConfig) -> DaemonPaths {
+    let profile = if cfg.profile.trim().is_empty() {
+        "default"
+    } else {
+        cfg.profile.trim()
+    };
+    DaemonPaths::prefixed(crate::config::data_dir(profile), "atlassian")
+}
 
 /// Per-site synchronization status reported inside `DaemonStatus`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -104,33 +105,6 @@ struct DaemonRuntimeInfo {
     site_url: String,
     started_at_unix: u64,
     started_at: String,
-}
-
-#[derive(Debug, Clone)]
-struct DaemonPaths {
-    #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
-    data_dir: PathBuf,
-    state_file: PathBuf,
-    lock_file: PathBuf,
-}
-
-impl DaemonPaths {
-    fn from_data_dir(dir: &Path) -> Self {
-        Self {
-            data_dir: dir.to_path_buf(),
-            state_file: dir.join("atlassian-daemon.json"),
-            lock_file: dir.join("atlassian-daemon.lock"),
-        }
-    }
-
-    fn for_config(cfg: &AppConfig) -> Self {
-        let profile = if cfg.profile.trim().is_empty() {
-            "default"
-        } else {
-            cfg.profile.trim()
-        };
-        Self::from_data_dir(&crate::config::data_dir(profile))
-    }
 }
 
 /// Serde-serializable wire representation of `CoreEvent` so IPC framing requires no edits to `models.rs`.
@@ -491,595 +465,20 @@ impl DaemonSharedState {
     }
 }
 
-struct AttachedClientGuard {
-    counter: Arc<AtomicUsize>,
-}
-
-impl AttachedClientGuard {
-    fn acquire(counter: &Arc<AtomicUsize>) -> Self {
-        counter.fetch_add(1, Ordering::SeqCst);
-        Self {
-            counter: Arc::clone(counter),
-        }
-    }
-}
-
-impl Drop for AttachedClientGuard {
-    fn drop(&mut self) {
-        self.counter.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-struct StartupLockGuard {
-    path: PathBuf,
-}
-
-impl StartupLockGuard {
-    async fn acquire(path: &Path) -> Result<Self> {
-        ensure_parent(path)?;
-        let deadline = Instant::now() + Duration::from_secs(3);
-        let unavailable = |err: &io::Error| {
-            anyhow!(
-                "Could not acquire daemon startup lock {}: another process holds it or it cannot be removed ({err}). Delete the file manually or retry.",
-                path.display()
-            )
-        };
-        let mut removed_after_deadline = false;
-        loop {
-            match OpenOptions::new().write(true).create_new(true).open(path) {
-                Ok(mut file) => {
-                    let _ = writeln!(file, "{}", std::process::id());
-                    return Ok(Self {
-                        path: path.to_path_buf(),
-                    });
-                }
-                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
-                    if removed_after_deadline {
-                        return Err(unavailable(&err));
-                    }
-                    if let Ok(meta) = fs::metadata(path) {
-                        if let Ok(modified) = meta.modified() {
-                            // A stale lock that cannot be removed falls through to the sleep below.
-                            if SystemTime::now()
-                                .duration_since(modified)
-                                .unwrap_or_default()
-                                >= LOCK_STALE_AGE
-                                && fs::remove_file(path).is_ok()
-                            {
-                                continue;
-                            }
-                        }
-                    }
-                    if Instant::now() >= deadline {
-                        // One removal and one more `create_new`; never retry without yielding.
-                        match fs::remove_file(path) {
-                            Ok(()) => {}
-                            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                            Err(err) => return Err(unavailable(&err)),
-                        }
-                        removed_after_deadline = true;
-                        continue;
-                    }
-                    tokio::time::sleep(Duration::from_millis(40)).await;
-                }
-                Err(err) => {
-                    return Err(err).with_context(|| {
-                        format!(
-                            "Failed to create daemon startup lock file: {}",
-                            path.display()
-                        )
-                    });
-                }
-            }
-        }
-    }
-}
-
-impl Drop for StartupLockGuard {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
-}
-
-enum IpcListener {
-    Tcp(TcpListener),
-    #[cfg(unix)]
-    Unix(tokio::net::UnixListener),
-    #[cfg(windows)]
-    Pipe {
-        name: String,
-        server: tokio::net::windows::named_pipe::NamedPipeServer,
-    },
-}
-
-impl IpcListener {
-    async fn accept(&mut self) -> io::Result<IpcStream> {
-        match self {
-            IpcListener::Tcp(listener) => {
-                let (stream, _) = listener.accept().await?;
-                let _ = stream.set_nodelay(true);
-                Ok(IpcStream::Tcp(stream))
-            }
-            #[cfg(unix)]
-            IpcListener::Unix(listener) => {
-                let (stream, _) = listener.accept().await?;
-                Ok(IpcStream::Unix(stream))
-            }
-            #[cfg(windows)]
-            IpcListener::Pipe { name, server } => {
-                server.connect().await?;
-                let next_server =
-                    tokio::net::windows::named_pipe::ServerOptions::new().create(name.as_str())?;
-                let connected = std::mem::replace(server, next_server);
-                Ok(IpcStream::PipeServer(connected))
-            }
-        }
-    }
-}
-
-enum IpcStream {
-    Tcp(TcpStream),
-    #[cfg(unix)]
-    Unix(tokio::net::UnixStream),
-    #[cfg(windows)]
-    PipeServer(tokio::net::windows::named_pipe::NamedPipeServer),
-    #[cfg(windows)]
-    PipeClient(tokio::net::windows::named_pipe::NamedPipeClient),
-}
-
-impl AsyncRead for IpcStream {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut TaskContext<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        match &mut *self {
-            IpcStream::Tcp(s) => Pin::new(s).poll_read(cx, buf),
-            #[cfg(unix)]
-            IpcStream::Unix(s) => Pin::new(s).poll_read(cx, buf),
-            #[cfg(windows)]
-            IpcStream::PipeServer(s) => Pin::new(s).poll_read(cx, buf),
-            #[cfg(windows)]
-            IpcStream::PipeClient(s) => Pin::new(s).poll_read(cx, buf),
-        }
-    }
-}
-
-impl AsyncWrite for IpcStream {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut TaskContext<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        match &mut *self {
-            IpcStream::Tcp(s) => Pin::new(s).poll_write(cx, buf),
-            #[cfg(unix)]
-            IpcStream::Unix(s) => Pin::new(s).poll_write(cx, buf),
-            #[cfg(windows)]
-            IpcStream::PipeServer(s) => Pin::new(s).poll_write(cx, buf),
-            #[cfg(windows)]
-            IpcStream::PipeClient(s) => Pin::new(s).poll_write(cx, buf),
-        }
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
-        match &mut *self {
-            IpcStream::Tcp(s) => Pin::new(s).poll_flush(cx),
-            #[cfg(unix)]
-            IpcStream::Unix(s) => Pin::new(s).poll_flush(cx),
-            #[cfg(windows)]
-            IpcStream::PipeServer(s) => Pin::new(s).poll_flush(cx),
-            #[cfg(windows)]
-            IpcStream::PipeClient(s) => Pin::new(s).poll_flush(cx),
-        }
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
-        match &mut *self {
-            IpcStream::Tcp(s) => Pin::new(s).poll_shutdown(cx),
-            #[cfg(unix)]
-            IpcStream::Unix(s) => Pin::new(s).poll_shutdown(cx),
-            #[cfg(windows)]
-            IpcStream::PipeServer(s) => Pin::new(s).poll_shutdown(cx),
-            #[cfg(windows)]
-            IpcStream::PipeClient(s) => Pin::new(s).poll_shutdown(cx),
-        }
-    }
-}
-
-fn ensure_parent(path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("Failed to create directory: {}", parent.display()))?;
-    }
-    Ok(())
-}
-
-fn generate_secret() -> String {
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    crate::encode_hex(bytes)
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
-fn is_profile_compatible(expected_profile: &str, actual_profile: &str) -> bool {
-    let expected = expected_profile.trim();
-    let actual = actual_profile.trim();
-    if expected.is_empty() || actual.is_empty() {
-        return true;
-    }
-    expected == actual
-}
-
-fn write_secret_file_atomic(path: &Path, data: &[u8]) -> Result<()> {
-    ensure_parent(path)?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| anyhow!("Invalid state file path: {}", path.display()))?;
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("atlassian-daemon.json");
-    let tmp = parent.join(format!(".{file_name}.tmp.{}", std::process::id()));
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)
-            .with_context(|| format!("Failed to create temporary state file: {}", tmp.display()))?;
-        file.write_all(data)
-            .with_context(|| format!("Failed to write temporary state file: {}", tmp.display()))?;
-        file.sync_all()
-            .with_context(|| format!("Failed to sync temporary state file: {}", tmp.display()))?;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600)).with_context(|| {
-            format!("Failed to set permissions on state file: {}", tmp.display())
-        })?;
-    }
-
-    #[cfg(not(unix))]
-    {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&tmp)
-            .with_context(|| format!("Failed to create temporary state file: {}", tmp.display()))?;
-        file.write_all(data)
-            .with_context(|| format!("Failed to write temporary state file: {}", tmp.display()))?;
-        file.sync_all()
-            .with_context(|| format!("Failed to sync temporary state file: {}", tmp.display()))?;
-    }
-
-    if let Err(err) = fs::rename(&tmp, path) {
-        if path.exists() {
-            fs::remove_file(path).with_context(|| {
-                format!("Failed to replace existing state file: {}", path.display())
-            })?;
-            fs::rename(&tmp, path).with_context(|| {
-                format!("Failed to atomically save state file: {}", path.display())
-            })?;
-        } else {
-            let _ = fs::remove_file(&tmp);
-            return Err(err)
-                .with_context(|| format!("Failed to save state file: {}", path.display()));
-        }
-    }
-    Ok(())
-}
-
-fn read_runtime_info_or_clean(paths: &DaemonPaths) -> Option<DaemonRuntimeInfo> {
-    let raw = fs::read(&paths.state_file).ok()?;
-    match serde_json::from_slice::<DaemonRuntimeInfo>(&raw) {
-        Ok(info) => Some(info),
-        Err(_) => {
-            let _ = fs::remove_file(&paths.state_file);
-            None
-        }
-    }
-}
-
-fn cleanup_stale_files(paths: &DaemonPaths, info: Option<&DaemonRuntimeInfo>) {
-    let _ = fs::remove_file(&paths.state_file);
-    #[cfg(unix)]
-    if let Some(meta) = info {
-        if meta.transport == "unix" && !meta.endpoint.is_empty() {
-            let _ = fs::remove_file(&meta.endpoint);
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = info;
-}
-
-fn cleanup_owned_files(paths: &DaemonPaths, our_secret: &str, sock_path: Option<&Path>) {
-    if let Ok(raw) = fs::read(&paths.state_file) {
-        if let Ok(info) = serde_json::from_slice::<DaemonRuntimeInfo>(&raw) {
-            if constant_time_eq(info.secret.as_bytes(), our_secret.as_bytes()) {
-                let _ = fs::remove_file(&paths.state_file);
-            }
-        }
-    }
-    #[cfg(unix)]
-    if let Some(path) = sock_path {
-        let _ = fs::remove_file(path);
-    }
-    #[cfg(not(unix))]
-    let _ = sock_path;
-}
-
-#[cfg(any(unix, windows, test))]
-fn data_dir_short_hash(data_dir: &Path) -> String {
-    let canonical = crate::config::canonicalize_existing_ancestor(data_dir);
-    let mut hasher = Sha256::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        hasher.update(canonical.as_os_str().as_bytes());
-    }
-    #[cfg(not(unix))]
-    {
-        hasher.update(canonical.to_string_lossy().as_bytes());
-    }
-    let digest = crate::encode_hex(hasher.finalize());
-    digest[..12].to_string()
-}
-
-#[cfg(any(unix, test))]
-fn path_byte_len(path: &Path) -> usize {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        path.as_os_str().as_bytes().len()
-    }
-    #[cfg(not(unix))]
-    {
-        path.to_string_lossy().len()
-    }
-}
-
-#[cfg(windows)]
-fn select_windows_pipe_name(data_dir: &Path) -> String {
-    let short_hash = data_dir_short_hash(data_dir);
-    format!(r"\\.\pipe\atlassian-cli-daemon-{short_hash}")
-}
-
-#[cfg(any(unix, test))]
-fn select_unix_socket_path_with_xdg(data_dir: &Path, xdg_runtime_dir: Option<&str>) -> PathBuf {
-    let candidate = data_dir.join("atlassian-daemon.sock");
-    if path_byte_len(&candidate) <= 90 {
-        return candidate;
-    }
-
-    let short_hash = data_dir_short_hash(data_dir);
-
-    if let Some(trimmed) = xdg_runtime_dir.map(str::trim).filter(|s| !s.is_empty()) {
-        let xdg_candidate = PathBuf::from(trimmed)
-            .join("atlassian-cli")
-            .join(format!("daemon-{short_hash}.sock"));
-        if path_byte_len(&xdg_candidate) <= 90 {
-            return xdg_candidate;
-        }
-    }
-
-    PathBuf::from(format!(
-        "/tmp/atlassian-cli-{short_hash}/atlassian-daemon.sock"
-    ))
-}
-
-#[cfg(unix)]
-fn select_unix_socket_path(data_dir: &Path) -> PathBuf {
-    let xdg = std::env::var("XDG_RUNTIME_DIR").ok();
-    select_unix_socket_path_with_xdg(data_dir, xdg.as_deref())
-}
-
-#[cfg(unix)]
-fn ensure_unix_socket_dir(sock_path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    if let Some(parent) = sock_path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("Failed to create socket directory: {}", parent.display()))?;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).with_context(|| {
-            format!(
-                "Failed to set permissions on socket directory: {}",
-                parent.display()
-            )
-        })?;
-    }
-    Ok(())
-}
-
-#[cfg_attr(not(any(unix, windows)), allow(unused_variables))]
-async fn bind_ipc_listener(
-    paths: &DaemonPaths,
-) -> Result<(IpcListener, String, String, Option<PathBuf>)> {
-    #[cfg(windows)]
-    {
-        let pipe_name = select_windows_pipe_name(&paths.data_dir);
-        if let Ok(server) = tokio::net::windows::named_pipe::ServerOptions::new()
-            .first_pipe_instance(true)
-            .create(&pipe_name)
-        {
-            return Ok((
-                IpcListener::Pipe {
-                    name: pipe_name.clone(),
-                    server,
-                },
-                "pipe".to_string(),
-                pipe_name,
-                None,
-            ));
-        }
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let sock_path = select_unix_socket_path(&paths.data_dir);
-        if ensure_unix_socket_dir(&sock_path).is_ok() {
-            if sock_path.exists() {
-                if std::os::unix::net::UnixStream::connect(&sock_path).is_ok() {
-                    bail!("Daemon socket is already active: {}", sock_path.display());
-                }
-                let _ = fs::remove_file(&sock_path);
-            }
-            if let Ok(listener) = tokio::net::UnixListener::bind(&sock_path) {
-                let _ = fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600));
-                let endpoint = sock_path.to_string_lossy().into_owned();
-                return Ok((
-                    IpcListener::Unix(listener),
-                    "unix".to_string(),
-                    endpoint,
-                    Some(sock_path),
-                ));
-            }
-        }
-    }
-
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .context("Failed to bind local IPC TCP listener")?;
-    let endpoint = listener
-        .local_addr()
-        .context("Failed to get local IPC TCP address")?
-        .to_string();
-    Ok((
-        IpcListener::Tcp(listener),
-        "tcp".to_string(),
-        endpoint,
-        None,
-    ))
-}
-
-async fn connect_ipc(transport: &str, endpoint: &str, timeout: Duration) -> Result<IpcStream> {
-    match transport {
-        #[cfg(windows)]
-        "pipe" => {
-            if !endpoint.starts_with(r"\\.\pipe\atlassian-cli-daemon-") {
-                bail!("Invalid Atlassian daemon pipe endpoint: {endpoint}");
-            }
-            let deadline = Instant::now() + timeout;
-            loop {
-                match tokio::net::windows::named_pipe::ClientOptions::new().open(endpoint) {
-                    Ok(client) => return Ok(IpcStream::PipeClient(client)),
-                    Err(err) if err.raw_os_error() == Some(231) && Instant::now() < deadline => {
-                        tokio::time::sleep(Duration::from_millis(10)).await;
-                    }
-                    Err(err) => {
-                        return Err(err)
-                            .with_context(|| format!("Named pipe connection failed: {endpoint}"));
-                    }
-                }
-            }
-        }
-        #[cfg(unix)]
-        "unix" => {
-            let stream = tokio::time::timeout(timeout, tokio::net::UnixStream::connect(endpoint))
-                .await
-                .context("Unix socket connection timed out")?
-                .context("Unix socket connection failed")?;
-            Ok(IpcStream::Unix(stream))
-        }
-        "tcp" => {
-            let addr: SocketAddr = endpoint
-                .parse()
-                .with_context(|| format!("Invalid TCP endpoint: {endpoint}"))?;
-            if !addr.ip().is_loopback() {
-                bail!("Refusing to connect to non-loopback IPC address for security: {endpoint}");
-            }
-            let connect_timeout = if cfg!(windows) {
-                timeout.max(Duration::from_millis(2_500))
-            } else {
-                timeout
-            };
-            let stream = tokio::time::timeout(connect_timeout, TcpStream::connect(addr))
-                .await
-                .context("TCP IPC connection timed out")?
-                .context("TCP IPC connection failed")?;
-            let _ = stream.set_nodelay(true);
-            Ok(IpcStream::Tcp(stream))
-        }
-        other => bail!("Unsupported IPC transport: {other}"),
-    }
-}
-
-fn is_stale_connect_error(err: &anyhow::Error) -> bool {
-    err.chain().any(|cause| {
-        cause.downcast_ref::<io::Error>().is_some_and(|io_err| {
-            matches!(
-                io_err.kind(),
-                io::ErrorKind::ConnectionRefused
-                    | io::ErrorKind::NotFound
-                    | io::ErrorKind::AddrNotAvailable
-            )
-        })
-    })
-}
-
-async fn read_limited_line<R: AsyncBufRead + Unpin>(reader: &mut R) -> io::Result<Option<String>> {
-    let mut line = String::new();
-    let mut limited = reader.take(MAX_IPC_FRAME_BYTES as u64 + 1);
-    let n = limited.read_line(&mut line).await?;
-    if n == 0 {
-        return Ok(None);
-    }
-    if line.len() > MAX_IPC_FRAME_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "IPC frame exceeds 4 MiB limit",
-        ));
-    }
-    if line.ends_with('\n') {
-        line.pop();
-        if line.ends_with('\r') {
-            line.pop();
-        }
-    }
-    Ok(Some(line))
-}
-
-async fn write_json_line<W: AsyncWrite + Unpin, T: Serialize>(
-    writer: &mut W,
-    frame: &T,
-) -> Result<()> {
-    let mut bytes = serde_json::to_vec(frame)?;
-    bytes.push(b'\n');
-    tokio::time::timeout(IPC_WRITE_TIMEOUT, async {
-        writer.write_all(&bytes).await?;
-        writer.flush().await?;
-        Ok::<_, io::Error>(())
-    })
-    .await
-    .context("IPC write timed out")??;
-    Ok(())
-}
-
 async fn ipc_roundtrip(
     paths: &DaemonPaths,
     op: ClientOp,
     timeout: Duration,
 ) -> Result<Option<ServerFrame>> {
-    let Some(info) = read_runtime_info_or_clean(paths) else {
+    let Some(info) = read_json_or_clean::<DaemonRuntimeInfo>(&paths.state_file) else {
         return Ok(None);
     };
-    let stream = match connect_ipc(&info.transport, &info.endpoint, timeout).await {
+    let ipc_cfg = ipc_config();
+    let stream = match connect_ipc(&ipc_cfg, &info.transport, &info.endpoint, timeout).await {
         Ok(s) => s,
         Err(err) => {
             if is_stale_connect_error(&err) {
-                cleanup_stale_files(paths, Some(&info));
+                cleanup_stale_files(paths, Some(&info.transport), Some(&info.endpoint));
             }
             return Ok(None);
         }
@@ -1109,72 +508,28 @@ async fn ipc_roundtrip(
 
 /// Fast local check whether a live Atlassian sync daemon is running for `cfg.profile`.
 pub fn is_daemon_alive_fast(cfg: &AppConfig) -> bool {
-    is_daemon_alive_fast_at(&DaemonPaths::for_config(cfg), &cfg.profile)
+    is_daemon_alive_fast_at(&daemon_paths_for_config(cfg), &cfg.profile)
 }
 
 fn is_daemon_alive_fast_at(paths: &DaemonPaths, expected_profile: &str) -> bool {
-    let Some(info) = read_runtime_info_or_clean(paths) else {
+    let Some(info) = read_json_or_clean::<DaemonRuntimeInfo>(&paths.state_file) else {
         return false;
     };
     if info.version != env!("CARGO_PKG_VERSION") {
         return false;
     }
-    if !is_profile_compatible(expected_profile, &info.profile) {
+    if !is_scope_compatible(Some(expected_profile), Some(&info.profile)) {
         return false;
     }
 
-    match info.transport.as_str() {
-        #[cfg(windows)]
-        "pipe" => {
-            if !info.endpoint.starts_with(r"\\.\pipe\atlassian-cli-daemon-") {
-                cleanup_stale_files(paths, Some(&info));
-                return false;
-            }
-            match OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&info.endpoint)
-            {
-                Ok(_) => true,
-                Err(err) if err.raw_os_error() == Some(231) => true,
-                Err(_) => {
-                    cleanup_stale_files(paths, Some(&info));
-                    false
-                }
-            }
-        }
-        #[cfg(unix)]
-        "unix" => {
-            if !Path::new(&info.endpoint).exists() {
-                cleanup_stale_files(paths, Some(&info));
-                return false;
-            }
-            if std::os::unix::net::UnixStream::connect(&info.endpoint).is_ok() {
-                true
-            } else {
-                cleanup_stale_files(paths, Some(&info));
-                false
-            }
-        }
-        "tcp" => {
-            let Ok(addr) = info.endpoint.parse::<SocketAddr>() else {
-                cleanup_stale_files(paths, Some(&info));
-                return false;
-            };
-            if !addr.ip().is_loopback() {
-                return false;
-            }
-            if std::net::TcpStream::connect_timeout(&addr, FAST_TCP_PROBE_TIMEOUT).is_ok() {
-                true
-            } else {
-                cleanup_stale_files(paths, Some(&info));
-                false
-            }
-        }
-        _ => {
-            cleanup_stale_files(paths, Some(&info));
+    let ipc_cfg = ipc_config();
+    match probe_endpoint_fast(&ipc_cfg, &info.transport, &info.endpoint) {
+        FastProbeResult::Alive => true,
+        FastProbeResult::Stale => {
+            cleanup_stale_files(paths, Some(&info.transport), Some(&info.endpoint));
             false
         }
+        FastProbeResult::BusyOrTransient => false,
     }
 }
 
@@ -1185,11 +540,11 @@ pub async fn status(cfg: &AppConfig) -> Result<DaemonStatus> {
 
 /// Alias matching sibling CLIs (`teams` / `outlook`).
 pub async fn query_daemon_status(cfg: &AppConfig) -> Result<DaemonStatus> {
-    query_daemon_status_at(&DaemonPaths::for_config(cfg)).await
+    query_daemon_status_at(&daemon_paths_for_config(cfg)).await
 }
 
 async fn query_daemon_status_at(paths: &DaemonPaths) -> Result<DaemonStatus> {
-    match ipc_roundtrip(paths, ClientOp::Status, IPC_CONNECT_TIMEOUT).await? {
+    match ipc_roundtrip(paths, ClientOp::Status, DEFAULT_IPC_CONNECT_TIMEOUT).await? {
         Some(ServerFrame::Status(status)) => Ok(status),
         _ => Ok(DaemonStatus::default()),
     }
@@ -1202,7 +557,7 @@ pub async fn start(cfg: &AppConfig) -> Result<DaemonStatus> {
 
 /// Alias matching sibling CLIs (`teams` / `outlook`).
 pub async fn ensure_daemon_started(cfg: &AppConfig) -> Result<DaemonStatus> {
-    ensure_daemon_started_at(cfg, &DaemonPaths::for_config(cfg)).await
+    ensure_daemon_started_at(cfg, &daemon_paths_for_config(cfg)).await
 }
 
 async fn ensure_daemon_started_at(cfg: &AppConfig, paths: &DaemonPaths) -> Result<DaemonStatus> {
@@ -1214,25 +569,9 @@ async fn ensure_daemon_started_at(cfg: &AppConfig, paths: &DaemonPaths) -> Resul
         let _ = stop_daemon_at(paths).await?;
     }
 
-    let exe = std::env::current_exe().context("Failed to locate current executable path")?;
-    let mut cmd = std::process::Command::new(exe);
-    cmd.args(["daemon", "run"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-    }
-
-    let mut child = cmd
-        .spawn()
+    let mut child = spawn_detached_self(["daemon", "run"])
         .context("Failed to spawn background Atlassian daemon process")?;
-    let deadline = Instant::now() + STARTUP_WAIT_TIMEOUT;
+    let deadline = Instant::now() + DEFAULT_STARTUP_WAIT_TIMEOUT;
     while Instant::now() < deadline {
         let status = query_daemon_status_at(paths).await?;
         if status.running {
@@ -1247,7 +586,7 @@ async fn ensure_daemon_started_at(cfg: &AppConfig, paths: &DaemonPaths) -> Resul
                 bail!("Background daemon exited unexpectedly (exit: {exit})");
             }
         }
-        tokio::time::sleep(STARTUP_POLL_INTERVAL).await;
+        tokio::time::sleep(DEFAULT_STARTUP_POLL_INTERVAL).await;
     }
 
     let final_status = query_daemon_status_at(paths).await?;
@@ -1264,29 +603,28 @@ pub async fn stop(cfg: &AppConfig) -> Result<bool> {
 
 /// Alias matching sibling CLIs (`teams` / `outlook`).
 pub async fn stop_daemon(cfg: &AppConfig) -> Result<bool> {
-    stop_daemon_at(&DaemonPaths::for_config(cfg)).await
+    stop_daemon_at(&daemon_paths_for_config(cfg)).await
 }
 
 async fn stop_daemon_at(paths: &DaemonPaths) -> Result<bool> {
-    let Some(info) = read_runtime_info_or_clean(paths) else {
+    let Some(info) = read_json_or_clean::<DaemonRuntimeInfo>(&paths.state_file) else {
         return Ok(false);
     };
 
-    let ack = ipc_roundtrip(paths, ClientOp::Shutdown, IPC_CONNECT_TIMEOUT).await?;
+    let ack = ipc_roundtrip(paths, ClientOp::Shutdown, DEFAULT_IPC_CONNECT_TIMEOUT).await?;
     let was_running = matches!(ack, Some(ServerFrame::Ack { ok: true, .. }));
     if !was_running {
-        cleanup_stale_files(paths, Some(&info));
+        cleanup_stale_files(paths, Some(&info.transport), Some(&info.endpoint));
         return Ok(false);
     }
 
-    let deadline = Instant::now() + STOP_WAIT_TIMEOUT;
-    while Instant::now() < deadline {
-        if !paths.state_file.exists() {
-            break;
-        }
-        tokio::time::sleep(STOP_POLL_INTERVAL).await;
-    }
-    cleanup_stale_files(paths, Some(&info));
+    wait_for_file_removal(
+        &paths.state_file,
+        DEFAULT_STOP_WAIT_TIMEOUT,
+        DEFAULT_STOP_POLL_INTERVAL,
+    )
+    .await;
+    cleanup_stale_files(paths, Some(&info.transport), Some(&info.endpoint));
     Ok(true)
 }
 
@@ -1314,11 +652,11 @@ pub async fn nudge_site(cfg: &AppConfig, site_id: impl Into<String>) -> Result<b
 
 /// Alias matching sibling CLIs (`teams` / `outlook`).
 pub async fn nudge_daemon(cfg: &AppConfig, cmd: Option<SyncCommand>) -> Result<bool> {
-    nudge_daemon_at(&DaemonPaths::for_config(cfg), cmd).await
+    nudge_daemon_at(&daemon_paths_for_config(cfg), cmd).await
 }
 
 async fn nudge_daemon_at(paths: &DaemonPaths, cmd: Option<SyncCommand>) -> Result<bool> {
-    match ipc_roundtrip(paths, ClientOp::Nudge { cmd }, IPC_CONNECT_TIMEOUT).await? {
+    match ipc_roundtrip(paths, ClientOp::Nudge { cmd }, DEFAULT_IPC_CONNECT_TIMEOUT).await? {
         Some(ServerFrame::Ack { ok, .. }) => Ok(ok),
         _ => Ok(false),
     }
@@ -1332,23 +670,31 @@ pub async fn attach(cfg: &AppConfig) -> Option<TuiDaemonConnection> {
 
 /// Alias matching sibling CLIs (`teams` / `outlook`).
 pub async fn try_connect_tui(cfg: &AppConfig) -> Option<TuiDaemonConnection> {
-    try_connect_tui_at(cfg, &DaemonPaths::for_config(cfg)).await
+    try_connect_tui_at(cfg, &daemon_paths_for_config(cfg)).await
 }
 
 async fn try_connect_tui_at(cfg: &AppConfig, paths: &DaemonPaths) -> Option<TuiDaemonConnection> {
-    let info = read_runtime_info_or_clean(paths)?;
+    let info = read_json_or_clean::<DaemonRuntimeInfo>(&paths.state_file)?;
     if info.version != env!("CARGO_PKG_VERSION") {
         return None;
     }
-    if !is_profile_compatible(&cfg.profile, &info.profile) {
+    if !is_scope_compatible(Some(&cfg.profile), Some(&info.profile)) {
         return None;
     }
 
-    let stream = match connect_ipc(&info.transport, &info.endpoint, TUI_CONNECT_TIMEOUT).await {
+    let ipc_cfg = ipc_config();
+    let stream = match connect_ipc(
+        &ipc_cfg,
+        &info.transport,
+        &info.endpoint,
+        DEFAULT_TUI_CONNECT_TIMEOUT,
+    )
+    .await
+    {
         Ok(s) => s,
         Err(err) => {
             if is_stale_connect_error(&err) {
-                cleanup_stale_files(paths, Some(&info));
+                cleanup_stale_files(paths, Some(&info.transport), Some(&info.endpoint));
             }
             return None;
         }
@@ -1361,7 +707,7 @@ async fn try_connect_tui_at(cfg: &AppConfig, paths: &DaemonPaths) -> Option<TuiD
     };
     if !matches!(
         tokio::time::timeout(
-            TUI_CONNECT_TIMEOUT,
+            DEFAULT_TUI_CONNECT_TIMEOUT,
             write_json_line(&mut write_half, &subscribe_frame),
         )
         .await,
@@ -1372,7 +718,9 @@ async fn try_connect_tui_at(cfg: &AppConfig, paths: &DaemonPaths) -> Option<TuiD
 
     let mut reader = BufReader::new(read_half);
     let initial_status =
-        match tokio::time::timeout(TUI_CONNECT_TIMEOUT, read_limited_line(&mut reader)).await {
+        match tokio::time::timeout(DEFAULT_TUI_CONNECT_TIMEOUT, read_limited_line(&mut reader))
+            .await
+        {
             Ok(Ok(Some(raw))) => match serde_json::from_str::<ServerFrame>(&raw) {
                 Ok(ServerFrame::Subscribed(status)) => status,
                 _ => return None,
@@ -1464,7 +812,7 @@ pub async fn run_daemon_foreground(cfg: AppConfig) -> Result<()> {
 
     let db_path = crate::config::cache_db_path(&cfg.profile);
     let storage = Storage::open(&db_path)?;
-    let paths = DaemonPaths::for_config(&cfg);
+    let paths = daemon_paths_for_config(&cfg);
 
     match mode {
         DaemonMode::Single(client) => {
@@ -1581,7 +929,7 @@ pub async fn run_daemon_multi_site_foreground(
     storage: Storage,
     max_concurrency: usize,
 ) -> Result<()> {
-    let paths = DaemonPaths::for_config(&cfg);
+    let paths = daemon_paths_for_config(&cfg);
     run_daemon_multi_site_inner(cfg, paths, targets, storage, max_concurrency, true).await
 }
 
@@ -1671,14 +1019,16 @@ async fn run_daemon_with_engine_and_sites(
         return Ok(());
     }
 
-    let (mut listener, transport, endpoint, sock_path) = bind_ipc_listener(&paths).await?;
+    let bound = bind_ipc_listener(&ipc_config(), &paths.dir).await?;
+    let mut listener = bound.listener;
+    let sock_path = bound.unix_socket_path;
     let now = chrono::Utc::now();
     let info = DaemonRuntimeInfo {
         pid: std::process::id(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        transport,
-        endpoint,
-        secret: generate_secret(),
+        transport: bound.transport,
+        endpoint: bound.endpoint,
+        secret: generate_ipc_secret(),
         profile,
         site_url,
         started_at_unix: now.timestamp().max(0) as u64,
@@ -1686,7 +1036,12 @@ async fn run_daemon_with_engine_and_sites(
     };
     let serialized = serde_json::to_vec_pretty(&info)?;
     if let Err(err) = write_secret_file_atomic(&paths.state_file, &serialized) {
-        cleanup_owned_files(&paths, &info.secret, sock_path.as_deref());
+        cleanup_owned_state_file::<DaemonRuntimeInfo, _>(
+            &paths,
+            &info.secret,
+            |i| &i.secret,
+            sock_path.as_deref(),
+        );
         sync_ctrl.request(SyncCommand::Shutdown);
         return Err(err);
     }
@@ -1798,7 +1153,12 @@ async fn run_daemon_with_engine_and_sites(
         }
     }
 
-    cleanup_owned_files(&paths, &info.secret, sock_path.as_deref());
+    cleanup_owned_state_file::<DaemonRuntimeInfo, _>(
+        &paths,
+        &info.secret,
+        |i| &i.secret,
+        sock_path.as_deref(),
+    );
     sync_ctrl.request(SyncCommand::Shutdown);
     fanout_handle.abort();
     Ok(())
@@ -2015,6 +1375,21 @@ fn group_rows_by_site<T>(rows: Vec<(String, T)>) -> Vec<(String, Vec<T>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bitefoundry_runtime::daemon::{
+        dir_short_hash, select_unix_socket_path_with_xdg, DEFAULT_LOCK_STALE_AGE,
+        DEFAULT_MAX_IPC_FRAME_BYTES,
+    };
+    use std::{
+        fs::{self, OpenOptions},
+        io,
+        path::{Path, PathBuf},
+        time::SystemTime,
+    };
+
+    fn daemon_paths_from_data_dir(dir: &Path) -> DaemonPaths {
+        DaemonPaths::prefixed(dir, "atlassian")
+    }
+    use tokio::io::AsyncBufReadExt;
 
     struct TestDaemonHarness {
         _dir: tempfile::TempDir,
@@ -2027,7 +1402,7 @@ mod tests {
     impl TestDaemonHarness {
         async fn start(profile: &str) -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let paths = DaemonPaths::from_data_dir(dir.path());
+            let paths = daemon_paths_from_data_dir(dir.path());
             let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<SyncCommand>();
             let (engine_event_tx, engine_event_rx) = mpsc::unbounded_channel::<CoreEvent>();
             let sync_ctrl = SyncController::from_channels(cmd_tx);
@@ -2388,7 +1763,7 @@ mod tests {
         let line = read_limited_line(&mut ok_reader).await.unwrap().unwrap();
         assert_eq!(line, "{\"type\":\"pong\"}");
 
-        let oversized = vec![b'a'; MAX_IPC_FRAME_BYTES + 16];
+        let oversized = vec![b'a'; DEFAULT_MAX_IPC_FRAME_BYTES + 16];
         let mut bad_reader = BufReader::new(oversized.as_slice());
         let err = read_limited_line(&mut bad_reader).await.unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
@@ -2414,11 +1789,16 @@ mod tests {
         assert_eq!(status.attached_clients, 0);
 
         // Unauthorized secret is rejected without crashing daemon.
-        let info = read_runtime_info_or_clean(&harness.paths).unwrap();
+        let info = read_json_or_clean::<DaemonRuntimeInfo>(&harness.paths.state_file).unwrap();
         assert_eq!(info.secret.len(), 64);
-        let stream = connect_ipc(&info.transport, &info.endpoint, Duration::from_millis(500))
-            .await
-            .unwrap();
+        let stream = connect_ipc(
+            &ipc_config(),
+            &info.transport,
+            &info.endpoint,
+            Duration::from_millis(500),
+        )
+        .await
+        .unwrap();
         let (read_half, mut write_half) = tokio::io::split(stream);
         write_json_line(
             &mut write_half,
@@ -2660,10 +2040,7 @@ mod tests {
         )
         .await
         .expect("acquire must give up instead of spinning");
-        let err = result
-            .err()
-            .expect("the lock cannot be acquired")
-            .to_string();
+        let err = result.expect_err("the lock cannot be acquired").to_string();
         assert!(
             err.contains("Could not acquire daemon startup lock"),
             "{err}"
@@ -2678,7 +2055,7 @@ mod tests {
         let lock_path = dir.path().join("daemon.lock");
         let stale = fs::File::create(&lock_path).unwrap();
         stale
-            .set_modified(SystemTime::now() - (LOCK_STALE_AGE + Duration::from_secs(5)))
+            .set_modified(SystemTime::now() - (DEFAULT_LOCK_STALE_AGE + Duration::from_secs(5)))
             .unwrap();
         drop(stale);
 
@@ -2699,7 +2076,7 @@ mod tests {
     #[tokio::test]
     async fn test_daemon_forwards_refresh_site_ipc_and_tracks_site_status() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = DaemonPaths::from_data_dir(dir.path());
+        let paths = daemon_paths_from_data_dir(dir.path());
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<SyncCommand>();
         let (_engine_event_tx, engine_event_rx) = mpsc::unbounded_channel::<CoreEvent>();
         let (site_results_tx, site_results_rx) =
@@ -2883,19 +2260,20 @@ mod tests {
 
     #[test]
     fn select_unix_socket_path_xdg_distinguishes_long_profiles() {
+        let cfg = ipc_config();
         let long_base = format!("/home/{}", "verylongdirectorysegment/".repeat(5));
         let profile_a = PathBuf::from(&long_base).join("profile-alpha");
         let profile_b = PathBuf::from(&long_base).join("profile-beta");
 
-        let sock_a = select_unix_socket_path_with_xdg(&profile_a, Some("/run/user/1000"));
-        let sock_b = select_unix_socket_path_with_xdg(&profile_b, Some("/run/user/1000"));
+        let sock_a = select_unix_socket_path_with_xdg(&cfg, &profile_a, Some("/run/user/1000"));
+        let sock_b = select_unix_socket_path_with_xdg(&cfg, &profile_b, Some("/run/user/1000"));
 
         assert_ne!(
             sock_a, sock_b,
             "distinct profiles must not collide in XDG_RUNTIME_DIR"
         );
-        let hash_a = data_dir_short_hash(&profile_a);
-        let hash_b = data_dir_short_hash(&profile_b);
+        let hash_a = dir_short_hash(&profile_a);
+        let hash_b = dir_short_hash(&profile_b);
         assert!(
             sock_a.to_string_lossy().contains(&hash_a),
             "expected hash {hash_a} in {}",
@@ -2906,12 +2284,13 @@ mod tests {
             "expected hash {hash_b} in {}",
             sock_b.display()
         );
-        assert!(path_byte_len(&sock_a) <= 90);
-        assert!(path_byte_len(&sock_b) <= 90);
+        assert!(sock_a.to_string_lossy().len() <= 90);
+        assert!(sock_b.to_string_lossy().len() <= 90);
     }
 
     #[test]
     fn data_dir_short_hash_is_stable_across_symlinks_and_canonical_paths() {
+        let cfg = ipc_config();
         let tmp = tempfile::tempdir().unwrap();
         let real_home = tmp.path().join("real-home");
         fs::create_dir(&real_home).unwrap();
@@ -2923,10 +2302,7 @@ mod tests {
             .join("real-home")
             .join("atlassian-cli")
             .join("default");
-        assert_eq!(
-            data_dir_short_hash(&real_data),
-            data_dir_short_hash(&non_canon_data)
-        );
+        assert_eq!(dir_short_hash(&real_data), dir_short_hash(&non_canon_data));
 
         let sym_home = tmp.path().join("sym-home");
         let linked = {
@@ -2946,16 +2322,13 @@ mod tests {
         };
         if linked {
             let sym_data = sym_home.join("atlassian-cli").join("default");
-            assert_eq!(
-                data_dir_short_hash(&real_data),
-                data_dir_short_hash(&sym_data)
-            );
+            assert_eq!(dir_short_hash(&real_data), dir_short_hash(&sym_data));
             let long_suffix = "a".repeat(95);
             let long_real = real_home.join(&long_suffix);
             let long_sym = sym_home.join(&long_suffix);
             assert_eq!(
-                select_unix_socket_path_with_xdg(&long_real, Some("/run/user/1000")),
-                select_unix_socket_path_with_xdg(&long_sym, Some("/run/user/1000"))
+                select_unix_socket_path_with_xdg(&cfg, &long_real, Some("/run/user/1000")),
+                select_unix_socket_path_with_xdg(&cfg, &long_sym, Some("/run/user/1000"))
             );
         }
     }
