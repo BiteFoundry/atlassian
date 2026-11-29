@@ -14,9 +14,10 @@ use std::{
 };
 
 use anyhow::Result;
+use bitefoundry_tui_chrome::{is_safe_terminal_area, restore_terminal_best_effort, SyncGuard};
 #[cfg(not(windows))]
-use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
-use crossterm::{
+use ratatui::crossterm::event::EnableBracketedPaste;
+use ratatui::crossterm::{
     cursor::MoveTo,
     event::{
         DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
@@ -24,13 +25,16 @@ use crossterm::{
         PushKeyboardEnhancementFlags,
     },
     execute, queue,
-    terminal::{
-        disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement, BeginSynchronizedUpdate,
-        EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
-    },
+    terminal::{enable_raw_mode, supports_keyboard_enhancement, EnterAlternateScreen},
 };
-use ratatui::{backend::CrosstermBackend, layout::Rect, Terminal};
+use ratatui::{
+    backend::CrosstermBackend,
+    buffer::{Buffer, CellDiffOption},
+    layout::{Position, Rect},
+    Terminal,
+};
 use tokio::sync::mpsc;
+use unicode_width::UnicodeWidthStr;
 
 use crate::{
     atlassian::AtlassianClient,
@@ -412,28 +416,8 @@ impl TerminalGuard {
         if self.keyboard_enhanced {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
-        #[cfg(not(windows))]
-        {
-            let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(
-                stdout,
-                DisableBracketedPaste,
-                DisableFocusChange,
-                DisableMouseCapture,
-                LeaveAlternateScreen
-            );
-        }
-        #[cfg(windows)]
-        {
-            let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(
-                stdout,
-                DisableFocusChange,
-                DisableMouseCapture,
-                LeaveAlternateScreen
-            );
-        }
-        let _ = disable_raw_mode();
+        let _ = execute!(stdout, DisableFocusChange);
+        restore_terminal_best_effort();
         #[cfg(windows)]
         win_console::restore_console_mode(self.orig_conin_mode);
     }
@@ -519,28 +503,8 @@ fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
         if keyboard_enhanced {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
-        #[cfg(not(windows))]
-        {
-            let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(
-                stdout,
-                DisableBracketedPaste,
-                DisableFocusChange,
-                DisableMouseCapture,
-                LeaveAlternateScreen
-            );
-        }
-        #[cfg(windows)]
-        {
-            let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(
-                stdout,
-                DisableFocusChange,
-                DisableMouseCapture,
-                LeaveAlternateScreen
-            );
-        }
-        let _ = disable_raw_mode();
+        let _ = execute!(stdout, DisableFocusChange);
+        restore_terminal_best_effort();
         #[cfg(windows)]
         win_console::restore_console_mode(orig_conin_mode);
         prev(info);
@@ -603,8 +567,8 @@ impl TerminalEventReader {
             .name("tui-event-reader".to_string())
             .spawn(move || {
                 while !stop.load(Ordering::Acquire) {
-                    match crossterm::event::poll(EVENT_READER_POLL) {
-                        Ok(true) => match crossterm::event::read() {
+                    match ratatui::crossterm::event::poll(EVENT_READER_POLL) {
+                        Ok(true) => match ratatui::crossterm::event::read() {
                             Ok(ev) => {
                                 if tx.send(ReaderMsg::Event(ev)).is_err() {
                                     break;
@@ -943,6 +907,35 @@ fn resolve_pixel_payload<'a>(
     }
 }
 
+/// Marks every cell inside `rects` (plus any wide-character lead cell straddling a left edge)
+/// with [`CellDiffOption::AlwaysUpdate`] so Ratatui 0.30 repaints cells previously covered by
+/// erased pixel graphics without clearing or redrawing the entire terminal.
+fn mark_rects_always_update(buf: &mut Buffer, rects: &[Rect]) {
+    let area = buf.area;
+    for &rect in rects {
+        let clamped = rect.intersection(area);
+        if clamped.is_empty() {
+            continue;
+        }
+        for y in clamped.top()..clamped.bottom() {
+            if clamped.left() > area.left() {
+                if let Some(prev) = buf.cell_mut((clamped.left() - 1, y)) {
+                    if prev.symbol().width() > 1 && prev.diff_option == CellDiffOption::None {
+                        prev.set_diff_option(CellDiffOption::AlwaysUpdate);
+                    }
+                }
+            }
+            for x in clamped.left()..clamped.right() {
+                if let Some(cell) = buf.cell_mut((x, y)) {
+                    if cell.diff_option == CellDiffOption::None {
+                        cell.set_diff_option(CellDiffOption::AlwaysUpdate);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn draw_frame(
     terminal: &mut Terminal<CrosstermBackend<BufWriter<Stdout>>>,
     app: &mut AppState,
@@ -950,27 +943,23 @@ fn draw_frame(
     guard: &mut TerminalGuard,
     pixel_rt: &mut PixelPreviewRuntime,
 ) -> Result<()> {
+    let size = terminal.size()?;
+    if !is_safe_terminal_area(Rect::new(0, 0, size.width, size.height)) {
+        return Ok(());
+    }
+
     pixel_rt.sync_overlay_state(app, ui);
 
-    let _ = queue!(terminal.backend_mut(), BeginSynchronizedUpdate);
+    let sync_guard = SyncGuard::begin()?;
 
     let draw_res: Result<()> = (|| {
-        let mut cursor_pos = None;
-        let mut cursor_set_in_draw = false;
-        let mut frame_area = Rect::default();
-        terminal.draw(|frame| {
-            frame_area = frame.area();
-            cursor_pos = ui::draw(frame, app, ui);
-            if ui.pending_pixel_graphics.is_empty()
-                && current_pending_pixel_graphic(frame_area, app, ui).is_none()
-            {
-                if let Some((cx, cy)) = cursor_pos {
-                    frame.set_cursor_position((cx, cy));
-                    cursor_set_in_draw = true;
-                }
-            }
-        })?;
-        ui.last_frame_buf = Some(terminal.current_buffer_mut().clone());
+        terminal.autoresize()?;
+        let (frame_area, cursor_pos) = {
+            let mut frame = terminal.get_frame();
+            let area = frame.area();
+            let cursor = ui::draw(&mut frame, app, ui);
+            (area, cursor)
+        };
 
         let mut desired: Vec<ActivePixelGraphic> = Vec::new();
         let mut desired_inline_payloads: Vec<Option<String>> = Vec::new();
@@ -1046,14 +1035,18 @@ fn draw_frame(
                 }
             }
             terminal.backend_mut().flush()?;
-            terminal.clear()?;
             pixel_rt.set_active_pixel_graphic(ui, None);
-            terminal.draw(|frame| {
-                frame_area = frame.area();
-                cursor_pos = ui::draw(frame, app, ui);
-            })?;
-            ui.last_frame_buf = Some(terminal.current_buffer_mut().clone());
+            mark_rects_always_update(terminal.current_buffer_mut(), &plan.erase_rects);
         }
+
+        let cursor_set_in_apply = desired.is_empty();
+        let apply_cursor = if cursor_set_in_apply {
+            cursor_pos.map(|(cx, cy)| Position::new(cx, cy))
+        } else {
+            None
+        };
+        let completed = terminal.apply_buffer_with_cursor(apply_cursor)?;
+        ui.last_frame_buf = Some(completed.buffer.clone());
 
         if plan.emit_desired {
             if !desired.is_empty() {
@@ -1121,7 +1114,7 @@ fn draw_frame(
 
         guard.pixel_tracker.commit(desired, term_size);
 
-        if plan.erase_and_redraw || plan.emit_desired || !cursor_set_in_draw {
+        if plan.emit_desired || !cursor_set_in_apply {
             if let Some((cx, cy)) = cursor_pos {
                 let _ = terminal.show_cursor();
                 let _ = terminal.set_cursor_position((cx, cy));
@@ -1129,11 +1122,15 @@ fn draw_frame(
                 let _ = terminal.hide_cursor();
             }
         }
+        terminal.backend_mut().flush()?;
         Ok(())
     })();
 
-    let _ = execute!(terminal.backend_mut(), EndSynchronizedUpdate);
-    draw_res
+    let _ = terminal.backend_mut().flush();
+    let finish_res = sync_guard.finish();
+    draw_res?;
+    finish_res?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1839,9 +1836,35 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn mark_rects_always_update_forces_diff_only_on_erased_pixel_cells() {
+        let prev = Buffer::with_lines([
+            "header line ",
+            "한글text1234",
+            "body content",
+            "footer bar  ",
+        ]);
+        let mut next = prev.clone();
+
+        // Identical buffers produce zero diff before marking.
+        assert!(prev.diff(&next).is_empty());
+
+        // Erase rect straddles '글' (cols 2..4) starting at x=3, width=5, height=2 (rows 1..3).
+        mark_rects_always_update(&mut next, &[Rect::new(3, 1, 5, 2)]);
+
+        let diff = prev.diff(&next);
+        assert!(!diff.is_empty());
+        // Header row 0 and footer row 3 remain untouched (no full-screen redraw!).
+        assert!(diff.iter().all(|&(_, y, _)| y == 1 || y == 2));
+        // Wide glyph lead cell at (2, 1) is included so CJK character is not split.
+        assert!(diff.iter().any(|&(x, y, _)| x == 2 && y == 1));
+        assert!(diff.iter().any(|&(x, y, _)| x == 4 && y == 1));
+        assert!(diff.iter().any(|&(x, y, _)| x == 3 && y == 2));
+    }
+
     #[tokio::test]
     async fn terminal_event_reader_try_recv_is_non_blocking_and_wakes_immediately() {
-        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         use std::time::Instant;
 
         let (tx, rx) = mpsc::unbounded_channel();

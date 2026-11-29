@@ -82,12 +82,6 @@ pub fn visible_window(
     if height == 0 || len == 0 {
         return (0, 0..0);
     }
-    let selected = selected.min(len - 1);
-    let mut scroll = scroll.min(len.saturating_sub(height));
-    if selected < scroll {
-        scroll = selected;
-    } else if selected >= scroll + height {
-        scroll = selected + 1 - height;
-    }
-    (scroll, scroll..(scroll + height).min(len))
+    let offset = bitefoundry_tui_chrome::selection_offset(selected, len, height, scroll);
+    (offset, offset..(offset + height).min(len))
 }

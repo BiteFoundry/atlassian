@@ -6,7 +6,7 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -162,7 +162,7 @@ impl PathInputOverlay {
     ) {
         let theme = &ui.theme;
         let rect = centered_rect(area, 72.min(area.width.saturating_sub(4)).max(30), 8);
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let target_label = match &self.target {
             UploadTarget::Issue(k) => format!("Issue {k}"),

@@ -4,7 +4,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -86,7 +86,7 @@ impl CrossLinkOverlay {
             70.min(area.width.saturating_sub(4)).max(28),
             18.min(area.height.saturating_sub(2)).max(8),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let block = modal_block(
             format!(" Cross-Links — {} ", self.source_label),

@@ -742,7 +742,7 @@ mod tests {
             theme::Theme,
         },
     };
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::{backend::TestBackend, Terminal};
     use tokio::sync::mpsc;
 

@@ -7,12 +7,12 @@ use std::{
 };
 
 use bitefoundry_html::layout::{windowed_single_line_input, wrap_styled_spans, WrapPrefix};
-use bitefoundry_tui_mouse::ScrollbarGeom;
+use bitefoundry_tui_mouse::{render_scrollbar, ScrollbarGeom, ScrollbarStyle};
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap},
+    widgets::{Paragraph, Wrap},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -892,12 +892,13 @@ pub fn draw_issue_inspector_pane(
         ui.hitmap
             .add(track, HitTarget::Scrollbar { id: sb_id, geom });
         if ui.hover.is_hovered(inner) || ui.scrollbar_drag.active_id() == Some(sb_id) {
-            let mut sb_state = ScrollbarState::new(usize::from(max_scroll.saturating_add(1)))
-                .position(usize::from(clamped_scroll));
-            let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .thumb_style(Style::default().fg(ui.theme.accent))
-                .track_style(ui.theme.muted_style());
-            frame.render_stateful_widget(scrollbar, track, &mut sb_state);
+            render_scrollbar(
+                frame.buffer_mut(),
+                geom,
+                ui.theme.muted_style(),
+                Style::default().fg(ui.theme.accent),
+                ScrollbarStyle::TrackAndThumb,
+            );
         }
     }
 }

@@ -6,7 +6,9 @@
 
 use std::{ops::Deref, path::Path};
 
-use bitefoundry_theme::{NamedThemeResolution, SemanticStyles, TerminalColorTier, ThemeTokens};
+use bitefoundry_theme::{
+    BrandAccent, NamedThemeResolution, SemanticStyles, TerminalColorTier, ThemeTokens,
+};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::Span,
@@ -15,6 +17,33 @@ use ratatui::{
 use crate::{
     config::{Persona, ThemePreset},
     models::{IssuePriority, IssueType, PanelKind, StatusCategory},
+};
+
+/// Native Atlassian Jira & Confluence Cobalt Blue brand DNA overlay.
+///
+/// Overlays neutral editorial presets (`editorial-light`, `editorial-dark`, `default`)
+/// with Jira Cobalt Blue (`#0052CC` light / `#4C9AFF` dark), Confluence Teal
+/// (`#008DA6` / `#00B8D9`), and Epic Purple (`#6554C0` / `#9F6BFF`), while preserving
+/// full colored presets verbatim.
+pub const ATLASSIAN_BRAND: BrandAccent = BrandAccent {
+    primary_light: Color::Rgb(0, 82, 204),
+    primary_dark: Color::Rgb(76, 154, 255),
+    secondary_light: Color::Rgb(0, 141, 166),
+    secondary_dark: Color::Rgb(0, 184, 217),
+    tertiary_light: Color::Rgb(101, 84, 192),
+    tertiary_dark: Color::Rgb(159, 107, 255),
+    pill_fg_light: Color::Rgb(0, 82, 204),
+    pill_bg_light: Color::Rgb(222, 235, 255),
+    pill_fg_dark: Color::Rgb(179, 212, 255),
+    pill_bg_dark: Color::Rgb(24, 43, 77),
+    pill_hover_fg_light: Color::Rgb(255, 255, 255),
+    pill_hover_bg_light: Color::Rgb(0, 82, 204),
+    pill_hover_fg_dark: Color::Rgb(9, 30, 66),
+    pill_hover_bg_dark: Color::Rgb(76, 154, 255),
+    selected_fg_light: Color::Rgb(7, 71, 166),
+    selected_bg_light: Color::Rgb(222, 235, 255),
+    selected_fg_dark: Color::Rgb(222, 235, 255),
+    selected_bg_dark: Color::Rgb(29, 53, 94),
 };
 
 /// Atlassian brand palette & TUI semantic tokens.
@@ -74,6 +103,8 @@ impl Theme {
         if t.no_color {
             return Self::no_color_from_tokens(t);
         }
+        let styles = SemanticStyles::with_brand_accent(t.clone(), ATLASSIAN_BRAND);
+        let t = styles.tokens();
         let is_indexed = matches!(t.accent, Color::Indexed(_));
         let (
             jira_cobalt,
@@ -183,19 +214,31 @@ impl Theme {
             )
         };
 
+        let note = t.tag_fg;
+        let purple = t.tag_fg;
+        let amber = t.warning;
+        let slate = t.fg_muted;
+        let chip_bg = t.tag_bg;
+        let chip_fg = t.tag_fg;
+        let fg = t.fg_primary;
+        let muted = t.fg_muted;
+        let card_bg = t.bg_card;
+        let card_selected_bg = t.bg_selected;
+        let code_bg = t.bg_code;
+
         Self {
-            styles: SemanticStyles::from_tokens(t),
+            styles,
             jira_cobalt,
             jira_pill_fg,
             confluence_teal,
             confluence_pill_fg,
-            note: t.tag_fg,
-            purple: t.tag_fg,
+            note,
+            purple,
             orange,
-            amber: t.warning,
-            slate: t.fg_muted,
-            chip_bg: t.tag_bg,
-            chip_fg: t.tag_fg,
+            amber,
+            slate,
+            chip_bg,
+            chip_fg,
             wiki_chip_bg,
             mention_bg,
             mention_fg,
@@ -205,18 +248,18 @@ impl Theme {
             lozenge_progress_fg,
             lozenge_done_bg,
             lozenge_done_fg,
-            fg: t.fg_primary,
-            muted: t.fg_muted,
-            card_bg: t.bg_card,
-            card_selected_bg: t.bg_selected,
-            code_bg: t.bg_code,
+            fg,
+            muted,
+            card_bg,
+            card_selected_bg,
+            code_bg,
             toast,
         }
     }
 
     fn no_color_from_tokens(t: &ThemeTokens) -> Self {
         Self {
-            styles: SemanticStyles::from_tokens(t),
+            styles: SemanticStyles::with_brand_accent(t.clone(), ATLASSIAN_BRAND),
             jira_cobalt: Color::Reset,
             jira_pill_fg: Color::Reset,
             confluence_teal: Color::Reset,
@@ -596,15 +639,24 @@ mod tests {
     #[test]
     fn from_tokens_and_to_tokens_preserve_core_palette_for_all_builtins() {
         let catalog = bitefoundry_theme::discover_themes(&[]);
-        assert_eq!(catalog.len(), 14);
+        assert_eq!(catalog.len(), 16);
 
         for entry in catalog.entries() {
             let theme = Theme::from_tokens(&entry.tokens);
+            let expected_accent = if matches!(
+                entry.id.as_str(),
+                "default" | "editorial-light" | "editorial-dark"
+            ) {
+                ATLASSIAN_BRAND.primary(entry.tokens.is_light)
+            } else {
+                entry.tokens.accent
+            };
+            assert_eq!(theme.styles.brand_accent(), Some(&ATLASSIAN_BRAND));
             assert_eq!(theme.is_light, entry.tokens.is_light);
             assert_eq!(theme.bg_canvas, entry.tokens.bg_canvas);
             assert_eq!(theme.bg_sidebar, entry.tokens.bg_sidebar);
             assert_eq!(theme.fg_primary, entry.tokens.fg_primary);
-            assert_eq!(theme.accent, entry.tokens.accent);
+            assert_eq!(theme.accent, expected_accent);
             assert_eq!(theme.success, entry.tokens.success);
             assert_eq!(theme.warning, entry.tokens.warning);
             assert_eq!(theme.error, entry.tokens.error);
@@ -615,15 +667,24 @@ mod tests {
             assert_eq!(exported.bg_canvas, entry.tokens.bg_canvas);
             assert_eq!(exported.bg_sidebar, entry.tokens.bg_sidebar);
             assert_eq!(exported.fg_primary, entry.tokens.fg_primary);
-            assert_eq!(exported.accent, entry.tokens.accent);
+            assert_eq!(exported.accent, expected_accent);
         }
 
-        // Terminal-inherit `default` keeps canvas & sidebar as Color::Reset.
+        // Editorial neutral presets adopt Atlassian Cobalt Blue BrandAccent (#0052CC / #4C9AFF).
+        let ed_light = Theme::from_tokens(&bitefoundry_theme::editorial_light());
+        assert_eq!(ed_light.accent, Color::Rgb(0, 82, 204));
+        assert_eq!(ed_light.border_focus, Color::Rgb(0, 82, 204));
+        let ed_dark = Theme::from_tokens(&bitefoundry_theme::editorial_dark());
+        assert_eq!(ed_dark.accent, Color::Rgb(76, 154, 255));
+        assert_eq!(ed_dark.border_focus, Color::Rgb(76, 154, 255));
+
+        // Terminal-inherit `default` keeps canvas & sidebar as Color::Reset while applying BrandAccent.
         let default_tokens = bitefoundry_theme::terminal_default();
         let default_theme = Theme::from_tokens(&default_tokens);
         assert_eq!(default_theme.bg_canvas, Color::Reset);
         assert_eq!(default_theme.bg_sidebar, Color::Reset);
         assert_eq!(default_theme.fg_primary, Color::Reset);
+        assert_eq!(default_theme.accent, ATLASSIAN_BRAND.primary_dark);
         assert!(!default_theme.no_color);
         assert!(default_theme.to_tokens().is_terminal_inherit());
     }

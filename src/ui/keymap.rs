@@ -1,6 +1,7 @@
 //! Keyboard bindings & `Action` definitions for Jira + Confluence TUI.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use bitefoundry_tui_chrome::{is_actionable_key, normalize_ime_key, printable_text_char};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::ui::app::{PaneFocus, WorkspaceTab};
 
@@ -113,73 +114,102 @@ impl Keymap {
         has_overlay: bool,
         accepts_text: bool,
     ) -> Option<Action> {
+        if !is_actionable_key(key) {
+            return None;
+        }
+
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let ctrl_only = ctrl && !alt;
+        let alt_only = alt && !ctrl;
 
-        if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
+        // Normalize Korean 2-beolsik Hangul jamo only for command/shortcut chords — never
+        // for plain text typing or Windows AltGr compositions inside text inputs.
+        let shortcut_key = if !accepts_text || (ctrl ^ alt) {
+            normalize_ime_key(key)
+        } else {
+            key
+        };
+
+        if ctrl_only && matches!(shortcut_key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
             return Some(Action::Quit);
         }
 
         // Global workspace tab switching (Ctrl+1..6 / Alt+1..6).
-        if (ctrl || alt) && !has_overlay {
-            if let KeyCode::Char(c @ '1'..='6') = key.code {
+        if (ctrl_only || alt_only) && !has_overlay {
+            if let KeyCode::Char(c @ '1'..='6') = shortcut_key.code {
                 return Some(Action::SwitchTab((c as usize) - ('1' as usize)));
             }
         }
 
         // Alt+Left pops Cross-App nav history globally when no modal is open.
-        if alt && key.code == KeyCode::Left && !has_overlay {
+        if alt_only && shortcut_key.code == KeyCode::Left && !has_overlay {
             return Some(Action::PopNavHistory);
         }
 
-        if ctrl && matches!(key.code, KeyCode::Char('p') | KeyCode::Char('P')) {
+        if ctrl_only && matches!(shortcut_key.code, KeyCode::Char('p') | KeyCode::Char('P')) {
             return Some(Action::OpenCommandPalette);
         }
 
-        if ctrl && key.code == KeyCode::Char(',') {
+        if ctrl_only && shortcut_key.code == KeyCode::Char(',') {
             return Some(Action::OpenSettings);
         }
 
-        if ctrl && matches!(key.code, KeyCode::Char('t') | KeyCode::Char('T')) && !has_overlay {
+        if ctrl_only
+            && matches!(shortcut_key.code, KeyCode::Char('t') | KeyCode::Char('T'))
+            && !has_overlay
+        {
             return Some(Action::OpenThemePicker);
         }
 
-        if ctrl && matches!(key.code, KeyCode::Char('b') | KeyCode::Char('B')) && !has_overlay {
+        if ctrl_only
+            && matches!(shortcut_key.code, KeyCode::Char('b') | KeyCode::Char('B'))
+            && !has_overlay
+        {
             return Some(Action::ToggleNavRail);
         }
 
-        if alt && matches!(key.code, KeyCode::Char('m') | KeyCode::Char('M')) {
+        if alt_only && matches!(shortcut_key.code, KeyCode::Char('m') | KeyCode::Char('M')) {
             return Some(Action::ToggleMouseCapture);
         }
 
-        if ctrl && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R')) && !has_overlay {
+        if ctrl_only
+            && matches!(shortcut_key.code, KeyCode::Char('r') | KeyCode::Char('R'))
+            && !has_overlay
+        {
             return Some(Action::RemoteSearch);
         }
 
-        if ctrl && matches!(key.code, KeyCode::Char('e') | KeyCode::Char('E')) && accepts_text {
+        if ctrl_only
+            && matches!(shortcut_key.code, KeyCode::Char('e') | KeyCode::Char('E'))
+            && accepts_text
+        {
             return Some(Action::ExternalEditor);
         }
 
-        if ctrl
-            && matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V'))
+        if ctrl_only
+            && matches!(shortcut_key.code, KeyCode::Char('v') | KeyCode::Char('V'))
             && (accepts_text || !has_overlay)
         {
             return Some(Action::PasteClipboard);
         }
 
-        if ctrl && matches!(key.code, KeyCode::Char('f') | KeyCode::Char('F')) && !has_overlay {
+        if ctrl_only
+            && matches!(shortcut_key.code, KeyCode::Char('f') | KeyCode::Char('F'))
+            && !has_overlay
+        {
             return Some(Action::OpenFilePicker);
         }
 
-        if ctrl && matches!(key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
+        if ctrl_only && matches!(shortcut_key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
             if accepts_text {
                 return Some(Action::Submit);
             }
             return Some(Action::OpenSiteSwitcher);
         }
 
-        if alt && key.code == KeyCode::Enter && accepts_text {
+        if alt_only && shortcut_key.code == KeyCode::Enter && accepts_text {
             return Some(Action::Submit);
         }
 
@@ -191,6 +221,7 @@ impl Keymap {
         }
 
         // Text-input mode (overlay form, JQL bar, filter bar, search bar).
+        // Uses the raw (non-IME-normalized) key event + AltGr-aware `printable_text_char`.
         if accepts_text {
             return match key.code {
                 KeyCode::Enter if shift => Some(Action::InsertNewline),
@@ -205,10 +236,11 @@ impl Keymap {
                 KeyCode::Down => Some(Action::CursorDown),
                 KeyCode::Home => Some(Action::CursorHome),
                 KeyCode::End => Some(Action::CursorEnd),
-                KeyCode::Char(c) if !ctrl && !alt => Some(Action::Input(c)),
-                _ => None,
+                _ => printable_text_char(key).map(Action::Input),
             };
         }
+
+        let key = shortcut_key;
 
         // Non-text overlay mode (e.g. TransitionOverlay, CrossLinkOverlay, ImagePreview, HtmlPreview, Confirm, Help).
         if has_overlay {
@@ -227,13 +259,12 @@ impl Keymap {
                 KeyCode::Backspace => Some(Action::CloseOverlay),
                 KeyCode::Char('y') | KeyCode::Char('Y') => Some(Action::ConfirmYes),
                 KeyCode::Char('n') | KeyCode::Char('N') => Some(Action::ConfirmNo),
-                KeyCode::Char(c) if !ctrl && !alt => Some(Action::Input(c)),
-                _ => None,
+                _ => printable_text_char(key).map(Action::Input),
             };
         }
 
         // Main workspace command mode.
-        if ctrl {
+        if ctrl_only {
             return match key.code {
                 KeyCode::Char('u') => Some(Action::PageUp),
                 KeyCode::Char('d') => Some(Action::PageDown),
@@ -641,6 +672,120 @@ mod tests {
                 true
             ),
             Some(Action::PasteClipboard)
+        );
+    }
+
+    #[test]
+    fn keymap_handles_release_altgr_and_korean_2beolsik_ime() {
+        use ratatui::crossterm::event::KeyEventKind;
+
+        let km = Keymap;
+
+        // Release events are ignored; Repeat events remain actionable.
+        let release = KeyEvent::new_with_kind(
+            KeyCode::Char('q'),
+            KeyModifiers::NONE,
+            KeyEventKind::Release,
+        );
+        assert_eq!(
+            km.resolve(release, WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            None
+        );
+        let repeat =
+            KeyEvent::new_with_kind(KeyCode::Char('j'), KeyModifiers::NONE, KeyEventKind::Repeat);
+        assert_eq!(
+            km.resolve(repeat, WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            Some(Action::MoveDown)
+        );
+
+        // Korean 2-beolsik Hangul jamo works in command mode & shortcuts...
+        assert_eq!(
+            km.resolve(
+                key(KeyCode::Char('ㅂ')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
+            Some(Action::Quit)
+        );
+        assert_eq!(
+            km.resolve(
+                key(KeyCode::Char('ㅓ')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
+            Some(Action::MoveDown)
+        );
+        assert_eq!(
+            km.resolve(
+                ctrl(KeyCode::Char('ㅅ')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
+            Some(Action::OpenThemePicker)
+        );
+        assert_eq!(
+            km.resolve(
+                KeyEvent::new(KeyCode::Char('ㅡ'), KeyModifiers::ALT),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
+            Some(Action::ToggleMouseCapture)
+        );
+
+        // ...but NEVER mutates Korean text typing inside text inputs!
+        assert_eq!(
+            km.resolve(
+                key(KeyCode::Char('ㅂ')),
+                WorkspaceTab::Issues,
+                PaneFocus::JqlBar,
+                false,
+                true
+            ),
+            Some(Action::Input('ㅂ'))
+        );
+        assert_eq!(
+            km.resolve(
+                key(KeyCode::Char('한')),
+                WorkspaceTab::Issues,
+                PaneFocus::JqlBar,
+                false,
+                true
+            ),
+            Some(Action::Input('한'))
+        );
+
+        // Windows European AltGr (CONTROL | ALT + non-alphanumeric symbol) works in text input.
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        for sym in ['@', '€', '{', '}', '[', ']', '\\'] {
+            assert_eq!(
+                km.resolve(
+                    KeyEvent::new(KeyCode::Char(sym), altgr),
+                    WorkspaceTab::Issues,
+                    PaneFocus::JqlBar,
+                    false,
+                    true
+                ),
+                Some(Action::Input(sym))
+            );
+        }
+        // Ctrl+Alt+alphanumeric is not printable text.
+        assert_eq!(
+            km.resolve(
+                KeyEvent::new(KeyCode::Char('a'), altgr),
+                WorkspaceTab::Issues,
+                PaneFocus::JqlBar,
+                false,
+                true
+            ),
+            None
         );
     }
 }

@@ -4,7 +4,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::Style,
     text::{Line, Span},
-    widgets::{Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
+    widgets::{Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
     Frame,
 };
 
@@ -221,7 +221,7 @@ impl CommentOverlay {
             74.min(area.width.saturating_sub(4)).max(30),
             16.min(area.height.saturating_sub(2)).max(9),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let title = match &self.target {
             CommentTarget::Issue(k) => format!(" Add Comment — {k} "),

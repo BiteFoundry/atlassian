@@ -8,8 +8,7 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState,
+        Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
     },
     Frame,
 };
@@ -502,7 +501,7 @@ impl ImagePreviewOverlay {
     ) -> Option<PendingPixelGraphic> {
         let theme = &ui.theme;
         let rect = Self::modal_rect(area);
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let modal_style = Style::default().bg(theme.card_bg).fg(theme.fg);
         let close_w = "[✕ Esc]".width() as u16;
@@ -691,7 +690,7 @@ impl ImagePreviewOverlay {
                         for y in target_rect.top()..target_rect.bottom() {
                             for x in target_rect.left()..target_rect.right() {
                                 if let Some(cell) = buf.cell_mut((x, y)) {
-                                    cell.set_skip(true);
+                                    cell.set_diff_option(ratatui::buffer::CellDiffOption::Skip);
                                 }
                             }
                         }
@@ -1080,13 +1079,13 @@ mod tests {
                 let buf = frame.buffer_mut();
                 for y in pending.rect.top()..pending.rect.bottom() {
                     for x in pending.rect.left()..pending.rect.right() {
-                        if buf[(x, y)].skip {
+                        if buf[(x, y)].diff_option == ratatui::buffer::CellDiffOption::Skip {
                             skipped_inside += 1;
                         }
                     }
                 }
                 let modal = ImagePreviewOverlay::modal_rect(area);
-                if !buf[(modal.x, modal.y)].skip {
+                if buf[(modal.x, modal.y)].diff_option != ratatui::buffer::CellDiffOption::Skip {
                     unskipped_border += 1;
                 }
             })

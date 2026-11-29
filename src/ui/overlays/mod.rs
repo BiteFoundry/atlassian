@@ -28,8 +28,8 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState, Wrap,
+        Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
+        Wrap,
     },
     Frame,
 };
@@ -795,7 +795,7 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &mut UiState, hitmap: &m
     ui.help_max_scroll = max_scroll;
     let theme = &ui.theme;
     let (rect, wide) = help_modal_rect(area);
-    frame.render_widget(Clear, rect);
+    bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
     let block = modal_block(" Atlassian TUI Keyboard Shortcuts (?) ", theme, true);
     let inner = block.inner(rect);

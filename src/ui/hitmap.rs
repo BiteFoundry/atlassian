@@ -184,7 +184,7 @@ pub enum HitTarget {
 
 #[derive(Debug, Clone, Default)]
 pub struct HitMap {
-    regions: Vec<(Rect, HitTarget)>,
+    inner: bitefoundry_tui_mouse::HitMap<HitTarget>,
 }
 
 impl HitMap {
@@ -193,43 +193,31 @@ impl HitMap {
     }
 
     pub fn clear(&mut self) {
-        self.regions.clear();
+        self.inner.clear();
     }
 
     pub fn is_empty(&self) -> bool {
-        self.regions.is_empty()
+        self.inner.is_empty()
     }
 
     pub fn len(&self) -> usize {
-        self.regions.len()
+        self.inner.len()
     }
 
     pub fn add(&mut self, area: Rect, target: HitTarget) {
-        if area.width == 0 || area.height == 0 {
-            return;
-        }
-        self.regions.push((area, target));
+        self.inner.push(area, target);
     }
 
     pub fn add_line(&mut self, x: u16, row: u16, width: u16, target: HitTarget) {
-        self.add(Rect::new(x, row, width, 1), target);
+        self.inner.add_line(x, row, width, target);
     }
 
     pub fn hit(&self, row: u16, col: u16) -> Option<HitTarget> {
-        let pos = Position::new(col, row);
-        self.regions
-            .iter()
-            .rev()
-            .find(|(area, _)| area.contains(pos))
-            .map(|(_, target)| *target)
+        self.inner.hit(col, row)
     }
 
     pub fn region_of(&self, target: HitTarget) -> Option<Rect> {
-        self.regions
-            .iter()
-            .rev()
-            .find(|(_, t)| *t == target)
-            .map(|(area, _)| *area)
+        self.inner.find_rect(|t| *t == target)
     }
 
     pub fn hit_rect_matching(
@@ -239,7 +227,8 @@ impl HitMap {
         pred: impl Fn(&HitTarget) -> bool,
     ) -> Option<Rect> {
         let pos = Position::new(col, row);
-        self.regions
+        self.inner
+            .entries()
             .iter()
             .rev()
             .find(|(area, target)| area.contains(pos) && pred(target))

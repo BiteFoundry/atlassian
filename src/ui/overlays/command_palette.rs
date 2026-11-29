@@ -4,7 +4,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -352,7 +352,7 @@ impl CommandPalette {
             68.min(area.width.saturating_sub(4)).max(30),
             21.min(area.height.saturating_sub(2)).max(10),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let block = modal_block(" Command Palette (Ctrl+P / :) ", theme, true);
         let inner = block.inner(rect);

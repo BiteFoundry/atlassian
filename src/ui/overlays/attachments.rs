@@ -5,7 +5,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 
@@ -296,7 +296,7 @@ impl AttachmentsOverlay {
             area.width.saturating_sub(6).clamp(30, 78),
             area.height.saturating_sub(4).clamp(9, 20),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let title = if self.owner_label.trim().is_empty() {
             " Attachments ".to_string()

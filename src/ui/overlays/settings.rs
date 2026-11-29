@@ -5,7 +5,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -335,7 +335,7 @@ impl SettingsOverlay {
                 .min(area.height.saturating_sub(2))
                 .max(8),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let block = modal_block(" Settings (Ctrl+,) ", theme, true);
         let inner = block.inner(rect);

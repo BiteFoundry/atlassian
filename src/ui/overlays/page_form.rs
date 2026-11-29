@@ -5,8 +5,7 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState,
+        Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
     },
     Frame,
 };
@@ -423,7 +422,7 @@ impl PageFormOverlay {
             82.min(area.width.saturating_sub(4)).max(34),
             24.min(area.height.saturating_sub(2)).max(12),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let modal_title = match &self.edit_page_id {
             Some(id) => format!(" Edit Confluence Page (#{id}, v{}) ", self.prev_version),

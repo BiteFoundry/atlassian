@@ -9,7 +9,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 use regex::Regex;
@@ -150,7 +150,7 @@ impl LinksOverlay {
             82.min(area.width.saturating_sub(4)).max(34),
             20.min(area.height.saturating_sub(2)).max(8),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let block = modal_block(
             format!(" Links — {} ({}) ", self.source_label, self.items.len()),
