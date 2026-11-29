@@ -333,6 +333,89 @@ async fn every_tool_property_in_tools_list_has_non_empty_description() {
     }
 }
 
+#[test]
+fn every_tool_has_valid_mcp_2025_annotations_and_strict_schema() {
+    fn assert_strict_object_schemas(path: &str, schema: &Value) {
+        if schema.get("type").and_then(Value::as_str) == Some("object")
+            && schema.get("properties").is_some()
+        {
+            assert_eq!(
+                schema.get("additionalProperties"),
+                Some(&Value::Bool(false)),
+                "{path} must set additionalProperties: false"
+            );
+        }
+        if let Some(props) = schema.get("properties").and_then(Value::as_object) {
+            for (prop_name, prop_schema) in props {
+                assert_strict_object_schemas(&format!("{path}.{prop_name}"), prop_schema);
+            }
+        }
+    }
+
+    let catalog = tool_catalog();
+    assert_eq!(catalog.len(), 37);
+
+    let destructive_tools = ["delete_jira_issue", "delete_confluence_page"];
+    for tool in &catalog {
+        let name = tool["name"].as_str().expect("tool name");
+        let annotations = tool
+            .get("annotations")
+            .and_then(Value::as_object)
+            .unwrap_or_else(|| panic!("{name} is missing annotations object"));
+
+        let title = annotations
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default();
+        assert!(!title.is_empty(), "{name} is missing annotations.title");
+
+        let read_only = annotations
+            .get("readOnlyHint")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| panic!("{name} is missing boolean annotations.readOnlyHint"));
+        let destructive = annotations
+            .get("destructiveHint")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| panic!("{name} is missing boolean annotations.destructiveHint"));
+        let idempotent = annotations
+            .get("idempotentHint")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| panic!("{name} is missing boolean annotations.idempotentHint"));
+        let open_world = annotations
+            .get("openWorldHint")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| panic!("{name} is missing boolean annotations.openWorldHint"));
+
+        assert_eq!(
+            read_only,
+            READ_ONLY_TOOLS.contains(&name),
+            "{name}: readOnlyHint must match READ_ONLY_TOOLS"
+        );
+        assert_eq!(
+            destructive,
+            destructive_tools.contains(&name),
+            "{name}: unexpected destructiveHint"
+        );
+        if read_only {
+            assert!(!destructive, "{name}: read-only tool cannot be destructive");
+            assert!(idempotent, "{name}: read-only tool must be idempotent");
+        }
+        assert_eq!(
+            open_world,
+            name != "list_sites",
+            "{name}: unexpected openWorldHint"
+        );
+
+        assert_eq!(
+            tool.pointer("/inputSchema/additionalProperties"),
+            Some(&Value::Bool(false)),
+            "{name}: inputSchema.additionalProperties must be false"
+        );
+        assert_strict_object_schemas(name, &tool["inputSchema"]);
+    }
+}
+
 #[tokio::test]
 async fn mcp_offline_search_filters_hits_by_project() {
     let (cfg, client, storage) = test_ctx();

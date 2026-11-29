@@ -33,10 +33,25 @@
 
 ## Quick Start
 
-```bash
-# 1. Install globally (links `atlassian`, `confluence`, `conf` native binaries)
-npm i -g @bitefoundry/atlassian
+Install native binaries (`atlassian`, `confluence`, `conf`) via your preferred method — see [bitefoundry.dev/atlassian](https://bitefoundry.dev/atlassian) for all install options:
 
+```bash
+# Homebrew (macOS / Linux)
+brew install bitefoundry/tap/atlassian
+
+# Zero-Node shell installer (macOS / Linux)
+curl -fsSL https://bitefoundry.dev/i | sh -s atlassian
+
+# npm (macOS / Linux / Windows)
+npm i -g @bitefoundry/atlassian
+```
+
+```powershell
+# Zero-Node PowerShell installer (Windows)
+& ([scriptblock]::Create((irm https://bitefoundry.dev/w))) atlassian
+```
+
+```bash
 # 2. Authenticate interactively — or pass flags for Cloud API Token, Data Center PAT, or OAuth 2.0
 atlassian login
 
