@@ -75,6 +75,42 @@ fn preview_dir() -> PathBuf {
         })
 }
 
+fn is_light_mode() -> bool {
+    std::env::var("DEMO_THEME_MODE")
+        .map(|v| v.trim().eq_ignore_ascii_case("light"))
+        .unwrap_or(false)
+}
+
+fn demo_frames_out() -> Option<PathBuf> {
+    std::env::var_os("DEMO_FRAMES_OUT")
+        .filter(|v| !v.to_string_lossy().trim().is_empty())
+        .map(PathBuf::from)
+}
+
+fn theme_rgb(c: Color, fallback: [u8; 3]) -> [u8; 3] {
+    match c {
+        Color::Rgb(r, g, b) => [r, g, b],
+        Color::Indexed(idx) => {
+            let (r, g, b) = xterm256_to_rgb(idx);
+            [r, g, b]
+        }
+        _ => fallback,
+    }
+}
+
+fn build_theme_picker_at(active_id: &str, preview_id: &str) -> bitefoundry_theme::ThemePickerState {
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    let mut picker = bitefoundry_theme::ThemePickerState::new(catalog, active_id);
+    if let Some(pos) = picker
+        .filtered
+        .iter()
+        .position(|&idx| picker.entries[idx].id == preview_id)
+    {
+        picker.selected = pos;
+    }
+    picker
+}
+
 fn color_to_json(c: Color) -> Value {
     match c {
         Color::Reset => Value::Null,
@@ -231,10 +267,22 @@ fn capture_frame(
         })
         .expect("draw frame");
     let rows = buffer_to_rows(terminal.backend().buffer(), WIDTH, HEIGHT);
+    let default_bg = if ui.theme.is_light {
+        [248, 250, 252]
+    } else {
+        [22, 25, 37]
+    };
+    let default_fg = if ui.theme.is_light {
+        [30, 36, 51]
+    } else {
+        [226, 230, 243]
+    };
     json!({
         "duration_ms": duration_ms,
         "caption": caption,
         "key_badge": key_badge,
+        "bg": theme_rgb(ui.theme.bg_canvas, default_bg),
+        "fg": theme_rgb(ui.theme.fg_primary, default_fg),
         "rows": rows,
     })
 }
@@ -382,6 +430,18 @@ fn build_demo_state() -> (AppState, UiState) {
         confluence_account_id: None,
     };
 
+    let light_mode = is_light_mode();
+    let base_theme_id = if light_mode {
+        "daylight-light"
+    } else {
+        "midnight-dark"
+    };
+    let base_tokens = if light_mode {
+        bitefoundry_theme::daylight_light()
+    } else {
+        bitefoundry_theme::midnight_dark()
+    };
+
     let cfg = AppConfig {
         site_url: "https://acme.atlassian.net".into(),
         confluence_url: "https://acme.atlassian.net/wiki".into(),
@@ -389,7 +449,12 @@ fn build_demo_state() -> (AppState, UiState) {
         sites: vec![cloud_site, dc_site],
         active_site: None,
         default_site: Some("acme-cloud".into()),
-        theme: ThemePreset::Dark,
+        theme: if light_mode {
+            ThemePreset::Light
+        } else {
+            ThemePreset::Dark
+        },
+        theme_name: Some(base_theme_id.into()),
         density: DensityMode::Cozy,
         image_protocol: ImageProtocolPreference::Auto,
         inline_images: true,
@@ -425,7 +490,7 @@ fn build_demo_state() -> (AppState, UiState) {
         ui_tx,
     );
     let mut ui = UiState::from_config_with_persona(&cfg, Persona::Jira);
-    ui.theme = Theme::midnight_dark();
+    ui.theme = Theme::from_tokens(&base_tokens);
     app.site_scope = SiteScope::All;
 
     let alex = user("u-alex", "Alex Rivera", "alex.rivera@acme.example");
@@ -1256,20 +1321,93 @@ async fn main() {
     frames.push(capture_frame(
         &app,
         &mut ui,
-        2200,
-        "Live Settings — Theme, density, graphics protocol & deployment info",
+        1800,
+        "Live Settings — 14 built-in themes, custom .toml themes, density & graphics protocol",
         "Ctrl+,",
     ));
+    ui.overlays.clear();
+
+    // Frames 9–11: Live-Preview Theme Picker (Ctrl+T / T) over Jira Board
+    let light_mode = is_light_mode();
+    let base_theme_id = if light_mode {
+        "daylight-light"
+    } else {
+        "midnight-dark"
+    };
+    let base_tokens = if light_mode {
+        bitefoundry_theme::daylight_light()
+    } else {
+        bitefoundry_theme::midnight_dark()
+    };
+    let theme_steps: &[(&str, &str, &str)] = if light_mode {
+        &[
+            (
+                "daylight-light",
+                "Daylight Light",
+                "Ctrl+T · Daylight Light",
+            ),
+            (
+                "catppuccin-latte",
+                "Catppuccin Latte",
+                "↓ · Catppuccin Latte",
+            ),
+            ("gruvbox-light", "Gruvbox Light", "↓ · Gruvbox Light"),
+        ]
+    } else {
+        &[
+            (
+                "catppuccin-mocha",
+                "Catppuccin Mocha",
+                "Ctrl+T · Catppuccin Mocha",
+            ),
+            ("tokyo-night", "Tokyo Night", "↓ · Tokyo Night"),
+            ("gruvbox-dark", "Gruvbox Dark", "↓ · Gruvbox Dark"),
+        ]
+    };
+
+    for (theme_id, label, badge) in theme_steps {
+        let tokens = bitefoundry_theme::builtin_theme(theme_id).expect("builtin theme");
+        ui.theme = Theme::from_tokens(&tokens);
+        let picker = build_theme_picker_at(base_theme_id, theme_id);
+        ui.overlays = vec![Overlay::ThemePicker(Box::new(picker))];
+        frames.push(capture_frame(
+            &app,
+            &mut ui,
+            1000,
+            &format!("Live-Preview Theme Picker (Ctrl+T) — {label} (14 built-in + custom .toml)"),
+            badge,
+        ));
+    }
+    ui.overlays.clear();
 
     let spec = json!({
         "title": "atlassian · jira · confluence",
-        "badge": "@bitefoundry/atlassian v0.1.0",
+        "badge": format!("@bitefoundry/atlassian v{}", env!("CARGO_PKG_VERSION")),
+        "mode": if light_mode { "light" } else { "dark" },
         "width": WIDTH,
         "height": HEIGHT,
-        "bg": [17, 19, 24],
-        "fg": [226, 230, 243],
+        "bg": theme_rgb(base_tokens.bg_canvas, if light_mode { [248, 250, 252] } else { [22, 25, 37] }),
+        "fg": theme_rgb(base_tokens.fg_primary, if light_mode { [30, 36, 51] } else { [226, 230, 243] }),
         "frames": frames,
     });
+
+    if let Some(out_json) = demo_frames_out() {
+        if let Some(parent) = out_json.parent() {
+            std::fs::create_dir_all(parent).expect("create frames output dir");
+        }
+        std::fs::write(
+            &out_json,
+            serde_json::to_string(&spec).expect("serialize frames.json"),
+        )
+        .expect("write frames.json");
+        println!(
+            "Wrote {} frames ({}) to {}",
+            frames.len(),
+            if light_mode { "light" } else { "dark" },
+            out_json.display()
+        );
+        return;
+    }
 
     let temp_json = std::env::temp_dir().join("atlassian_demo_frames.json");
     std::fs::write(
