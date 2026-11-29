@@ -176,11 +176,10 @@ fn detect_shell_from(shell_env: Option<&str>) -> Result<ShellKind> {
 
 pub fn validate_alias_name(name: &str, role: &str) -> Result<String> {
     let trimmed = name.trim();
-    if trimmed.is_empty() {
-        bail!("Alias name for {role} cannot be empty.");
-    }
     let mut chars = trimmed.chars();
-    let first = chars.next().unwrap();
+    let Some(first) = chars.next() else {
+        bail!("Alias name for {role} cannot be empty.");
+    };
     if !(first.is_ascii_alphabetic() || first == '_') {
         bail!("Invalid alias name '{trimmed}' for {role}: must start with an ASCII letter or '_'.");
     }

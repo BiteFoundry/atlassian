@@ -1414,11 +1414,8 @@ fn parse_sprint_field(val: Option<&Value>) -> (Option<i64>, Option<String>) {
     }
 
     if let Some(arr) = val.as_array() {
-        if arr.is_empty() {
-            return (None, None);
-        }
         // Prefer active sprint, else last sprint in list.
-        let picked = arr
+        let Some(picked) = arr
             .iter()
             .find(|item| {
                 item.get("state")
@@ -1427,7 +1424,9 @@ fn parse_sprint_field(val: Option<&Value>) -> (Option<i64>, Option<String>) {
                     .unwrap_or(false)
             })
             .or_else(|| arr.last())
-            .unwrap();
+        else {
+            return (None, None);
+        };
         return extract_single_sprint(picked);
     }
 

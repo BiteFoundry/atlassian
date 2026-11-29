@@ -150,7 +150,7 @@ pub(crate) async fn resolve_rejected_assignee(
     let users = client.search_assignable_users(scope_key, q).await.ok()?;
     match users.len() {
         0 => None,
-        1 => Some(Ok(users.into_iter().next().unwrap())),
+        1 => users.into_iter().next().map(Ok),
         _ => match resolve_user_from_slice(&users, q) {
             Ok(user) => Some(Ok(user)),
             Err(_) => {

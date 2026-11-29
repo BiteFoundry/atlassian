@@ -526,7 +526,8 @@ impl AppState {
                     self.notify_desktop("Atlassian Comment Error", &msg);
                 }
             },
-            _ => unreachable!("non-Jira UiMsg routed to handle_jira_ui_msg"),
+            // All other variants are routed by `handle_ui_msg`.
+            _ => {}
         }
     }
 
@@ -827,7 +828,8 @@ impl AppState {
                 ui.error(&error);
                 self.notify_desktop("Atlassian Confluence Error", &error);
             }
-            _ => unreachable!("non-Confluence UiMsg routed to handle_confluence_ui_msg"),
+            // All other variants are routed by `handle_ui_msg`.
+            _ => {}
         }
     }
 
@@ -1025,7 +1027,8 @@ impl AppState {
                     self.notify_desktop("Atlassian Upload Failed", &e);
                 }
             },
-            _ => unreachable!("non-Media UiMsg routed to handle_media_ui_msg"),
+            // All other variants are routed by `handle_ui_msg`.
+            _ => {}
         }
     }
 
@@ -1077,49 +1080,47 @@ impl AppState {
                 site_id,
                 issue_key,
                 page_id,
-                attachments,
+                attachments: Ok(atts),
             } => {
-                if let Ok(atts) = attachments {
-                    if let Some(key) = issue_key {
-                        let new_count = atts.len();
-                        self.for_each_local_issue_mut(Some(&site_id), &key, |it| {
-                            it.attachment_count = new_count;
-                        });
-                        if self
-                            .current_open_issue_identity()
-                            .is_some_and(|(sid, cur_k)| {
-                                sid.eq_ignore_ascii_case(&site_id) && cur_k == key
-                            })
-                        {
-                            if let Some(ref mut detail) = self.active_issue {
-                                detail.attachments = atts.clone();
-                                detail.summary.attachment_count = new_count;
-                            }
-                            for overlay in &mut ui.overlays {
-                                if let Overlay::Attachments(ov) = overlay {
-                                    ov.items = atts.clone();
-                                    if !ov.items.is_empty() && ov.selected >= ov.items.len() {
-                                        ov.selected = ov.items.len() - 1;
-                                    }
+                if let Some(key) = issue_key {
+                    let new_count = atts.len();
+                    self.for_each_local_issue_mut(Some(&site_id), &key, |it| {
+                        it.attachment_count = new_count;
+                    });
+                    if self
+                        .current_open_issue_identity()
+                        .is_some_and(|(sid, cur_k)| {
+                            sid.eq_ignore_ascii_case(&site_id) && cur_k == key
+                        })
+                    {
+                        if let Some(ref mut detail) = self.active_issue {
+                            detail.attachments = atts.clone();
+                            detail.summary.attachment_count = new_count;
+                        }
+                        for overlay in &mut ui.overlays {
+                            if let Overlay::Attachments(ov) = overlay {
+                                ov.items = atts.clone();
+                                if !ov.items.is_empty() && ov.selected >= ov.items.len() {
+                                    ov.selected = ov.items.len() - 1;
                                 }
                             }
                         }
-                    } else if let Some(pid) = page_id {
-                        if self
-                            .current_open_page_identity()
-                            .is_some_and(|(sid, cur_p)| {
-                                sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
-                            })
-                        {
-                            if let Some(ref mut page) = self.active_page {
-                                page.attachments = atts.clone();
-                            }
-                            for overlay in &mut ui.overlays {
-                                if let Overlay::Attachments(ov) = overlay {
-                                    ov.items = atts.clone();
-                                    if !ov.items.is_empty() && ov.selected >= ov.items.len() {
-                                        ov.selected = ov.items.len() - 1;
-                                    }
+                    }
+                } else if let Some(pid) = page_id {
+                    if self
+                        .current_open_page_identity()
+                        .is_some_and(|(sid, cur_p)| {
+                            sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
+                        })
+                    {
+                        if let Some(ref mut page) = self.active_page {
+                            page.attachments = atts.clone();
+                        }
+                        for overlay in &mut ui.overlays {
+                            if let Overlay::Attachments(ov) = overlay {
+                                ov.items = atts.clone();
+                                if !ov.items.is_empty() && ov.selected >= ov.items.len() {
+                                    ov.selected = ov.items.len() - 1;
                                 }
                             }
                         }
@@ -1243,7 +1244,8 @@ impl AppState {
                     }
                 }
             }
-            _ => unreachable!("already-routed UiMsg reached handle_workspace_ui_msg"),
+            // All other variants are routed by `handle_ui_msg`.
+            _ => {}
         }
     }
 }
