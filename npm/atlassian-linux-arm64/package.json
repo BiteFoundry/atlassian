@@ -1,6 +1,6 @@
 {
   "name": "@bitefoundry/atlassian-linux-arm64",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Prebuilt atlassian binary for Linux arm64 (glibc)",
   "repository": {
     "type": "git",
