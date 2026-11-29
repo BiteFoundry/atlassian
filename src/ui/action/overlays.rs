@@ -101,6 +101,8 @@ fn open_theme_picker(app: &AppState, ui: &mut UiState) {
         .map(bitefoundry_theme::resolve_builtin_alias)
         .unwrap_or_else(|| app.config.active_theme_id());
     let picker = bitefoundry_theme::ThemePickerState::new(catalog, &current_id);
+    ui.theme_picker_hover = None;
+    ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
     ui.push_overlay(Overlay::ThemePicker(Box::new(picker)));
 }
 
@@ -175,6 +177,8 @@ fn handle_theme_picker_action(action: Action, app: &mut AppState, ui: &mut UiSta
                 let confirmed = picker
                     .confirm()
                     .map(|e| (e.id.clone(), e.label.clone(), e.tokens.clone()));
+                ui.theme_picker_hover = None;
+                ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
                 ui.pop_overlay();
                 if let Some((id, label, tokens)) = confirmed {
                     ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
@@ -210,6 +214,58 @@ fn handle_theme_picker_action(action: Action, app: &mut AppState, ui: &mut UiSta
         ui.wiki_render_cache = None;
         ui.issue_render_cache = None;
     }
+    OverlayStep::Done
+}
+
+pub(super) fn handle_theme_picker_mouse_move(row: u16, col: u16, ui: &mut UiState) {
+    let _ = ui.hover.set_coords(col, row);
+    ui.theme_picker_hover = ui.theme_picker_layout.row_at(col, row);
+}
+
+pub(super) fn handle_theme_picker_mouse_click(
+    row: u16,
+    col: u16,
+    is_double_click: bool,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> OverlayStep {
+    ui.drag_selection.clear();
+    if !ui.theme_picker_layout.is_in_modal(col, row) {
+        close_top_overlay_and_save_draft(app, ui);
+        return OverlayStep::Done;
+    }
+
+    if ui.theme_picker_layout.is_in_filter(col, row) {
+        if let Some(Overlay::ThemePicker(picker)) = ui.overlays.last_mut() {
+            picker.filter_active = true;
+        }
+        return OverlayStep::Done;
+    }
+
+    if let Some(idx) = ui.theme_picker_layout.row_at(col, row) {
+        let should_confirm = match ui.overlays.last() {
+            Some(Overlay::ThemePicker(picker)) => picker.selected == idx || is_double_click,
+            _ => false,
+        };
+        if should_confirm {
+            if let Some(Overlay::ThemePicker(picker)) = ui.overlays.last_mut() {
+                let _ = picker.select_filtered(idx);
+            }
+            return handle_theme_picker_action(Action::Activate, app, ui);
+        }
+        let preview_tokens = match ui.overlays.last_mut() {
+            Some(Overlay::ThemePicker(picker)) => {
+                picker.select_filtered(idx).map(|e| e.tokens.clone())
+            }
+            _ => None,
+        };
+        if let Some(tokens) = preview_tokens {
+            ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
+            ui.wiki_render_cache = None;
+            ui.issue_render_cache = None;
+        }
+    }
+
     OverlayStep::Done
 }
 
@@ -372,6 +428,8 @@ pub(super) fn close_top_overlay_and_save_draft(app: &mut AppState, ui: &mut UiSt
             }
         }
         Overlay::ThemePicker(picker) => {
+            ui.theme_picker_hover = None;
+            ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
             revert_theme_picker(&picker, app, ui);
         }
         _ => {}

@@ -1191,17 +1191,17 @@ async fn unknown_children_row_expands_on_enter_double_click_chevron_then_settles
     ui.hitmap.clear();
     ui.hitmap.add_line(2, 6, 25, HitTarget::TreeRow(0));
     ui.hitmap.add_line(2, 6, 3, HitTarget::TreeChevron(0));
-    ui.last_click = None;
+    ui.clicks.reset();
     dispatch(Action::MouseClick { row: 6, col: 10 }, &mut app, &mut ui);
     assert!(!app.expanded_pages.contains(&node));
     dispatch(Action::MouseClick { row: 6, col: 10 }, &mut app, &mut ui);
     assert!(app.expanded_pages.contains(&node));
 
     // Chevron click collapses and expands.
-    ui.last_click = None;
+    ui.clicks.reset();
     dispatch(Action::MouseClick { row: 6, col: 2 }, &mut app, &mut ui);
     assert!(!app.expanded_pages.contains(&node));
-    ui.last_click = None;
+    ui.clicks.reset();
     dispatch(Action::MouseClick { row: 6, col: 2 }, &mut app, &mut ui);
     assert!(app.expanded_pages.contains(&node));
 
@@ -1227,7 +1227,7 @@ async fn unknown_children_row_expands_on_enter_double_click_chevron_then_settles
     app.expanded_pages.remove(&node);
     dispatch(Action::Activate, &mut app, &mut ui);
     assert!(!app.expanded_pages.contains(&node));
-    ui.last_click = None;
+    ui.clicks.reset();
     dispatch(Action::MouseClick { row: 6, col: 10 }, &mut app, &mut ui);
     dispatch(Action::MouseClick { row: 6, col: 10 }, &mut app, &mut ui);
     assert!(!app.expanded_pages.contains(&node));
@@ -1292,7 +1292,7 @@ async fn tree_chevron_toggles_without_opening_and_directory_double_click_opens()
     ];
     app.project_site_ids = vec!["default".into(), "default".into()];
     ui.active_tab = WorkspaceTab::Directory;
-    ui.last_click = None;
+    ui.clicks.reset();
     ui.hitmap.clear();
     ui.hitmap
         .add_line(2, 10, 30, HitTarget::DirectoryProject(1));
@@ -1526,4 +1526,495 @@ async fn theme_picker_live_previews_reverts_on_esc_and_saves_on_enter() {
     );
     dispatch(Action::Submit, &mut app, &mut ui);
     assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+}
+
+#[tokio::test]
+async fn theme_picker_mouse_hover_filter_preview_confirm_and_cancel_outside() {
+    let (mut app, mut ui, dir) = test_app_and_ui();
+    app.config.theme = ThemePreset::Dark;
+    app.config.theme_name = None;
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    let picker = bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark");
+    ui.theme = crate::ui::theme::Theme::midnight_dark();
+    let orig_sidebar = ui.theme.bg_sidebar;
+    ui.push_overlay(Overlay::ThemePicker(Box::new(picker)));
+
+    let backend = ratatui::backend::TestBackend::new(120, 36);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+
+    // Layout populated with visible row rects and filter bar.
+    assert!(ui.theme_picker_layout.row_rects.len() >= 5);
+    let (target_idx, target_rect) = ui
+        .theme_picker_layout
+        .row_rects
+        .iter()
+        .copied()
+        .find(|(idx, _)| *idx == 3)
+        .expect("row 3 should be visible in ThemePicker");
+
+    // Hover over row 3 highlights it without mutating selection yet.
+    dispatch(
+        Action::MouseMove {
+            row: target_rect.y,
+            col: target_rect.x + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.theme_picker_hover, Some(target_idx));
+
+    // Clicking the filter bar activates typing mode.
+    let filter_rect = ui.theme_picker_layout.filter_area;
+    dispatch(
+        Action::MouseClick {
+            row: filter_rect.y,
+            col: filter_rect.x + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.accepts_text_input());
+
+    // Single-clicking row 3 live-previews its theme without closing modal.
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            row: target_rect.y,
+            col: target_rect.x + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+    assert_ne!(ui.theme.bg_sidebar, orig_sidebar);
+
+    // Clicking outside modal cancels and reverts theme cleanly without saving.
+    dispatch(Action::MouseClick { row: 0, col: 0 }, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+    assert_eq!(ui.theme.bg_sidebar, orig_sidebar);
+    assert_eq!(ui.theme_picker_hover, None);
+    assert!(!dir.path().join("config.toml").exists());
+
+    // Re-open, single-click row 3 to preview, then click selected row 3 again to confirm & save.
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    let picker = bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark");
+    ui.push_overlay(Overlay::ThemePicker(Box::new(picker)));
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+    let (_, row3) = ui
+        .theme_picker_layout
+        .row_rects
+        .iter()
+        .copied()
+        .find(|(idx, _)| *idx == 3)
+        .unwrap();
+
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            row: row3.y,
+            col: row3.x + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+
+    // Second click on already-selected row confirms & persists config.toml.
+    dispatch(
+        Action::MouseClick {
+            row: row3.y,
+            col: row3.x + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.overlays.is_empty());
+    assert!(app.config.theme_name.is_some());
+    assert!(dir.path().join("config.toml").exists());
+    assert_eq!(ui.theme_picker_hover, None);
+}
+
+#[tokio::test]
+async fn drag_selection_extracts_pane_text_highlights_and_queues_osc52() {
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    ui.active_tab = WorkspaceTab::Issues;
+    if let Some(issue) = app.active_issue.as_mut() {
+        issue.description_markdown = "Alpha Beta Gamma selection line".into();
+    }
+
+    let backend = ratatui::backend::TestBackend::new(120, 36);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+    ui.last_frame_buf = Some(terminal.backend().buffer().clone());
+
+    let detail_rect = ui
+        .hitmap
+        .region_of(HitTarget::DetailPane)
+        .expect("DetailPane registered");
+    let anchor_row = detail_rect.y + 3;
+    let anchor_col = detail_rect.x + 2;
+
+    // 1-cell jitter stays Pending and does not copy.
+    dispatch(
+        Action::MouseClick {
+            row: anchor_row,
+            col: anchor_col,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_pending());
+    dispatch(
+        Action::MouseDrag {
+            row: anchor_row,
+            col: anchor_col + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.is_active());
+    dispatch(
+        Action::MouseUp {
+            row: anchor_row,
+            col: anchor_col + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.pending_osc52.is_none());
+
+    // Dragging >= 2 cells activates selection, renders REVERSED highlight, and copies on MouseUp.
+    dispatch(
+        Action::MouseClick {
+            row: anchor_row,
+            col: anchor_col,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            row: anchor_row,
+            col: anchor_col + 18,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_active());
+
+    // Redraw while active applies REVERSED highlight to selected cells.
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+    assert!(terminal.backend().buffer()[(anchor_col + 2, anchor_row)]
+        .modifier
+        .contains(ratatui::style::Modifier::REVERSED));
+
+    // Releasing left button extracts text, queues OSC 52, and shows toast.
+    dispatch(
+        Action::MouseUp {
+            row: anchor_row,
+            col: anchor_col + 18,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.is_active());
+    let osc = ui
+        .pending_osc52
+        .take()
+        .expect("OSC 52 sequence should be queued");
+    assert!(osc.contains("]52;c;"));
+    assert!(ui
+        .toasts
+        .current()
+        .is_some_and(|t| t.message.starts_with("Copied selection (")));
+}
+
+#[tokio::test]
+async fn click_tracker_450ms_window_and_kanban_double_click() {
+    use bitefoundry_tui_mouse::ClickKind;
+    use ratatui::layout::Position;
+    use std::time::{Duration, Instant};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    let t0 = Instant::now();
+    assert_eq!(
+        ui.clicks.record_at(Position::new(10, 5), t0),
+        ClickKind::Single
+    );
+    // ±1 col within 450ms -> Double
+    assert_eq!(
+        ui.clicks
+            .record_at(Position::new(11, 5), t0 + Duration::from_millis(200)),
+        ClickKind::Double
+    );
+    // Triple within window
+    assert_eq!(
+        ui.clicks
+            .record_at(Position::new(10, 5), t0 + Duration::from_millis(350)),
+        ClickKind::Triple
+    );
+    // Beyond 450ms -> resets to Single
+    assert_eq!(
+        ui.clicks
+            .record_at(Position::new(10, 5), t0 + Duration::from_millis(900)),
+        ClickKind::Single
+    );
+
+    // Kanban card double-click jumps to Issues tab via ClickTracker.
+    ui.active_tab = WorkspaceTab::Board;
+    ui.clicks.reset();
+    ui.hitmap.clear();
+    ui.hitmap.add(
+        Rect::new(30, 5, 24, 4),
+        HitTarget::KanbanCard { col: 0, row: 0 },
+    );
+    dispatch(Action::MouseClick { row: 6, col: 35 }, &mut app, &mut ui);
+    assert_eq!(ui.active_tab, WorkspaceTab::Board);
+    dispatch(Action::MouseClick { row: 6, col: 36 }, &mut app, &mut ui);
+    assert_eq!(ui.active_tab, WorkspaceTab::Issues);
+}
+
+#[tokio::test]
+async fn pane_divider_drag_resizes_nav_and_right_drawer_with_clamping() {
+    use crate::ui::hitmap::DividerId;
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    ui.active_tab = WorkspaceTab::Board;
+    ui.show_nav_rail = true;
+    ui.board_ui.drawer_open = true;
+
+    let backend = ratatui::backend::TestBackend::new(120, 36);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+
+    // Default layout untouched before any drag.
+    assert_eq!(ui.last_nav_width, 28);
+    let initial_drawer = ui.last_drawer_width;
+    assert!(initial_drawer >= 34);
+
+    // Grab left NavRail divider (`x = 28`) and drag right by 8 cells.
+    let nav_div = ui
+        .hitmap
+        .region_of(HitTarget::PaneDivider(DividerId::NavRail))
+        .expect("NavRail divider hit target registered");
+    let start_col = nav_div.x + 1;
+    dispatch(
+        Action::MouseClick {
+            row: nav_div.y + 4,
+            col: start_col,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.divider_drag.active_id(), Some(DividerId::NavRail));
+    dispatch(
+        Action::MouseDrag {
+            row: nav_div.y + 4,
+            col: start_col + 8,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.nav_width_override, Some(36));
+    // Clamp at min (16) and max (term_width / 2 = 60).
+    dispatch(
+        Action::MouseDrag {
+            row: nav_div.y + 4,
+            col: 0,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.nav_width_override, Some(16));
+    dispatch(
+        Action::MouseDrag {
+            row: nav_div.y + 4,
+            col: 110,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.nav_width_override, Some(60));
+    dispatch(
+        Action::MouseDrag {
+            row: nav_div.y + 4,
+            col: start_col + 6,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseUp {
+            row: nav_div.y + 4,
+            col: start_col + 6,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.divider_drag.is_dragging());
+    assert_eq!(ui.nav_width_override, Some(34));
+
+    // Redraw confirms resized nav width took effect and right drawer divider is draggable.
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+    assert_eq!(ui.last_nav_width, 34);
+
+    let drawer_div = ui
+        .hitmap
+        .region_of(HitTarget::PaneDivider(DividerId::RightDrawer))
+        .expect("RightDrawer divider hit target registered");
+    let d_col = drawer_div.x + 1;
+    dispatch(
+        Action::MouseClick {
+            row: drawer_div.y + 4,
+            col: d_col,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.divider_drag.active_id(), Some(DividerId::RightDrawer));
+    // Dragging left widens the right drawer (`update_reversed`).
+    dispatch(
+        Action::MouseDrag {
+            row: drawer_div.y + 4,
+            col: d_col.saturating_sub(6),
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.drawer_width_override, Some(initial_drawer + 6));
+    dispatch(
+        Action::MouseUp {
+            row: drawer_div.y + 4,
+            col: d_col.saturating_sub(6),
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.divider_drag.is_dragging());
+}
+
+#[tokio::test]
+async fn scrollbar_click_thumb_drag_and_alt_m_capture_toggle() {
+    use crate::ui::hitmap::ScrollbarId;
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    ui.active_tab = WorkspaceTab::Issues;
+    if let Some(issue) = app.active_issue.as_mut() {
+        issue.description_markdown = (0..80)
+            .map(|i| format!("Line {i}: Detailed engineering specification paragraph"))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+    }
+
+    let backend = ratatui::backend::TestBackend::new(120, 28);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+
+    assert!(ui.issue_ui.detail_max_scroll > 20);
+    let sb_rect = ui
+        .hitmap
+        .hit_rect_matching(10, 119, |t| {
+            matches!(
+                t,
+                HitTarget::Scrollbar {
+                    id: ScrollbarId::IssueDetail,
+                    ..
+                }
+            )
+        })
+        .expect("IssueDetail scrollbar track registered on rightmost column");
+
+    // Click near bottom of track (below thumb) -> pages down.
+    dispatch(
+        Action::MouseClick {
+            row: sb_rect.bottom().saturating_sub(1),
+            col: sb_rect.x,
+        },
+        &mut app,
+        &mut ui,
+    );
+    let after_page = ui.issue_ui.detail_scroll;
+    assert!(after_page > 0);
+
+    // Re-draw so thumb geometry reflects new scroll, then grab thumb and drag to bottom.
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+    let Some(HitTarget::Scrollbar {
+        id: ScrollbarId::IssueDetail,
+        geom,
+    }) = ui.hitmap.hit(sb_rect.y, sb_rect.x)
+    else {
+        panic!("expected IssueDetail scrollbar target");
+    };
+    dispatch(
+        Action::MouseClick {
+            row: geom.thumb_top,
+            col: sb_rect.x,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(
+        ui.scrollbar_drag.active_id(),
+        Some(ScrollbarId::IssueDetail)
+    );
+    dispatch(
+        Action::MouseDrag {
+            row: sb_rect.bottom().saturating_sub(1),
+            col: sb_rect.x,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(ui.issue_ui.detail_scroll, ui.issue_ui.detail_max_scroll);
+    dispatch(
+        Action::MouseUp {
+            row: sb_rect.bottom().saturating_sub(1),
+            col: sb_rect.x,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.scrollbar_drag.is_dragging());
+
+    // Alt+M toggles mouse capture OFF then ON and queues terminal mode transition.
+    assert!(ui.hover.capture_enabled);
+    dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
+    assert!(!ui.hover.capture_enabled);
+    assert_eq!(ui.pending_mouse_capture.take(), Some(false));
+    dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
+    assert!(ui.hover.capture_enabled);
+    assert_eq!(ui.pending_mouse_capture.take(), Some(true));
 }

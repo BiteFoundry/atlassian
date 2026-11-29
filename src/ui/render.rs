@@ -15,7 +15,7 @@ use super::{
     chrome::{draw_vertical_hairline, fill_surface, spinner_glyph},
     confluence_view, directory_view,
     doc_view::truncate_width,
-    hitmap::{ButtonId, HitTarget},
+    hitmap::{ButtonId, DividerId, HitTarget},
     issue_view,
     my_work_view::{self, MyWorkScope},
     search_view::{self, SearchScope},
@@ -53,6 +53,7 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
     ui.term_width = area.width;
     ui.term_height = area.height;
     ui.hitmap.clear();
+    ui.pane_rects.clear();
     ui.site_group_keys.clear();
     ui.pending_pixel_graphics.clear();
 
@@ -95,7 +96,15 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
         if has_drawer {
             match mode {
                 LayoutMode::Wide => {
-                    let drawer_w = (body.width * 34 / 100).clamp(34, 54);
+                    let default_drawer_w = (body.width * 34 / 100).clamp(34, 54);
+                    let max_drawer_w = body
+                        .width
+                        .saturating_sub(31)
+                        .min((body.width * 60 / 100).max(24))
+                        .max(24);
+                    let drawer_w = ui
+                        .drawer_width_override
+                        .map_or(default_drawer_w, |w| w.clamp(24, max_drawer_w));
                     let cols = Layout::default()
                         .direction(Direction::Horizontal)
                         .constraints([
@@ -107,9 +116,13 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
                     (None, cols[0], Some(cols[2]))
                 }
                 LayoutMode::Medium => {
-                    let drawer_w = (body.width * 45 / 100)
+                    let default_drawer_w = (body.width * 45 / 100)
                         .clamp(28, 52)
                         .min(body.width.saturating_sub(28));
+                    let max_drawer_w = body.width.saturating_sub(27).max(24);
+                    let drawer_w = ui
+                        .drawer_width_override
+                        .map_or(default_drawer_w, |w| w.clamp(24, max_drawer_w));
                     if drawer_w >= 24 {
                         let cols = Layout::default()
                             .direction(Direction::Horizontal)
@@ -132,10 +145,20 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
     } else {
         match mode {
             LayoutMode::Wide => {
-                let nav_w = 28u16;
+                let max_nav_w = (body.width / 2).max(16);
+                let nav_w = ui
+                    .nav_width_override
+                    .map_or(28u16, |w| w.clamp(16, max_nav_w));
                 let nav_sep = 1u16;
                 let drawer_w = if has_drawer {
-                    (body.width * 34 / 100).clamp(34, 54)
+                    let default_drawer_w = (body.width * 34 / 100).clamp(34, 54);
+                    let max_drawer_w = body
+                        .width
+                        .saturating_sub(nav_w.saturating_add(32))
+                        .min((body.width * 60 / 100).max(24))
+                        .max(24);
+                    ui.drawer_width_override
+                        .map_or(default_drawer_w, |w| w.clamp(24, max_drawer_w))
                 } else {
                     0
                 };
@@ -153,12 +176,19 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
                 (Some(cols[0]), cols[2], (drawer_w > 0).then_some(cols[4]))
             }
             LayoutMode::Medium => {
+                let max_nav_w = (body.width / 2).max(16);
                 if has_drawer {
-                    let nav_w = 20u16;
+                    let nav_w = ui
+                        .nav_width_override
+                        .map_or(20u16, |w| w.clamp(16, max_nav_w));
                     let avail = body.width.saturating_sub(nav_w + 2);
-                    let drawer_w = (avail * 45 / 100)
+                    let default_drawer_w = (avail * 45 / 100)
                         .clamp(26, 48)
                         .min(avail.saturating_sub(26));
+                    let max_drawer_w = avail.saturating_sub(26).max(24);
+                    let drawer_w = ui
+                        .drawer_width_override
+                        .map_or(default_drawer_w, |w| w.clamp(24, max_drawer_w));
                     if drawer_w >= 24 {
                         let cols = Layout::default()
                             .direction(Direction::Horizontal)
@@ -183,7 +213,9 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
                         (Some(cols[0]), Rect::default(), Some(cols[2]))
                     }
                 } else {
-                    let nav_w = 24u16;
+                    let nav_w = ui
+                        .nav_width_override
+                        .map_or(24u16, |w| w.clamp(16, max_nav_w));
                     let cols = Layout::default()
                         .direction(Direction::Horizontal)
                         .constraints([
@@ -205,6 +237,22 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
             },
         }
     };
+
+    ui.last_nav_width = nav_rect.map_or(0, |r| r.width);
+    ui.last_drawer_width = drawer_rect.map_or(0, |r| r.width);
+    if let Some(r) = nav_rect {
+        if r.width > 0 && r.height > 0 {
+            ui.pane_rects.push(r);
+        }
+    }
+    if main_rect.width > 0 && main_rect.height > 0 {
+        ui.pane_rects.push(main_rect);
+    }
+    if let Some(r) = drawer_rect {
+        if r.width > 0 && r.height > 0 {
+            ui.pane_rects.push(r);
+        }
+    }
 
     match ui.active_tab {
         WorkspaceTab::Board => {
@@ -252,8 +300,13 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
         if main_rect.width > 0 {
             let sep_x = nav_r.right();
             if sep_x < main_rect.x && sep_x < area.right() {
+                let hit = bitefoundry_tui_mouse::divider_hit_rect(sep_x, nav_r.y, nav_r.height, 1);
+                ui.hitmap
+                    .add(hit, HitTarget::PaneDivider(DividerId::NavRail));
                 let sep_focused = matches!(ui.focus, PaneFocus::Nav | PaneFocus::Main);
-                let sep_style = if sep_focused {
+                let sep_active = ui.divider_drag.active_id() == Some(DividerId::NavRail)
+                    || ui.hover.is_hovered(hit);
+                let sep_style = if sep_focused || sep_active {
                     ui.theme.accent_style()
                 } else {
                     ui.theme.subtle_style()
@@ -267,8 +320,14 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
         if main_rect.width > 0 {
             let sep_x = main_rect.right();
             if sep_x < drawer_r.x && sep_x < area.right() {
+                let hit =
+                    bitefoundry_tui_mouse::divider_hit_rect(sep_x, drawer_r.y, drawer_r.height, 1);
+                ui.hitmap
+                    .add(hit, HitTarget::PaneDivider(DividerId::RightDrawer));
                 let sep_focused = matches!(ui.focus, PaneFocus::Main | PaneFocus::Detail);
-                let sep_style = if sep_focused {
+                let sep_active = ui.divider_drag.active_id() == Some(DividerId::RightDrawer)
+                    || ui.hover.is_hovered(hit);
+                let sep_style = if sep_focused || sep_active {
                     ui.theme.accent_style()
                 } else {
                     ui.theme.subtle_style()
@@ -289,6 +348,16 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
     }
     ui.overlays = overlays;
     ui.hitmap = hitmap;
+
+    if let Some((pane, anchor, cursor)) = ui.drag_selection.active_range() {
+        bitefoundry_tui_mouse::render_selection_highlight(
+            frame.buffer_mut(),
+            pane,
+            anchor,
+            cursor,
+            Style::default(),
+        );
+    }
 
     None
 }
@@ -571,6 +640,10 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
             segments.push((" · ".to_string(), None));
         } else {
             segments.push(("[Ctrl+B] Nav".to_string(), Some(ButtonId::ToggleNavRail)));
+            segments.push((" · ".to_string(), None));
+        }
+        if !ui.hover.capture_enabled {
+            segments.push(("[Alt+M] Mouse: OFF".to_string(), None));
             segments.push((" · ".to_string(), None));
         }
         segments.push(("[Tab] Pane · [1-6] Tabs · ".to_string(), None));

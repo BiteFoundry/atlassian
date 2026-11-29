@@ -32,6 +32,18 @@ pub fn mouse_to_action(mouse: MouseEvent, _hitmap: &HitMap) -> Option<Action> {
             row: mouse.row,
             col: mouse.column,
         }),
+        MouseEventKind::Drag(MouseButton::Left) => Some(Action::MouseDrag {
+            row: mouse.row,
+            col: mouse.column,
+        }),
+        MouseEventKind::Up(MouseButton::Left) => Some(Action::MouseUp {
+            row: mouse.row,
+            col: mouse.column,
+        }),
+        MouseEventKind::Moved => Some(Action::MouseMove {
+            row: mouse.row,
+            col: mouse.column,
+        }),
         MouseEventKind::ScrollUp => Some(Action::MouseScroll {
             delta: -3,
             row: mouse.row,

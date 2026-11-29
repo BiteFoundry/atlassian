@@ -52,6 +52,7 @@ pub enum Action {
     CheckUpdate,
     ToggleInlineImages,
     ToggleNavRail,
+    ToggleMouseCapture,
     ToggleNotify,
     ToggleDensity,
     CycleTheme,
@@ -91,6 +92,9 @@ pub enum Action {
     // Mouse
     MouseClick { row: u16, col: u16 },
     MouseRightClick { row: u16, col: u16 },
+    MouseDrag { row: u16, col: u16 },
+    MouseUp { row: u16, col: u16 },
+    MouseMove { row: u16, col: u16 },
     MouseScroll { delta: i32, row: u16, col: u16 },
     MouseScrollHoriz { delta: i32, row: u16, col: u16 },
     LoadPreviewImage,
@@ -145,8 +149,8 @@ impl Keymap {
             return Some(Action::ToggleNavRail);
         }
 
-        if alt && matches!(key.code, KeyCode::Char('m') | KeyCode::Char('M')) && !has_overlay {
-            return Some(Action::OpenContextMenu);
+        if alt && matches!(key.code, KeyCode::Char('m') | KeyCode::Char('M')) {
+            return Some(Action::ToggleMouseCapture);
         }
 
         if ctrl && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R')) && !has_overlay {
@@ -461,7 +465,7 @@ mod tests {
                 false,
                 false
             ),
-            Some(Action::OpenContextMenu)
+            Some(Action::ToggleMouseCapture)
         );
         assert_eq!(
             km.resolve(
