@@ -33,7 +33,7 @@ use crate::{
 
 use super::{
     helpers::{builtin_filters, SiteKey},
-    state::{config_protocol_to_img_pref, UiMsg, UiState},
+    state::{UiMsg, UiState},
     AppState,
 };
 
@@ -193,9 +193,7 @@ impl AppState {
         ui.notify = self.config.notify;
         let prev_cell_px = ui.graphics_caps.cell_px;
         let prev_cell_px_exact = ui.graphics_caps.cell_px_exact;
-        ui.graphics_caps = img_preview::detect_graphics_caps(config_protocol_to_img_pref(
-            self.config.image_protocol,
-        ));
+        ui.graphics_caps = img_preview::detect_graphics_caps(self.config.image_protocol);
         if prev_cell_px_exact && !ui.graphics_caps.cell_px_exact {
             ui.graphics_caps.cell_px = prev_cell_px;
             ui.graphics_caps.cell_px_exact = true;

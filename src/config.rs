@@ -99,61 +99,7 @@ impl ThemePreset {
 }
 
 /// Terminal image rendering protocol preference (`auto` detects Kitty / iTerm2 / Sixel / Halfblock).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ImageProtocolPreference {
-    #[default]
-    Auto,
-    Kitty,
-    #[serde(rename = "iterm2", alias = "iterm")]
-    ITerm2,
-    Sixel,
-    #[serde(alias = "halfblocks", alias = "ansi")]
-    Halfblock,
-}
-
-impl ImageProtocolPreference {
-    pub fn next(self) -> Self {
-        match self {
-            Self::Auto => Self::Kitty,
-            Self::Kitty => Self::ITerm2,
-            Self::ITerm2 => Self::Sixel,
-            Self::Sixel => Self::Halfblock,
-            Self::Halfblock => Self::Auto,
-        }
-    }
-
-    pub fn parse_str(s: &str) -> Option<Self> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "auto" | "" => Some(Self::Auto),
-            "kitty" => Some(Self::Kitty),
-            "iterm2" | "iterm" => Some(Self::ITerm2),
-            "sixel" => Some(Self::Sixel),
-            "halfblock" | "halfblocks" | "ansi" => Some(Self::Halfblock),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Kitty => "kitty",
-            Self::ITerm2 => "iterm2",
-            Self::Sixel => "sixel",
-            Self::Halfblock => "halfblock",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Auto => "Auto",
-            Self::Kitty => "Kitty",
-            Self::ITerm2 => "iTerm2",
-            Self::Sixel => "Sixel",
-            Self::Halfblock => "Halfblock",
-        }
-    }
-}
+pub use bitefoundry_media::ImageProtocolPreference;
 
 /// Binary invocation persona (`atlassian` vs `confluence` / `conf`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1539,7 +1485,7 @@ mod tests {
         let expected = [
             (ImageProtocolPreference::Auto, "Auto", "auto"),
             (ImageProtocolPreference::Kitty, "Kitty", "kitty"),
-            (ImageProtocolPreference::ITerm2, "iTerm2", "iterm2"),
+            (ImageProtocolPreference::Iterm2, "iTerm2", "iterm2"),
             (ImageProtocolPreference::Sixel, "Sixel", "sixel"),
             (ImageProtocolPreference::Halfblock, "Halfblock", "halfblock"),
         ];
@@ -1553,7 +1499,7 @@ mod tests {
         assert_eq!(proto, ImageProtocolPreference::Auto);
         assert_eq!(
             ImageProtocolPreference::parse_str("iterm"),
-            Some(ImageProtocolPreference::ITerm2)
+            Some(ImageProtocolPreference::Iterm2)
         );
         assert_eq!(
             ImageProtocolPreference::parse_str("halfblocks"),
@@ -1603,11 +1549,11 @@ mod tests {
         assert!(legacy.notify);
         assert!(legacy.show_nav_rail);
 
-        cfg.image_protocol = ImageProtocolPreference::ITerm2;
+        cfg.image_protocol = ImageProtocolPreference::Iterm2;
         cfg.save_to(&path).unwrap();
         assert_eq!(
             AppConfig::load_from(&path).unwrap().image_protocol,
-            ImageProtocolPreference::ITerm2
+            ImageProtocolPreference::Iterm2
         );
     }
 

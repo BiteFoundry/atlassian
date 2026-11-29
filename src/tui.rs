@@ -1235,8 +1235,7 @@ pub async fn run_with_persona(
     app.spawn_bootstrap(&mut ui);
     app.sync_open_item_watch(&ui);
 
-    let img_pref = ui::app::config_protocol_to_img_pref(app.config.image_protocol);
-    let (mut guard, mut terminal, graphics_caps) = TerminalGuard::enter(img_pref)?;
+    let (mut guard, mut terminal, graphics_caps) = TerminalGuard::enter(app.config.image_protocol)?;
     #[cfg(windows)]
     let orig_conin_mode = guard.orig_conin_mode;
     #[cfg(not(windows))]
@@ -1504,6 +1503,31 @@ mod tests {
         (app, ui)
     }
 
+    fn make_stub_rendered_image(
+        width_px: u32,
+        height_px: u32,
+        cols: u16,
+        rows: u16,
+        protocol: TerminalImageProtocol,
+        lines: Vec<ratatui::text::Line<'static>>,
+        pixel_payload: Option<String>,
+    ) -> RenderedTerminalImage {
+        let mut png = Vec::new();
+        let img = image::DynamicImage::ImageRgba8(image::RgbaImage::new(1, 1));
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("encode 1x1 test png");
+        let mut rendered = img_preview::render_halfblocks(&png, 1, 1).expect("render 1x1 stub");
+        rendered.width_px = width_px;
+        rendered.height_px = height_px;
+        rendered.cols = cols;
+        rendered.rows = rows;
+        rendered.format_label = "PNG".into();
+        rendered.protocol = protocol;
+        rendered.lines = lines;
+        rendered.pixel_payload = pixel_payload;
+        rendered
+    }
+
     #[tokio::test]
     async fn pixel_runtime_tracks_pending_overlay_and_syncs_eviction() {
         let (mut app, mut ui) = make_test_app_and_ui();
@@ -1543,19 +1567,15 @@ mod tests {
                 cache_key: cache_key.clone(),
                 att_id: "att-9".into(),
                 raw_bytes: Some(Arc::from(vec![1u8, 2, 3, 4])),
-                rendered: Ok(RenderedTerminalImage {
-                    width_px: 640,
-                    height_px: 360,
-                    cols: 40,
-                    rows: 12,
-                    format_label: "PNG".into(),
-                    protocol: TerminalImageProtocol::Kitty,
-                    lines: Vec::new(),
-                    pixel_payload: Some(
-                        "\x1b_Gf=100,a=T,q=2,i=4242,c=40,r=12,C=1,m=0;AA==\x1b\\".into(),
-                    ),
-                    scroll_backing: None,
-                }),
+                rendered: Ok(make_stub_rendered_image(
+                    640,
+                    360,
+                    40,
+                    12,
+                    TerminalImageProtocol::Kitty,
+                    Vec::new(),
+                    Some("\x1b_Gf=100,a=T,q=2,i=4242,c=40,r=12,C=1,m=0;AA==\x1b\\".into()),
+                )),
             },
         );
 

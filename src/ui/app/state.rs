@@ -5,10 +5,7 @@ use std::{collections::HashSet, sync::Arc, time::Instant};
 use ratatui::text::Line;
 
 use crate::{
-    config::{
-        AppConfig, DensityMode, ImageProtocolPreference as ConfigImageProtocol, Persona,
-        SiteProfile,
-    },
+    config::{AppConfig, DensityMode, Persona, SiteProfile},
     img_preview::{self, RenderedTerminalImage, TerminalGraphicsCaps},
     models::{
         AttachmentItem, BoardColumn, BoardSummary, ConfluenceComment, DownloadedFile, IssueComment,
@@ -36,18 +33,6 @@ pub const TAB_LABELS: [&str; 6] = [
     "5:Search",
     "6:Directory",
 ];
-
-pub fn config_protocol_to_img_pref(
-    pref: ConfigImageProtocol,
-) -> img_preview::ImageProtocolPreference {
-    match pref {
-        ConfigImageProtocol::Auto => img_preview::ImageProtocolPreference::Auto,
-        ConfigImageProtocol::Kitty => img_preview::ImageProtocolPreference::Kitty,
-        ConfigImageProtocol::ITerm2 => img_preview::ImageProtocolPreference::Iterm2,
-        ConfigImageProtocol::Sixel => img_preview::ImageProtocolPreference::Sixel,
-        ConfigImageProtocol::Halfblock => img_preview::ImageProtocolPreference::Halfblock,
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceTab {
@@ -475,8 +460,7 @@ pub struct UiState {
 impl UiState {
     pub fn from_config_with_persona(config: &AppConfig, persona: Persona) -> Self {
         let active_tab = WorkspaceTab::from_persona(persona);
-        let graphics_caps =
-            img_preview::detect_graphics_caps(config_protocol_to_img_pref(config.image_protocol));
+        let graphics_caps = img_preview::detect_graphics_caps(config.image_protocol);
         Self {
             active_tab,
             focus: PaneFocus::Main,
