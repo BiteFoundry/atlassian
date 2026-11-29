@@ -38,7 +38,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::{
     app::{AppState, UiState},
     doc_view::{truncate_width, wrap_plain_text},
-    hitmap::{ButtonId, HitMap, HitTarget},
+    hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
     keymap::Action,
     overlays::{
         assignee::AssigneeOverlay, attachments::AttachmentsOverlay,
@@ -380,17 +380,18 @@ impl Overlay {
             Overlay::SiteSwitcher(o) => o.draw(frame, area, app, ui, hitmap),
             Overlay::Settings(o) => o.draw(frame, area, app, ui, hitmap),
             Overlay::ThemePicker(picker) => {
-                if area.width >= 12 && area.height >= 6 {
-                    let modal_w = area.width.saturating_sub(4).clamp(36.min(area.width), 66);
-                    let modal_h = area.height.saturating_sub(2).clamp(10.min(area.height), 22);
-                    let modal_x = area.x + area.width.saturating_sub(modal_w) / 2;
-                    let modal_y = area.y + area.height.saturating_sub(modal_h) / 2;
-                    hitmap.add(
-                        Rect::new(modal_x, modal_y, modal_w, modal_h),
-                        HitTarget::OverlayBody,
-                    );
+                let tokens = ui.theme.to_tokens();
+                let layout = bitefoundry_theme::draw_theme_picker_layout(
+                    frame,
+                    area,
+                    picker,
+                    &tokens,
+                    ui.theme_picker_hover,
+                );
+                if layout.modal_area.width > 0 && layout.modal_area.height > 0 {
+                    hitmap.add(layout.modal_area, HitTarget::OverlayBody);
                 }
-                bitefoundry_theme::draw_theme_picker(frame, area, picker, &ui.theme.to_tokens());
+                ui.theme_picker_layout = layout;
             }
             Overlay::ContextMenu(o) => o.draw(frame, area, app, ui, hitmap),
             Overlay::Attachments(o) => o.draw(frame, area, app, ui, hitmap),
@@ -789,7 +790,9 @@ pub fn help_max_scroll_for(area: Rect) -> u16 {
     total_lines.saturating_sub(body_h) as u16
 }
 
-fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
+fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &mut UiState, hitmap: &mut HitMap) {
+    let max_scroll = help_max_scroll_for(area);
+    ui.help_max_scroll = max_scroll;
     let theme = &ui.theme;
     let (rect, wide) = help_modal_rect(area);
     frame.render_widget(Clear, rect);
@@ -811,7 +814,6 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut H
     let footer_area = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
     hitmap.add(body_area, HitTarget::OverlayScrollArea);
 
-    let max_scroll = help_max_scroll_for(area);
     let scroll = ui.help_scroll.min(max_scroll);
     let show_scrollbar = max_scroll > 0 && body_area.width > 2;
     let content_area = if show_scrollbar {
@@ -898,6 +900,21 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut H
             .thumb_style(Style::default().fg(theme.accent))
             .track_style(theme.muted_style());
         frame.render_stateful_widget(scrollbar, sb_area, &mut sb_state);
+        let viewport_len = usize::from(body_area.height);
+        let content_len = viewport_len.saturating_add(usize::from(max_scroll));
+        let geom = bitefoundry_tui_mouse::ScrollbarGeom::new(
+            sb_area,
+            content_len,
+            viewport_len,
+            usize::from(scroll),
+        );
+        hitmap.add(
+            sb_area,
+            HitTarget::Scrollbar {
+                id: ScrollbarId::HelpModal,
+                geom,
+            },
+        );
     }
 
     let hint = if max_scroll > 0 {

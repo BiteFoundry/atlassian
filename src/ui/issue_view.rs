@@ -7,11 +7,12 @@ use std::{
 };
 
 use bitefoundry_html::layout::{windowed_single_line_input, wrap_styled_spans, WrapPrefix};
+use bitefoundry_tui_mouse::ScrollbarGeom;
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Wrap},
+    widgets::{Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -25,7 +26,7 @@ use crate::{
         doc_view::{
             blocks_or_markdown, pad_right_width, render_blocks_with_prefix, truncate_width,
         },
-        hitmap::{ButtonId, HitMap, HitTarget},
+        hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
     },
 };
 
@@ -874,6 +875,31 @@ pub fn draw_issue_inspector_pane(
     }
 
     frame.render_widget(Paragraph::new(visible_lines).style(pane_surface), inner);
+
+    if max_scroll > 0 && inner.width > 2 && inner.height > 0 {
+        let sb_id = if ui.active_tab == WorkspaceTab::Board {
+            ScrollbarId::BoardDetail
+        } else {
+            ScrollbarId::IssueDetail
+        };
+        let track = Rect::new(inner.right().saturating_sub(1), inner.y, 1, inner.height);
+        let geom = ScrollbarGeom::new(
+            track,
+            total_lines,
+            usize::from(inner.height),
+            usize::from(clamped_scroll),
+        );
+        ui.hitmap
+            .add(track, HitTarget::Scrollbar { id: sb_id, geom });
+        if ui.hover.is_hovered(inner) || ui.scrollbar_drag.active_id() == Some(sb_id) {
+            let mut sb_state = ScrollbarState::new(usize::from(max_scroll.saturating_add(1)))
+                .position(usize::from(clamped_scroll));
+            let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .thumb_style(Style::default().fg(ui.theme.accent))
+                .track_style(ui.theme.muted_style());
+            frame.render_stateful_widget(scrollbar, track, &mut sb_state);
+        }
+    }
 }
 
 fn issue_render_cache_key(

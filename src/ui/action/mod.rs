@@ -24,18 +24,60 @@ pub use crate::ui::keymap::Action as UiAction;
 
 use self::{
     mouse::{
-        handle_mouse_click, handle_mouse_right_click, handle_mouse_scroll, record_click, MouseStep,
+        arm_drag_selection, handle_mouse_click, handle_mouse_drag, handle_mouse_move,
+        handle_mouse_right_click, handle_mouse_scroll, handle_mouse_up, handle_scrollbar_down,
+        record_click, MouseStep,
     },
     navigation::{apply_scroll_clamped, handle_inline_text_action},
     overlays::{
         apply_html_preview_commands, close_top_overlay_and_save_draft, dispatch_active_overlay,
-        handle_overlay_item_click, try_paste_clipboard_image, OverlayStep,
+        handle_overlay_item_click, handle_theme_picker_mouse_click, handle_theme_picker_mouse_move,
+        try_paste_clipboard_image, OverlayStep,
     },
 };
 
 /// Dispatches an `Action`; returns `true` when the application should exit.
 pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     loop {
+        if action == Action::ToggleMouseCapture {
+            let enabled = ui.hover.toggle_capture();
+            if !enabled {
+                ui.drag_selection.clear();
+                ui.divider_drag.cancel();
+                ui.scrollbar_drag.cancel();
+                ui.theme_picker_hover = None;
+            }
+            ui.pending_mouse_capture = Some(enabled);
+            if enabled {
+                ui.info("Mouse capture ON (Alt+M to toggle)");
+            } else {
+                ui.info(
+                    "Mouse capture OFF — native terminal selection active (Alt+M to re-enable)",
+                );
+            }
+            return false;
+        }
+
+        match action {
+            Action::MouseDrag { row, col } => {
+                handle_mouse_drag(row, col, ui);
+                return false;
+            }
+            Action::MouseUp { row, col } => {
+                handle_mouse_up(row, col, ui);
+                return false;
+            }
+            Action::MouseMove { row, col } => {
+                if matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))) {
+                    handle_theme_picker_mouse_move(row, col, ui);
+                } else {
+                    handle_mouse_move(row, col, ui);
+                }
+                return false;
+            }
+            _ => {}
+        }
+
         if action == Action::Quit && !ui.has_overlay() && !ui.accepts_text_input() {
             return true;
         }
@@ -107,10 +149,19 @@ fn dispatch_when_overlay_active(
 ) -> OverlayStep {
     match action {
         Action::MouseClick { row, col } => {
+            if matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))) {
+                let is_double_click = record_click(ui, row, col).is_double();
+                return handle_theme_picker_mouse_click(row, col, is_double_click, app, ui);
+            }
             let hit = ui.hitmap.hit(row, col);
-            let is_double_click = hit.is_some_and(|t| record_click(ui, t));
+            if let Some(HitTarget::Scrollbar { id, geom }) = hit {
+                handle_scrollbar_down(id, geom, row, ui);
+                return OverlayStep::Done;
+            }
+            let is_double_click = record_click(ui, row, col).is_double();
             match hit {
                 Some(HitTarget::OverlayItem(idx)) => {
+                    ui.drag_selection.clear();
                     if let Some(Overlay::FilePicker(fp)) = ui.overlays.last_mut() {
                         let was_selected = fp.selected == idx;
                         fp.select(idx);
@@ -122,6 +173,7 @@ fn dispatch_when_overlay_active(
                     return handle_overlay_item_click(idx, app, ui);
                 }
                 Some(HitTarget::OverlayItemToggle(idx)) => {
+                    ui.drag_selection.clear();
                     let outcome = ui.overlays.last_mut().map(|o| o.click_toggle(idx));
                     if let Some(Overlay::SiteSwitcher(ov)) = ui.overlays.last_mut() {
                         if let Some(cmd) = ov.take_pending_command() {
@@ -135,12 +187,14 @@ fn dispatch_when_overlay_active(
                     return OverlayStep::Done;
                 }
                 Some(HitTarget::OverlayField(idx)) => {
+                    ui.drag_selection.clear();
                     if let Some(top) = ui.overlays.last_mut() {
                         top.click_field(idx);
                     }
                     return OverlayStep::Done;
                 }
                 Some(HitTarget::OverlayClose) => {
+                    ui.drag_selection.clear();
                     if let Some(top) = ui.overlays.last_mut() {
                         top.force_close_if_editing();
                     }
@@ -148,6 +202,7 @@ fn dispatch_when_overlay_active(
                     return OverlayStep::Done;
                 }
                 Some(HitTarget::Button(btn)) => {
+                    ui.drag_selection.clear();
                     if btn == ButtonId::OverlayCancel {
                         close_top_overlay_and_save_draft(app, ui);
                         return OverlayStep::Done;
@@ -166,6 +221,7 @@ fn dispatch_when_overlay_active(
                     );
                 }
                 Some(HitTarget::OverlayBody | HitTarget::OverlayScrollArea) => {
+                    arm_drag_selection(row, col, ui);
                     let cmds = if let Some(Overlay::HtmlPreview(ov)) = ui.overlays.last_mut() {
                         ov.handle_mouse_click(row, col);
                         ov.take_pending_commands()
@@ -178,6 +234,7 @@ fn dispatch_when_overlay_active(
                 _ => {}
             }
             // Backdrop click outside any modal closes it (saving drafts if applicable).
+            ui.drag_selection.clear();
             close_top_overlay_and_save_draft(app, ui);
             OverlayStep::Done
         }

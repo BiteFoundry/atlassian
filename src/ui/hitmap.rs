@@ -1,6 +1,29 @@
 //! Rendered screen region -> clickable target mapping (`HitMap`).
 
+use bitefoundry_tui_mouse::ScrollbarGeom;
 use ratatui::layout::{Position, Rect};
+
+/// Identifies which vertical pane divider (`│`) is being dragged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DividerId {
+    /// Left navigation rail divider (`Nav | Main`).
+    NavRail,
+    /// Right detail / TOC drawer divider (`Main | Drawer`).
+    RightDrawer,
+}
+
+/// Identifies which scrollable pane owns a scrollbar track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollbarId {
+    /// Jira issue detail inspector (Issues tab main pane).
+    IssueDetail,
+    /// Jira issue detail drawer (Board tab right drawer).
+    BoardDetail,
+    /// Confluence Wiki reader pane.
+    WikiReader,
+    /// Help keyboard shortcuts modal.
+    HelpModal,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonId {
@@ -150,6 +173,13 @@ pub enum HitTarget {
     DetailPane,
     /// Nav pane (focus).
     NavPane,
+    /// Vertical pane divider (`│`) for drag-to-resize.
+    PaneDivider(DividerId),
+    /// Scrollbar track column for click-to-page / thumb drag.
+    Scrollbar {
+        id: ScrollbarId,
+        geom: ScrollbarGeom,
+    },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -199,6 +229,20 @@ impl HitMap {
             .iter()
             .rev()
             .find(|(_, t)| *t == target)
+            .map(|(area, _)| *area)
+    }
+
+    pub fn hit_rect_matching(
+        &self,
+        row: u16,
+        col: u16,
+        pred: impl Fn(&HitTarget) -> bool,
+    ) -> Option<Rect> {
+        let pos = Position::new(col, row);
+        self.regions
+            .iter()
+            .rev()
+            .find(|(area, target)| area.contains(pos) && pred(target))
             .map(|(area, _)| *area)
     }
 }

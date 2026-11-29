@@ -7,11 +7,12 @@ use std::{
 };
 
 use bitefoundry_html::layout::{windowed_single_line_input, wrap_styled_spans, WrapPrefix};
+use bitefoundry_tui_mouse::ScrollbarGeom;
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Wrap},
+    widgets::{Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -26,7 +27,7 @@ use crate::{
         },
         chrome::{draw_horizontal_hairline, fill_surface, visible_window},
         doc_view::{blocks_or_markdown, render_blocks_with_prefix, truncate_width},
-        hitmap::{ButtonId, HitMap, HitTarget},
+        hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
     },
 };
 
@@ -547,6 +548,33 @@ fn draw_wiki_reader(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSt
     }
 
     frame.render_widget(Paragraph::new(visible_lines), inner);
+
+    if max_scroll > 0 && inner.width > 2 && inner.height > 0 {
+        let track = Rect::new(inner.right().saturating_sub(1), inner.y, 1, inner.height);
+        let geom = ScrollbarGeom::new(
+            track,
+            total_lines,
+            usize::from(inner.height),
+            usize::from(clamped_scroll),
+        );
+        ui.hitmap.add(
+            track,
+            HitTarget::Scrollbar {
+                id: ScrollbarId::WikiReader,
+                geom,
+            },
+        );
+        if ui.hover.is_hovered(inner)
+            || ui.scrollbar_drag.active_id() == Some(ScrollbarId::WikiReader)
+        {
+            let mut sb_state = ScrollbarState::new(usize::from(max_scroll.saturating_add(1)))
+                .position(usize::from(clamped_scroll));
+            let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                .thumb_style(Style::default().fg(ui.theme.accent))
+                .track_style(ui.theme.muted_style());
+            frame.render_stateful_widget(scrollbar, track, &mut sb_state);
+        }
+    }
 }
 
 fn wiki_render_cache_key(page: &PageDetail, width: u16, app: &AppState, ui: &UiState) -> u64 {

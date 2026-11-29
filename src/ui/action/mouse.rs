@@ -1,12 +1,17 @@
-//! Mouse click, double-click, right-click context menu, and hover-targeted wheel scrolling.
+//! Mouse click, multi-click, drag selection, divider/scrollbar drag, hover,
+//! right-click context menu, and hover-targeted wheel scrolling.
 
-use std::time::{Duration, Instant};
+use bitefoundry_tui_mouse::{
+    encode_osc52, encode_osc52_tmux, extract_selection_text, ClickKind, ScrollbarAction,
+    ScrollbarGeom,
+};
+use ratatui::layout::{Position, Rect};
 
 use crate::{
     models::CrossRefTarget,
     ui::{
         app::{AppState, PaneFocus, UiState, WorkspaceTab},
-        hitmap::{ButtonId, HitTarget},
+        hitmap::{ButtonId, DividerId, HitTarget, ScrollbarId},
         keymap::Action,
     },
 };
@@ -27,17 +32,170 @@ pub(super) enum MouseStep {
     ReDispatch(Action),
 }
 
-pub(super) fn record_click(ui: &mut UiState, target: HitTarget) -> bool {
-    const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(450);
-    let now = Instant::now();
-    if let Some((prev_time, prev_target)) = ui.last_click {
-        if prev_target == target && now.duration_since(prev_time) <= DOUBLE_CLICK_WINDOW {
-            ui.last_click = None;
-            return true;
+pub(super) fn record_click(ui: &mut UiState, row: u16, col: u16) -> ClickKind {
+    ui.clicks.record(Position::new(col, row))
+}
+
+/// Applies an absolute scroll offset produced by scrollbar track click or thumb drag.
+pub(super) fn apply_scrollbar_offset(id: ScrollbarId, offset: usize, ui: &mut UiState) {
+    let off = u16::try_from(offset).unwrap_or(u16::MAX);
+    match id {
+        ScrollbarId::IssueDetail => {
+            ui.issue_ui.detail_scroll = off.min(ui.issue_ui.detail_max_scroll);
+        }
+        ScrollbarId::BoardDetail => {
+            ui.board_ui.detail_scroll = off.min(ui.board_ui.detail_max_scroll);
+        }
+        ScrollbarId::WikiReader => {
+            ui.confluence_ui.reader_scroll = off.min(ui.confluence_ui.reader_max_scroll);
+        }
+        ScrollbarId::HelpModal => {
+            ui.help_scroll = off.min(ui.help_max_scroll);
         }
     }
-    ui.last_click = Some((now, target));
-    false
+}
+
+/// Handles `Down(Left)` on a registered scrollbar track/thumb.
+pub(super) fn handle_scrollbar_down(
+    id: ScrollbarId,
+    geom: ScrollbarGeom,
+    row: u16,
+    ui: &mut UiState,
+) {
+    ui.drag_selection.clear();
+    match geom.click_action(row) {
+        ScrollbarAction::ThumbGrab { grab_offset } => {
+            ui.scrollbar_drag.start(id, geom, grab_offset);
+        }
+        ScrollbarAction::PageUp => {
+            let next = geom.scroll_offset.saturating_sub(geom.page_step());
+            apply_scrollbar_offset(id, next, ui);
+        }
+        ScrollbarAction::PageDown => {
+            let next = (geom.scroll_offset + geom.page_step()).min(geom.max_scroll());
+            apply_scrollbar_offset(id, next, ui);
+        }
+        ScrollbarAction::JumpTo(offset) => {
+            apply_scrollbar_offset(id, offset, ui);
+        }
+    }
+}
+
+/// Resolves the inner readable content pane rect at `(row, col)` (excluding `│` dividers and modal borders).
+pub(super) fn pane_rect_for_selection(row: u16, col: u16, ui: &UiState) -> Option<Rect> {
+    if ui.has_overlay() {
+        if let Some(body) = ui.hitmap.region_of(HitTarget::OverlayBody) {
+            let inner = Rect::new(
+                body.x.saturating_add(1),
+                body.y.saturating_add(1),
+                body.width.saturating_sub(2),
+                body.height.saturating_sub(2),
+            );
+            if inner.contains(Position::new(col, row)) {
+                return Some(inner);
+            }
+        }
+        return None;
+    }
+
+    if let Some(sub_pane) = ui.hitmap.hit_rect_matching(row, col, |t| {
+        matches!(
+            t,
+            HitTarget::KanbanColumn(_)
+                | HitTarget::MyWorkIssuesPane
+                | HitTarget::MyWorkPagesPane
+                | HitTarget::TocPane
+                | HitTarget::SearchResultsPane
+                | HitTarget::DirectoryProjectsPane
+                | HitTarget::DirectorySpacesPane
+                | HitTarget::DirectorySitesPane
+        )
+    }) {
+        return Some(sub_pane);
+    }
+
+    let pos = Position::new(col, row);
+    ui.pane_rects.iter().find(|r| r.contains(pos)).copied()
+}
+
+/// Arms buffer drag text selection for a left-press inside a readable pane.
+pub(super) fn arm_drag_selection(row: u16, col: u16, ui: &mut UiState) {
+    if let Some(pane) = pane_rect_for_selection(row, col, ui) {
+        ui.drag_selection.on_down(pane, Position::new(col, row));
+    } else {
+        ui.drag_selection.clear();
+    }
+}
+
+/// Handles `Drag(Left)` in strict priority order: divider -> scrollbar -> text selection.
+pub(super) fn handle_mouse_drag(row: u16, col: u16, ui: &mut UiState) {
+    if let Some(div_id) = ui.divider_drag.active_id() {
+        match div_id {
+            DividerId::NavRail => {
+                let max_w = (ui.term_width / 2).max(16);
+                if let Some(new_w) = ui.divider_drag.update(col, 16, max_w) {
+                    ui.nav_width_override = Some(new_w);
+                }
+            }
+            DividerId::RightDrawer => {
+                let max_w = (ui.term_width * 60 / 100).max(24);
+                if let Some(new_w) = ui.divider_drag.update_reversed(col, 24, max_w) {
+                    ui.drawer_width_override = Some(new_w);
+                }
+            }
+        }
+        return;
+    }
+
+    if let Some(sb_id) = ui.scrollbar_drag.active_id() {
+        if let Some(offset) = ui.scrollbar_drag.update(row) {
+            apply_scrollbar_offset(sb_id, offset, ui);
+        }
+        return;
+    }
+
+    let _ = ui.drag_selection.on_drag(Position::new(col, row));
+}
+
+/// Handles `Up(Left)` in strict priority order: divider -> scrollbar -> text selection copy + OSC 52.
+pub(super) fn handle_mouse_up(row: u16, col: u16, ui: &mut UiState) {
+    if let Some(div_id) = ui.divider_drag.active_id() {
+        if let Some(final_w) = ui.divider_drag.end() {
+            match div_id {
+                DividerId::NavRail => ui.nav_width_override = Some(final_w),
+                DividerId::RightDrawer => ui.drawer_width_override = Some(final_w),
+            }
+        }
+        return;
+    }
+
+    if ui.scrollbar_drag.end().is_some() {
+        return;
+    }
+
+    if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(col, row)) {
+        if let Some(buf) = ui.last_frame_buf.as_ref() {
+            let text = extract_selection_text(buf, pane, anchor, cursor);
+            if !text.is_empty() {
+                if !cfg!(test) {
+                    let _ = crate::ui::overlays::copy_to_clipboard(&text);
+                }
+                let seq = if std::env::var_os("TMUX").is_some() {
+                    encode_osc52_tmux(&text)
+                } else {
+                    encode_osc52(&text)
+                };
+                ui.pending_osc52 = Some(seq);
+                let chars = text.chars().count();
+                ui.success(format!("Copied selection ({chars} chars)"));
+            }
+        }
+    }
+}
+
+/// Handles coalesced `Moved` hover coordinate updates outside the Theme Picker modal.
+pub(super) fn handle_mouse_move(row: u16, col: u16, ui: &mut UiState) {
+    let _ = ui.hover.set_coords(col, row);
 }
 
 pub(super) fn handle_mouse_right_click(
@@ -140,9 +298,35 @@ pub(super) fn handle_mouse_click(
     let Some(target) = ui.hitmap.hit(row, col) else {
         ui.issue_ui.local_filter_active = false;
         ui.confluence_ui.space_filter_active = false;
+        arm_drag_selection(row, col, ui);
         return MouseStep::Done;
     };
-    let is_double_click = record_click(ui, target);
+
+    // Drag-exclusive chrome targets capture the press immediately without multi-click or text selection.
+    match target {
+        HitTarget::PaneDivider(div_id) => {
+            ui.drag_selection.clear();
+            let initial_w = match div_id {
+                DividerId::NavRail => ui.last_nav_width.max(16),
+                DividerId::RightDrawer => ui.last_drawer_width.max(24),
+            };
+            ui.divider_drag.start(div_id, col, initial_w);
+            return MouseStep::Done;
+        }
+        HitTarget::Scrollbar { id, geom } => {
+            handle_scrollbar_down(id, geom, row, ui);
+            return MouseStep::Done;
+        }
+        _ => {}
+    }
+
+    let is_double_click = record_click(ui, row, col).is_double();
+
+    if matches!(target, HitTarget::Tab(_) | HitTarget::Button(_)) {
+        ui.drag_selection.clear();
+    } else {
+        arm_drag_selection(row, col, ui);
+    }
     if !matches!(
         target,
         HitTarget::SpaceItem(_)
@@ -546,7 +730,9 @@ pub(super) fn handle_mouse_click(
         | HitTarget::OverlayField(_)
         | HitTarget::OverlayScrollArea
         | HitTarget::OverlayBody
-        | HitTarget::OverlayClose => {}
+        | HitTarget::OverlayClose
+        | HitTarget::PaneDivider(_)
+        | HitTarget::Scrollbar { .. } => {}
     }
     MouseStep::Done
 }

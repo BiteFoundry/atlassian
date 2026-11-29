@@ -1,8 +1,12 @@
 //! UI state containers, workspace tabs, pane focus, and async UI message definitions.
 
-use std::{collections::HashSet, sync::Arc, time::Instant};
+use std::{collections::HashSet, sync::Arc};
 
-use ratatui::text::Line;
+use bitefoundry_theme::ThemePickerLayout;
+use bitefoundry_tui_mouse::{
+    ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
+};
+use ratatui::{buffer::Buffer, layout::Rect, text::Line};
 
 use crate::{
     config::{AppConfig, DensityMode, Persona, SiteProfile},
@@ -449,8 +453,36 @@ pub struct UiState {
     pub help_scroll: u16,
     /// Max scroll computed during the last Help overlay draw.
     pub help_max_scroll: u16,
-    /// Last left-click timestamp & target for double-click detection.
-    pub last_click: Option<(Instant, crate::ui::hitmap::HitTarget)>,
+    /// Rendered geometry of the active Theme Picker modal for mouse hit-testing.
+    pub theme_picker_layout: ThemePickerLayout,
+    /// Hovered row index (into `ThemePickerState::filtered`) in the Theme Picker modal.
+    pub theme_picker_hover: Option<usize>,
+    /// 450ms / `±1` col multi-click tracker (`bitefoundry-tui-mouse`).
+    pub clicks: ClickTracker,
+    /// Pane-clamped buffer drag text selection state.
+    pub drag_selection: DragSelectionState,
+    /// Active vertical pane divider drag state.
+    pub divider_drag: PaneDividerDrag<crate::ui::hitmap::DividerId>,
+    /// Active vertical scrollbar thumb drag state.
+    pub scrollbar_drag: ScrollbarDrag<crate::ui::hitmap::ScrollbarId>,
+    /// Coalesced pointer hover position & `Alt+M` mouse capture toggle state.
+    pub hover: HoverState,
+    /// Pending terminal mouse capture mode transition requested by `Alt+M`.
+    pub pending_mouse_capture: Option<bool>,
+    /// User-resized left navigation rail width (`None` uses responsive defaults).
+    pub nav_width_override: Option<u16>,
+    /// User-resized right drawer / TOC width (`None` uses responsive defaults).
+    pub drawer_width_override: Option<u16>,
+    /// Last rendered left nav rail width (used as anchor when starting a divider drag).
+    pub last_nav_width: u16,
+    /// Last rendered right drawer width (used as anchor when starting a divider drag).
+    pub last_drawer_width: u16,
+    /// Per-frame content pane rects (excluding `│` dividers) for drag text selection.
+    pub pane_rects: Vec<Rect>,
+    /// Snapshot of the last rendered Ratatui buffer for drag text extraction on `Up(Left)`.
+    pub last_frame_buf: Option<Buffer>,
+    /// Pending OSC 52 escape sequence queued for stdout flush in `tui.rs`.
+    pub pending_osc52: Option<String>,
     /// Key-cached rendered lines for the active Confluence wiki page.
     pub(crate) wiki_render_cache: Option<CachedRenderedDoc>,
     /// Key-cached rendered lines for the active Jira issue inspector (main or board drawer).
@@ -502,7 +534,21 @@ impl UiState {
             site_group_keys: Vec::new(),
             help_scroll: 0,
             help_max_scroll: 0,
-            last_click: None,
+            theme_picker_layout: ThemePickerLayout::default(),
+            theme_picker_hover: None,
+            clicks: ClickTracker::new(),
+            drag_selection: DragSelectionState::default(),
+            divider_drag: PaneDividerDrag::new(),
+            scrollbar_drag: ScrollbarDrag::new(),
+            hover: HoverState::new(),
+            pending_mouse_capture: None,
+            nav_width_override: None,
+            drawer_width_override: None,
+            last_nav_width: 0,
+            last_drawer_width: 0,
+            pane_rects: Vec::new(),
+            last_frame_buf: None,
+            pending_osc52: None,
             wiki_render_cache: None,
             issue_render_cache: None,
         }
