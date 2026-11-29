@@ -4,7 +4,7 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Clear, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
     Frame,
 };
 
@@ -61,7 +61,7 @@ impl ConfirmDialog {
     ) {
         let theme = &ui.theme;
         let rect = centered_rect(area, 56.min(area.width.saturating_sub(4)).max(26), 8);
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let block = modal_block(" Confirm ", theme, true);
         let inner = block.inner(rect);

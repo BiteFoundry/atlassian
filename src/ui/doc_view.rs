@@ -18,31 +18,7 @@ use crate::{
     ui::theme::Theme,
 };
 
-/// Truncates `text` so its terminal display width is at most `max_width`, appending `…` if cut.
-pub fn truncate_width(text: &str, max_width: usize) -> String {
-    if max_width == 0 {
-        return String::new();
-    }
-    if text.width() <= max_width {
-        return text.to_string();
-    }
-    if max_width == 1 {
-        return "…".to_string();
-    }
-    let target = max_width - 1;
-    let mut out = String::new();
-    let mut used = 0usize;
-    for ch in text.chars() {
-        let w = ch.width().unwrap_or(0);
-        if used + w > target {
-            break;
-        }
-        out.push(ch);
-        used += w;
-    }
-    out.push('…');
-    out
-}
+pub use bitefoundry_tui_chrome::truncate_width;
 
 /// Pads `text` on the right with spaces to reach at least `target_width` display columns.
 pub fn pad_right_width(text: &str, target_width: usize) -> String {

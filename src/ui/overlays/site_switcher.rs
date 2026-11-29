@@ -8,7 +8,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -344,7 +344,7 @@ impl SiteSwitcherOverlay {
             .max(8);
         let desired_w = 82.min(area.width.saturating_sub(4)).max(34);
         let rect = centered_rect(area, desired_w, desired_h);
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let block = modal_block(" Switch Site (Ctrl+S) ", theme, true);
         let inner = block.inner(rect);

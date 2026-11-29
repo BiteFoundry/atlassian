@@ -5,8 +5,7 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState,
+        Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
     },
     Frame,
 };
@@ -478,7 +477,7 @@ impl IssueFormOverlay {
             80.min(area.width.saturating_sub(4)).max(34),
             24.min(area.height.saturating_sub(2)).max(14),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         let title = match &self.edit_key {
             Some(k) => format!(" Edit Issue — {k} "),

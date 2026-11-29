@@ -4,7 +4,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -324,7 +324,7 @@ impl ContextMenuOverlay {
             ContextTarget::Global => " Actions ".to_string(),
         };
 
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
         let block = modal_block(title, theme, true);
         let inner = block.inner(rect);
         frame.render_widget(block, rect);

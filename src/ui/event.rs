@@ -1,6 +1,6 @@
 //! Crossterm key and mouse event translation to `Action`.
 
-use crossterm::event::{KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 
 use crate::ui::{
     app::{PaneFocus, WorkspaceTab},
@@ -16,7 +16,7 @@ pub fn key_to_action(
     accepts_text: bool,
     keymap: &Keymap,
 ) -> Option<Action> {
-    if key.kind == KeyEventKind::Release {
+    if !bitefoundry_tui_chrome::is_actionable_key(key) {
         return None;
     }
     keymap.resolve(key, tab, focus, has_overlay, accepts_text)

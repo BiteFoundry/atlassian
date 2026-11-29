@@ -11,8 +11,7 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Block, BorderType, Borders, Clear, Paragraph, Scrollbar, ScrollbarOrientation,
-        ScrollbarState,
+        Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
     },
     Frame,
 };
@@ -555,7 +554,7 @@ impl HtmlPreviewOverlay {
     ) {
         let theme = ui.theme.clone();
         let rect = Self::modal_rect(area);
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
         self.last_content_rect = Rect::default();
         self.last_mode_pill_rect = Rect::default();
@@ -811,7 +810,7 @@ impl HtmlPreviewOverlay {
                         for y in target_rect.top()..target_rect.bottom() {
                             for x in target_rect.left()..target_rect.right() {
                                 if let Some(cell) = buf.cell_mut((x, y)) {
-                                    cell.set_skip(true);
+                                    cell.set_diff_option(ratatui::buffer::CellDiffOption::Skip);
                                 }
                             }
                         }
@@ -1826,7 +1825,7 @@ mod tests {
                     all_cells_skipped = true;
                     for y in pg.rect.top()..pg.rect.bottom() {
                         for x in pg.rect.left()..pg.rect.right() {
-                            if !buf[(x, y)].skip {
+                            if buf[(x, y)].diff_option != ratatui::buffer::CellDiffOption::Skip {
                                 all_cells_skipped = false;
                             }
                         }

@@ -9,7 +9,7 @@ expression: rendered
 ▸ My Open Issues            │───────────────────────────────────────────────────────────────────────────────────────────
   Reported by Me            │ ◆ ENG / ENG-90 / ENG-101
   Recently Updated          │ Blue/green EU gateway cutover
-  All Open Issues          ╭ Theme Picker (14) ─────────────────────────────────────────────╮w [H: HTML] [Ctrl+F]Attach…
+  All Open Issues          ╭ Theme Picker (16) ─────────────────────────────────────────────╮w [H: HTML] [Ctrl+F]Attach…
  ISSUES (8)                │ / Type / to filter themes...                                   │───────────────────────────
  ▾ Acme Cloud (6)          │  Default (Terminal)       ░░ ██ ██ ██ ░░ [Term]                │
   ▸ ◆ ENG-101 In Progress  │▶ Midnight Dark            ██ ██ ██ ██ ██ [Dark]                │ra
@@ -25,8 +25,8 @@ expression: rendered
     ◆ ENG-107 Done         │  Dracula                  ██ ██ ██ ██ ██ [Dark]                │
       Markdown export for W│  Everforest Dark          ██ ██ ██ ██ ██ [Dark]                │
  ▾ Acme DC (2)             │  Rosé Pine                ██ ██ ██ ██ ██ [Dark]                │
-    ☑ ENG-106 In Review    │                                                                │
-      Rotate SAML certs on │                                                                │
+    ☑ ENG-106 In Review    │  Editorial Dark           ░░ ██ ██ ██ ██ [Dark]                │
+      Rotate SAML certs on │  Editorial Light          ░░ ██ ██ ██ ██ [Light]               │
     ☑ ENG-108 Done         │                                                                │
       Trim npm binary cold-│                                                                │
                            │ ↑/↓ Live Preview · Enter Save · / Filter · Esc Revert          │

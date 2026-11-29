@@ -690,9 +690,12 @@ async fn markdown_attachment_end_to_end_preview_renders_and_toggles_raw() {
     );
 }
 
-fn key_action(ui: &UiState, code: crossterm::event::KeyCode) -> Option<Action> {
+fn key_action(ui: &UiState, code: ratatui::crossterm::event::KeyCode) -> Option<Action> {
     crate::ui::event::key_to_action(
-        crossterm::event::KeyEvent::new(code, crossterm::event::KeyModifiers::NONE),
+        ratatui::crossterm::event::KeyEvent::new(
+            code,
+            ratatui::crossterm::event::KeyModifiers::NONE,
+        ),
         ui.active_tab,
         ui.focus,
         ui.has_overlay(),
@@ -723,7 +726,7 @@ fn spaces_section(app: &mut AppState, ui: &mut UiState) {
 
 #[tokio::test]
 async fn slash_activates_space_filter_only_in_spaces_section() {
-    use crossterm::event::KeyCode;
+    use ratatui::crossterm::event::KeyCode;
     let (mut app, mut ui, _dir) = test_app_and_ui();
     spaces_section(&mut app, &mut ui);
 
@@ -762,7 +765,7 @@ async fn slash_activates_space_filter_only_in_spaces_section() {
 
 #[tokio::test]
 async fn esc_clears_then_closes_space_filter() {
-    use crossterm::event::KeyCode;
+    use ratatui::crossterm::event::KeyCode;
     let (mut app, mut ui, _dir) = test_app_and_ui();
     spaces_section(&mut app, &mut ui);
     dispatch(Action::FocusFilter, &mut app, &mut ui);
@@ -805,7 +808,7 @@ async fn esc_clears_then_closes_space_filter() {
 
 #[tokio::test]
 async fn typing_in_space_filter_does_not_trigger_shortcuts() {
-    use crossterm::event::KeyCode;
+    use ratatui::crossterm::event::KeyCode;
     let (mut app, mut ui, _dir) = test_app_and_ui();
     spaces_section(&mut app, &mut ui);
     dispatch(
@@ -919,7 +922,7 @@ async fn new_page_form_flags_personal_space_owner() {
 
 #[tokio::test]
 async fn buttons_work_while_inline_text_input_is_active() {
-    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
     let (mut app, mut ui, _dir) = test_app_and_ui();
 
     // Tab 5 Search defaults to SearchBar (accepts_text_input() == true).
