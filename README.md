@@ -14,7 +14,11 @@
 
 <br />
 
-![Atlassian TUI Demo](https://bitefoundry.dev/assets/demos/atlassian.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://bitefoundry.dev/assets/demos/atlassian-dark.avif" type="image/avif">
+  <source media="(prefers-color-scheme: light)" srcset="https://bitefoundry.dev/assets/demos/atlassian-light.avif" type="image/avif">
+  <img alt="Atlassian TUI Demo" src="https://bitefoundry.dev/assets/demos/atlassian.gif">
+</picture>
 
 </div>
 
@@ -24,7 +28,7 @@
 
 | Pillar | Capabilities |
 | :--- | :--- |
-| **Minimal-Chrome TUI** | Dual-persona binary (`atlassian` / `confluence` / `conf`) with multi-column **Kanban Board**, **Issues & JQL Explorer**, **Confluence Space & Page Tree + TOC**, **Multi-Site Federation (`Ctrl+S`)** across Cloud OAuth 2.0 + Data Center PAT, **Link Extractor (`u`)**, **File Picker (`Ctrl+F`)** with `zoxide` jump, **Command Palette (`Ctrl+P`)**, and **Live Settings (`Ctrl+,`)** (5 palettes, Cozy/Compact density). |
+| **Minimal-Chrome TUI** | Dual-persona binary (`atlassian` / `confluence` / `conf`) with multi-column **Kanban Board**, **Issues & JQL Explorer**, **Confluence Space & Page Tree + TOC**, **Multi-Site Federation (`Ctrl+S`)** across Cloud OAuth 2.0 + Data Center PAT, **Link Extractor (`u`)**, **File Picker (`Ctrl+F`)** with `zoxide` jump, **Command Palette (`Ctrl+P`)**, and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`) plus drop-in custom `.toml` themes. |
 | **High-Res Terminal Images** | Inline attachment previews for Jira issues & Confluence pages via **Kitty Graphics**, **iTerm2**, **Sixel**, and **24-bit Truecolor Half-Block (`▀`)** fallback (`v` HD modal & `--preview-images`). |
 | **Local SQLite FTS5 + IPC Daemon** | Embedded SQLite WAL + FTS5 cache (`cache.db`) with instant offline unified search across Jira issues & Confluence pages (including `<3`-char CJK/Korean fallback), plus single-instance background sync IPC daemon (`atlassian daemon start`). |
 | **4-in-1 Agent Interface** | Same binary powers the **Interactive TUI**, scriptable **`--json` CLI**, local **HTTP JSON API** (`atlassian serve`, `:8789`, Bearer auth), and **stdio MCP server** (`atlassian mcp`, typed tools discovered through `tools/list` with `confirm: true` delete guards). |
@@ -135,7 +139,20 @@ Most Jira and Confluence integrations break agents in predictable ways: dumping 
 | `u` / `Ctrl+F` / `v` / `d` | Link Extractor / File Picker (`z` zoxide) / Image Preview / Download | Global |
 | `Ctrl+S` | Multi-Site Switcher (`All Sites` federated view, Cloud + DC) | Global |
 | `Ctrl+P` / `:` | Command Palette (fuzzy search every action) | Global |
+| `Ctrl+T` / `T` | **Live-Preview Theme Picker** (14 built-in + custom `.toml` themes, `/` filter, `Esc` revert) | Global |
 | `Ctrl+,` / `?` / `q` | Live Settings / Keyboard Shortcuts Help / Quit | Global |
+
+### Themes & Customization
+
+Press `Ctrl+T` or `T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
+
+```bash
+# Override theme for a single session
+atlassian --theme tokyo-night
+conf --theme default   # inherit terminal background & foreground
+```
+
+Drop custom `.toml` theme files into `~/.config/atlassian-cli/themes/*.toml` (or `~/.config/bitefoundry/themes/*.toml` to share across all BiteFoundry apps) — they appear automatically in the Theme Picker with a `[User]` badge.
 
 In the Confluence nav rail, press `/` while the SPACES section has focus to filter spaces by key or name as you type; `Enter` opens the selected space and `Esc` clears the filter, then closes it.
 
