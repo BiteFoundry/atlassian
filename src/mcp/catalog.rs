@@ -47,10 +47,33 @@ pub(super) fn tool_catalog_for(options: McpOptions) -> Vec<Value> {
     tools
 }
 
-fn workflow_tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+fn tool_annotations(
+    title: &str,
+    read_only: bool,
+    destructive: bool,
+    idempotent: bool,
+    open_world: bool,
+) -> Value {
+    json!({
+        "title": title,
+        "readOnlyHint": read_only,
+        "destructiveHint": destructive,
+        "idempotentHint": idempotent,
+        "openWorldHint": open_world,
+    })
+}
+
+fn workflow_tool(
+    name: &str,
+    description: &str,
+    annotations: Value,
+    properties: Value,
+    required: &[&str],
+) -> Value {
     json!({
         "name": name,
         "description": description,
+        "annotations": annotations,
         "inputSchema": {
             "type": "object",
             "properties": properties,
@@ -90,7 +113,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         // --- Jira ---
         json!({
             "name": "get_myself",
-            "description": "Return the currently authenticated Atlassian user profile.",
+            "description": "Fetch the currently authenticated Atlassian user profile from the live Jira API and cache it in memory. Use this to verify active credentials or look up your account ID / username (or pass \"me\" to assignee tools). Returns { site_id, user }.",
+            "annotations": tool_annotations("Get Authenticated User", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -99,7 +123,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "list_projects",
-            "description": format!("List accessible Jira projects from SQLite cache or refresh from Jira API. Returns limit items from the cache; pass next_cursor as cursor to continue, and refresh: true to reload the full catalog. {}", catalog_refresh_cost("projects")),
+            "description": format!("List accessible Jira projects from SQLite cache or refresh from the Jira API; call this first to discover project keys for create_jira_issue, list_boards, or search_jira_issues. Returns limit items from the cache; pass next_cursor as cursor to continue. {} Returns {{ site_id, projects, returned, has_more, next_cursor }}.", catalog_refresh_cost("projects")),
+            "annotations": tool_annotations("List Jira Projects", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -112,7 +137,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "list_boards",
-            "description": format!("List Jira Agile boards, optionally filtered by project key. Returns limit items from the cache; pass next_cursor as cursor to continue, and refresh: true to reload the full catalog. {}", catalog_refresh_cost("boards")),
+            "description": format!("List Jira Agile boards, optionally filtered by project key; call this first to obtain board_id values for list_sprints and get_board_issues. Returns limit items from the cache; pass next_cursor as cursor to continue. {} Returns {{ site_id, boards, returned, has_more, next_cursor }}.", catalog_refresh_cost("boards")),
+            "annotations": tool_annotations("List Jira Agile Boards", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -126,7 +152,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "list_sprints",
-            "description": "List sprints for a Jira Agile board. Returns active and future sprints only. Pass next_cursor as cursor to continue.",
+            "description": "List active and future sprints for a Jira Agile board (call list_boards first for board_id, then pass sprint_id to get_board_issues or move_jira_issues_to_sprint). Fetches live from Jira by default and caches results (set offline: true for cache-only reads); pass next_cursor as cursor to continue. Returns { site_id, board_id, sprints, returned, has_more, next_cursor }.",
+            "annotations": tool_annotations("List Board Sprints", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -141,7 +168,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "get_board_issues",
-            "description": "Fetch issues on a Jira Agile board (optionally filtered by sprint_id). A live call returns at most 100 issues; pass next_cursor as cursor to continue.",
+            "description": "Fetch issues on a Jira Agile board, optionally filtered by sprint_id (call list_boards and list_sprints first for IDs). Calls live Jira by default (at most 100 issues per page; set offline: true for cache-only reads) and caches the page; pass next_cursor as cursor to continue. Returns { site_id, board_id, sprint_id, issues, returned, has_more, next_cursor }.",
+            "annotations": tool_annotations("Get Board Issues", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -157,7 +185,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "search_jira_issues",
-            "description": "Search Jira-only issues using explicit JQL (jql), plain text (query), project filter, or offline SQLite cache. Use search_all for cross-product Jira + Confluence search; pass jql explicitly for custom fields (e.g. `customField = \"foo\"`).",
+            "description": "Search Jira-only issues using explicit JQL (jql), plain text (query), project filter, or offline SQLite cache (use search_all for cross-product Jira + Confluence search). Live calls query Jira and cache returned issues (pass jql for custom fields like `customField = \"foo\"`); offline: true reads the local cache without JQL. Returns { site_id, jql, issues, next_page_token, next_start_at, total } online, or { offline, site_id, hits | issues } offline.",
+            "annotations": tool_annotations("Search Jira Issues", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -174,7 +203,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "get_jira_issue",
-            "description": "Get the Jira issue key, summary, status, and full Markdown description. The omitted object lists skipped counts, standard fields, and populated custom fields (null means count unknown). Pass fields: [...] to fetch only specific omitted or custom fields by key (by field name, customfield_<id>, or custom field display name), or compact: false for the full ticket.",
+            "description": "Fetch a Jira issue's key, summary, status, and full Markdown description (live from Jira by default, or SQLite cache with offline: true). Compact mode (default) surfaces omitted counts, standard fields, and populated custom fields (null means count unknown); pass fields: [...] to project specific standard or custom fields by key or display name, or compact: false for the full ticket. Returns { site_id, detail_stale, issue }.",
+            "annotations": tool_annotations("Get Jira Issue", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -193,7 +223,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "create_jira_issue",
-            "description": "Create a new Jira issue from a Markdown description and return the created issue key and summary (set compact: false for full details).",
+            "description": "Create a new Jira issue from a Markdown description on the live Jira API and cache it locally (call list_projects first to discover valid project_key values). Non-idempotent write; resolves \"me\", display names, or emails for assignee_id when needed. Returns compact { ok, site_id, issue, resolved_assignee? } (set compact: false for full details).",
+            "annotations": tool_annotations("Create Jira Issue", false, false, false, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -213,7 +244,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "update_jira_issue",
-            "description": "Update standard Jira issue fields and Markdown description; use update_jira_custom_fields for customfield_<digits> keys. Choose one body operation per request; set dry_run: true to preview changes.",
+            "description": "Update standard Jira issue fields and Markdown description on the live Jira API and refresh the local cache (use update_jira_custom_fields for customfield_<digits> keys). Choose at most one body operation per request (description_markdown, append_markdown, or replace_text); set dry_run: true to preview changes with zero remote writes. Returns { ok, site_id, issue, resolved_assignee? } or { ok, site_id, dry_run, preview }.",
+            "annotations": tool_annotations("Update Jira Issue", false, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -234,7 +266,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "list_jira_transitions",
-            "description": "List available workflow transitions for a Jira issue.",
+            "description": "List available workflow transitions for a Jira issue from the live Jira API. Call this before transition_jira_issue to inspect valid transition IDs and target status names for the issue's current workflow state. Returns { site_id, key, transitions }.",
+            "annotations": tool_annotations("List Jira Transitions", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -246,7 +279,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "transition_jira_issue",
-            "description": "Transition a Jira issue to a new workflow status with an optional Markdown comment.",
+            "description": "Transition a Jira issue to a new workflow status on the live Jira API with an optional Markdown comment, then refresh the local cache. Call list_jira_transitions first to look up valid transition IDs or target status names. Returns { ok, site_id, key, transition, transition_id, to_status? }.",
+            "annotations": tool_annotations("Transition Jira Issue", false, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -260,7 +294,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "assign_jira_issue",
-            "description": "Assign a Jira issue. assignee_id is required: an account id (Cloud) or username (Data Center), \"me\", or null to unassign.",
+            "description": "Assign or unassign a Jira issue on the live Jira API and refresh the local cache. assignee_id is required: pass an account ID (Cloud) or username (Data Center), \"me\", or null to unassign (display names or emails are resolved automatically if rejected). Returns { ok, site_id, key, assignee_id, resolved_assignee? }.",
+            "annotations": tool_annotations("Assign Jira Issue", false, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -273,7 +308,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "add_jira_comment",
-            "description": "Add a Markdown comment to a Jira issue and return the created comment metadata.",
+            "description": "Post a new Markdown comment to a Jira issue via the live Jira API and update the local cache (call get_jira_issue or search_jira_issues first to verify the issue key). Non-idempotent write that may notify watchers. Returns { ok, site_id, comment }.",
+            "annotations": tool_annotations("Add Jira Comment", false, false, false, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -286,7 +322,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "upload_jira_attachment",
-            "description": "Upload a local file as an attachment on a Jira issue and return the created attachment metadata.",
+            "description": "Upload a local file from disk as an attachment on a Jira issue via the live Jira API and refresh the local issue cache (call get_jira_issue first to confirm the issue key). Non-idempotent write; latency scales with file size. Returns { ok, site_id, key, attachments }.",
+            "annotations": tool_annotations("Upload Jira Attachment", false, false, false, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -299,7 +336,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "delete_jira_issue",
-            "description": "Permanently delete a Jira issue and remove it from the local cache. Destructive: requires confirm: true.",
+            "description": "Permanently delete a Jira issue via the live Jira API and remove it from the local SQLite cache (call get_jira_issue first to verify the key). Destructive and irreversible: requires literal confirm: true or validation fails before any network call. Returns { ok, site_id, key }.",
+            "annotations": tool_annotations("Delete Jira Issue", false, true, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -310,15 +348,20 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
-        workflow_tool("set_jira_parent",
-            "Set the parent of an existing Jira Cloud issue. On Data Center, assign an eligible non-subtask issue to an epic.",
+        workflow_tool(
+            "set_jira_parent",
+            "Set the parent of an existing Jira Cloud issue (or assign an eligible non-subtask issue to an epic on Data Center) via the live Jira API and refresh the local cache. Call search_jira_issues or get_jira_issue first to verify both child and parent keys. Returns { ok, site_id, key, parent_key }.",
+            tool_annotations("Set Jira Issue Parent", false, false, true, true),
             json!({
                 "key": {"type": "string", "description": "Child Jira issue key to reparent (e.g. ENG-42)."},
                 "parent_key": {"type": "string", "description": "Target parent or epic issue key (e.g. ENG-10)."}
             }),
-            &["key", "parent_key"]),
-        workflow_tool("update_jira_custom_fields",
-            "Set explicit customfield_<digits> values on a Jira issue and return the read-back values. Use update_jira_issue for standard fields or description edits.",
+            &["key", "parent_key"],
+        ),
+        workflow_tool(
+            "update_jira_custom_fields",
+            "Set explicit customfield_<digits> values on a Jira issue via the live Jira API, read back the saved values, and refresh the local cache (use update_jira_issue for standard fields or description edits). Call get_jira_issue first to discover customfield_<id> keys. Returns { ok, site_id, key, custom_fields }.",
+            tool_annotations("Update Jira Custom Fields", false, false, true, true),
             json!({
                 "key": {"type": "string", "description": "Jira issue key to update (e.g. ENG-42)."},
                 "fields": {
@@ -328,17 +371,23 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                     "description": "Non-empty map of customfield_<digits> keys to native JSON values."
                 }
             }),
-            &["key", "fields"]),
-        workflow_tool("create_jira_issue_link",
-            "Link two existing issues with a configured Jira link type name and return the link ID.",
+            &["key", "fields"],
+        ),
+        workflow_tool(
+            "create_jira_issue_link",
+            "Link two existing Jira issues with a configured link type name (e.g. \"Blocks\", \"Relates\", \"Duplicate\") via the live Jira API and refresh both issues in the local cache. Call search_jira_issues or get_jira_issue first to confirm both issue keys. Returns { ok, site_id, link }.",
+            tool_annotations("Create Jira Issue Link", false, false, false, true),
             json!({
                 "inward_key": {"type": "string", "description": "Source issue key on inward end (for \"Blocks\", the blocking issue)."},
                 "outward_key": {"type": "string", "description": "Target issue key on outward end (for \"Blocks\", the blocked issue)."},
                 "link_type": {"type": "string", "description": "Configured Jira link type name (e.g. \"Blocks\", \"Relates\", \"Duplicate\")."}
             }),
-            &["inward_key", "outward_key", "link_type"]),
-        workflow_tool("move_jira_issues_to_sprint",
-            "Move existing issues to an open or active sprint and confirm membership.",
+            &["inward_key", "outward_key", "link_type"],
+        ),
+        workflow_tool(
+            "move_jira_issues_to_sprint",
+            "Move 1–50 existing Jira issues into an open or active sprint via the live Jira Agile API, confirm membership, and refresh the moved issues in the local cache. Call list_sprints first to obtain a valid sprint_id. Returns { ok, site_id, sprint_id, issue_keys }.",
+            tool_annotations("Move Jira Issues to Sprint", false, false, true, true),
             json!({
                 "sprint_id": {"type": "integer", "minimum": 1, "description": "Numeric target open or active sprint ID from list_sprints."},
                 "issue_keys": {
@@ -349,20 +398,25 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                     "description": "Non-empty list of 1–50 Jira issue keys to move."
                 }
             }),
-            &["sprint_id", "issue_keys"]),
-        workflow_tool("add_jira_worklog",
-            "Log work in positive seconds and retain the remaining time estimate. Start time is RFC 3339 when supplied.",
+            &["sprint_id", "issue_keys"],
+        ),
+        workflow_tool(
+            "add_jira_worklog",
+            "Log work in positive seconds against a Jira issue via the live Jira API while retaining the remaining time estimate (accepts optional RFC 3339 started timestamp and Markdown comment). Non-idempotent write; call get_jira_issue first to verify the issue key. Returns { ok, site_id, key, worklog }.",
+            tool_annotations("Add Jira Worklog", false, false, false, true),
             json!({
                 "key": {"type": "string", "description": "Jira issue key to log work against (e.g. ENG-42)."},
                 "seconds": {"type": "integer", "minimum": 1, "maximum": i32::MAX, "description": "Positive integer duration spent in seconds (e.g. 1800 for 30m)."},
                 "started": {"type": "string", "format": "date-time", "description": "Optional worklog start timestamp in RFC 3339 format."},
                 "comment_markdown": {"type": "string", "description": "Optional Markdown description of the logged work."}
             }),
-            &["key", "seconds"]),
+            &["key", "seconds"],
+        ),
         // --- Confluence ---
         json!({
             "name": "list_confluence_spaces",
-            "description": format!("List accessible Confluence spaces from cache or refresh from Confluence API. Returns limit items from the cache; pass next_cursor as cursor to continue, and refresh: true to reload the full catalog. {}", catalog_refresh_cost("spaces")),
+            "description": format!("List accessible Confluence spaces from SQLite cache or refresh from the Confluence API; call this first to discover space keys/IDs for list_space_pages and create_confluence_page. Returns limit items from the cache; pass next_cursor as cursor to continue. {} Returns {{ site_id, spaces, returned, has_more, next_cursor }}.", catalog_refresh_cost("spaces")),
+            "annotations": tool_annotations("List Confluence Spaces", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -375,7 +429,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "list_space_pages",
-            "description": "List top-level root pages in a Confluence space (use list_child_pages for direct children of a page). A live call returns at most 250 pages; pass next_cursor as cursor to continue. has_children is null when unknown.",
+            "description": "List top-level root pages in a Confluence space (call list_confluence_spaces first for space_key; use list_child_pages for direct children of a page). Calls live Confluence by default (at most 250 pages per call; set offline: true for cache-only reads) and caches results; pass next_cursor as cursor to continue (has_children is null when unknown). Returns { site_id, space_key, pages, returned, has_more, next_cursor }.",
+            "annotations": tool_annotations("List Confluence Space Pages", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -390,7 +445,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "list_child_pages",
-            "description": "List direct child pages of a Confluence page (use list_space_pages for top-level space roots). A live call returns at most 250 pages; pass next_cursor as cursor to continue. has_children is null when unknown.",
+            "description": "List direct child pages of a Confluence page (use list_space_pages for top-level space roots or search_confluence_pages to find a page_id). Calls live Confluence by default (at most 250 pages per call; set offline: true for cache-only reads) and caches results; pass next_cursor as cursor to continue (has_children is null when unknown). Returns { site_id, parent_id, pages, returned, has_more, next_cursor }.",
+            "annotations": tool_annotations("List Confluence Child Pages", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -405,7 +461,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "get_confluence_page",
-            "description": "Get page identifiers, version, and full Markdown. Use compact: false for native body, blocks, TOC, comments, and attachments. The omitted object lists what was left out; null means the count is unknown.",
+            "description": "Fetch a Confluence page's identifiers, version_number, and full Markdown (live from Confluence by default, or SQLite cache with offline: true). Call this before update_confluence_page to read prev_version; set compact: false for native body, blocks, TOC, comments, and attachments (omitted lists skipped counts, null when unknown). Returns { site_id, detail_stale, page }.",
+            "annotations": tool_annotations("Get Confluence Page", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -419,7 +476,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "create_confluence_page",
-            "description": "Create a new Confluence page from Markdown and return the created page ID, version, and title (set compact: false for full details).",
+            "description": "Create a new Confluence page from Markdown via the live Confluence API and cache it locally (call list_confluence_spaces first for space_id_or_key, and optionally list_space_pages for parent_id). Non-idempotent write requiring a unique title within the space. Returns compact { ok, site_id, page } (set compact: false for full details).",
+            "annotations": tool_annotations("Create Confluence Page", false, false, false, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -435,7 +493,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "update_confluence_page",
-            "description": "Update a Confluence page. Choose one body operation per request and pass its current prev_version. Set dry_run to preview the changes.",
+            "description": "Update a Confluence page's title or body via the live Confluence API and refresh the local cache (call get_confluence_page first to obtain the current prev_version). Choose at most one body operation (body_markdown, append_markdown, replace_text, or replace_section); set dry_run: true to preview changes with zero remote writes. Returns { ok, site_id, page } or { ok, site_id, dry_run, preview }.",
+            "annotations": tool_annotations("Update Confluence Page", false, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -465,7 +524,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "add_confluence_comment",
-            "description": "Add a Markdown footer comment to a Confluence page and return the created comment metadata.",
+            "description": "Post a new Markdown footer comment on a Confluence page via the live Confluence API and update the local cache (call search_confluence_pages or get_confluence_page first to obtain page_id). Non-idempotent write that may notify page watchers. Returns { ok, site_id, comment }.",
+            "annotations": tool_annotations("Add Confluence Comment", false, false, false, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -478,7 +538,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "search_confluence_pages",
-            "description": "Search Confluence-only pages locally (SQLite FTS5) or remotely via CQL. Use search_all for cross-product Jira + Confluence search; pass cql explicitly for custom expressions (e.g. `customMeta = \"value\"`).",
+            "description": "Search Confluence-only pages locally via SQLite FTS5 (default, no network call) or live via CQL when remote: true or cql is provided (use search_all for cross-product Jira + Confluence search). Remote searches cache matching pages automatically; pass cql explicitly for custom expressions (e.g. `customMeta = \"value\"`). Returns { site_id, remote, query, hits } locally or { site_id, remote, cql, pages } remotely.",
+            "annotations": tool_annotations("Search Confluence Pages", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -492,7 +553,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "delete_confluence_page",
-            "description": "Delete a Confluence page and remove it from the local cache. Destructive: requires confirm: true.",
+            "description": "Permanently delete a Confluence page via the live Confluence API and remove it from the local SQLite cache (call get_confluence_page first to verify page_id). Destructive and irreversible: requires literal confirm: true or validation fails before any network call. Returns { ok, site_id, page_id }.",
+            "annotations": tool_annotations("Delete Confluence Page", false, true, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -503,23 +565,31 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
-        workflow_tool("upload_confluence_attachment",
-            "Upload a local file as an attachment on a Confluence page and return the created attachment metadata.",
+        workflow_tool(
+            "upload_confluence_attachment",
+            "Upload a local file from disk as an attachment on a Confluence page via the live Confluence API and update the local page cache (call search_confluence_pages or get_confluence_page first for page_id). Non-idempotent write; latency scales with file size. Returns { ok, site_id, page_id, attachments }.",
+            tool_annotations("Upload Confluence Attachment", false, false, false, true),
             json!({
                 "page_id": {"type": "string", "description": "Confluence page ID to attach the file to."},
                 "path": {"type": "string", "description": "Local filesystem path of the file to upload."}
             }),
-            &["page_id", "path"]),
-        workflow_tool("move_confluence_page",
-            "Move a page under a parent. Data Center requires the current version and a parent in the same space.",
+            &["page_id", "path"],
+        ),
+        workflow_tool(
+            "move_confluence_page",
+            "Move a Confluence page under a destination parent page via the live Confluence API and refresh the local page cache (call list_space_pages or get_confluence_page first for IDs). On Data Center, pass current prev_version from get_confluence_page and choose a parent in the same space. Returns { ok, site_id, page }.",
+            tool_annotations("Move Confluence Page", false, false, true, true),
             json!({
                 "page_id": {"type": "string", "description": "Confluence page ID to move."},
                 "parent_id": {"type": "string", "description": "Destination parent Confluence page ID."},
                 "prev_version": {"type": "integer", "minimum": 1, "description": "Current integer version_number from get_confluence_page (required on Data Center)."}
             }),
-            &["page_id", "parent_id"]),
-        workflow_tool("add_confluence_labels",
-            "Add global labels to an existing page and keep its other labels.",
+            &["page_id", "parent_id"],
+        ),
+        workflow_tool(
+            "add_confluence_labels",
+            "Add one or more global labels to an existing Confluence page via the live Confluence API while preserving existing labels, then refresh the local cache. Call search_confluence_pages or get_confluence_page first for page_id. Returns { ok, site_id, page_id, added }.",
+            tool_annotations("Add Confluence Labels", false, false, true, true),
             json!({
                 "page_id": {"type": "string", "description": "Confluence page ID to add labels to."},
                 "labels": {
@@ -529,18 +599,23 @@ pub(super) fn tool_catalog() -> Vec<Value> {
                     "description": "Non-empty list of global label names to add."
                 }
             }),
-            &["page_id", "labels"]),
-        workflow_tool("remove_confluence_label",
-            "Remove one named label from an existing page.",
+            &["page_id", "labels"],
+        ),
+        workflow_tool(
+            "remove_confluence_label",
+            "Remove one exact global label name from an existing Confluence page via the live Confluence API and refresh the local page cache (call get_confluence_page first to inspect existing labels). Reversible metadata edit; use add_confluence_labels to restore a label. Returns { ok, site_id, page_id, removed }.",
+            tool_annotations("Remove Confluence Label", false, false, true, true),
             json!({
                 "page_id": {"type": "string", "description": "Confluence page ID to remove the label from."},
                 "label": {"type": "string", "description": "Exact Confluence label name to remove."}
             }),
-            &["page_id", "label"]),
+            &["page_id", "label"],
+        ),
         // --- Unified & Multi-Site ---
         json!({
             "name": "list_sites",
-            "description": "List all registered Atlassian Cloud and Data Center sites with deployment, enabled state, and SQLite cache counts.",
+            "description": "List all configured Atlassian Cloud and Data Center sites with deployment type, enabled state, and SQLite cache counts (reads local config and cache only, with no network request). Call this first in multi-site workspaces to discover valid site selector IDs or names. Returns { active_site, default_site, sites }.",
+            "annotations": tool_annotations("List Configured Sites", true, false, true, false),
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -549,7 +624,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "search_all",
-            "description": "Unified search across Jira issues and Confluence pages (local SQLite FTS5 or remote JQL/CQL). Prefer search_jira_issues for Jira-only JQL/pagination or search_confluence_pages for Confluence-only CQL.",
+            "description": "Unified search across Jira issues and Confluence pages using local SQLite FTS5 by default (no network call) or live Jira/Confluence APIs when remote: true (caching returned items). Prefer search_jira_issues for Jira-only JQL/pagination or search_confluence_pages for Confluence-only CQL. Returns { query, scope, site_id, remote, hits }.",
+            "annotations": tool_annotations("Search Jira and Confluence", true, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -564,7 +640,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "sync_workspace",
-            "description": "Synchronize Jira projects, boards, sprints, recent issues, and Confluence spaces & pages into the local SQLite cache. Cost: walks every project, board, sprint, your open issues and every Confluence space (paginated) for each enabled site (or only the site named by site) — tens to hundreds of API requests and typically 10–120 s on large Data Center instances. Call once per session or when the cache is known stale; prefer per-item tools or refresh: true on a single list.",
+            "description": "Synchronize Jira projects, boards, sprints, recent issues, and Confluence spaces & pages into the local SQLite cache (disabled in --read-only mode). Cost: walks every project, board, sprint, your open issues, and every Confluence space (paginated) for each enabled site (or only the site named by site) — tens to hundreds of API requests and typically 10–120 s on large Data Center instances; call once per session or prefer per-item tools / refresh: true. Returns { ok, site_id?, summary, sites?, counts }.",
+            "annotations": tool_annotations("Sync Workspace Cache", false, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -573,7 +650,8 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         }),
         json!({
             "name": "download_attachment",
-            "description": "Download an attachment from a Jira issue or Confluence page to disk and return its absolute path, metadata, and image flag for direct multimodal agent inspection.",
+            "description": "Download an attachment from a Jira issue (issue_key) or Confluence page (page_id) to local disk (dest_dir or configured download_dir) for direct multimodal agent inspection (disabled in --read-only mode). Call get_jira_issue or get_confluence_page with compact: false first if you need specific attachment IDs or filenames; latency scales with file size. Returns { ok, path, file_name, mime_type, size_bytes, is_image }.",
+            "annotations": tool_annotations("Download Attachment", false, false, true, true),
             "inputSchema": {
                 "type": "object",
                 "properties": {
