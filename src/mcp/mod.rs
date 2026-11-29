@@ -10,20 +10,21 @@
 mod args;
 mod catalog;
 mod confluence;
+mod context;
 mod jira;
 mod workspace;
 
 #[cfg(test)]
 mod tests;
 
-use std::{io::Write, path::Path, sync::LazyLock};
+use std::{io::Write, sync::LazyLock};
 
 use anyhow::Result;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::{
-    atlassian::{body::TextReplacement, client::error_payload, AtlassianClient, SiteClientPool},
+    atlassian::AtlassianClient,
     config::{self, AppConfig},
     storage::Storage,
     sync,
@@ -33,52 +34,47 @@ use crate::{
 use args::ARGS_READ;
 #[cfg(test)]
 use catalog::tool_catalog;
+#[cfg(test)]
+#[allow(unused_imports)]
+use context::{
+    format_error, refresh_mcp_issue_cache, refresh_mcp_page_cache, resolve_mcp_client,
+    resolve_mcp_single_site_id, ASSIGNEE_REQUIRED, OFFLINE_JQL_ERROR, SUPPORTED_PROTOCOL_VERSIONS,
+};
 
 pub(crate) use args::validate_tool_args;
-use args::Args;
+use args::{Args, McpContext};
 use catalog::{initialize_result, tool_catalog_for};
-
-const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
-const LATEST_PROTOCOL_VERSION: &str = "2025-06-18";
-const SERVER_NAME: &str = "atlassian";
+pub(crate) use context::normalize_abs_path;
+use context::{resolve_mcp_site_id, LATEST_PROTOCOL_VERSION, SERVER_NAME};
+pub use context::{McpOptions, READ_ONLY_TOOLS};
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 
-/// Exact set of read-only query tools exposed when `--read-only` is active.
-/// Shared by both `tools/list` and `tools/call`.
-pub const READ_ONLY_TOOLS: &[&str] = &[
-    "get_myself",
-    "list_projects",
-    "list_boards",
-    "list_sprints",
-    "get_board_issues",
-    "search_jira_issues",
-    "get_jira_issue",
-    "list_jira_transitions",
-    "list_confluence_spaces",
-    "list_space_pages",
-    "list_child_pages",
-    "get_confluence_page",
-    "search_confluence_pages",
-    "list_sites",
-    "search_all",
+/// Tools that change Atlassian data; they need one named site, never "all".
+const WRITE_TOOLS: &[&str] = &[
+    "create_jira_issue",
+    "update_jira_issue",
+    "transition_jira_issue",
+    "assign_jira_issue",
+    "add_jira_comment",
+    "set_jira_parent",
+    "update_jira_custom_fields",
+    "create_jira_issue_link",
+    "move_jira_issues_to_sprint",
+    "add_jira_worklog",
+    "upload_jira_attachment",
+    "delete_jira_issue",
+    "create_confluence_page",
+    "update_confluence_page",
+    "add_confluence_comment",
+    "upload_confluence_attachment",
+    "move_confluence_page",
+    "add_confluence_labels",
+    "remove_confluence_label",
+    "delete_confluence_page",
 ];
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct McpOptions {
-    pub read_only: bool,
-}
-
-impl McpOptions {
-    pub const FULL: Self = Self { read_only: false };
-    pub const READ_ONLY: Self = Self { read_only: true };
-
-    pub fn allows_tool(self, name: &str) -> bool {
-        !self.read_only || READ_ONLY_TOOLS.contains(&name)
-    }
-}
 
 /// Run the stdio MCP server until stdin reaches EOF.
 pub async fn run(config: AppConfig, client: AtlassianClient, storage: Storage) -> Result<()> {
@@ -217,8 +213,6 @@ fn tool_uses_current_site_cache(
         .is_ok_and(|scope| scope.is_none_or(|site| site.eq_ignore_ascii_case(client.site_id())))
 }
 
-type BodyInputs = (Option<String>, Option<String>, Option<TextReplacement>);
-
 /// Single-line JSON-RPC handler exposed for deterministic unit & integration testing.
 pub async fn handle_rpc_line(
     config: &AppConfig,
@@ -314,136 +308,6 @@ async fn handle_rpc_line_with_bootstrap<'a>(
             format!("method not found: {method}"),
         )),
     }
-}
-
-/// Site scope of a tool call: Ok(None) means every site. See [AppConfig::resolve_site_scope].
-fn resolve_mcp_site_id(
-    config: &AppConfig,
-    fallback_client: &AtlassianClient,
-    raw_site: Option<&str>,
-) -> Result<Option<String>, String> {
-    config.resolve_site_scope(raw_site, fallback_client.site_id())
-}
-
-const OFFLINE_JQL_ERROR: &str = "jql cannot be evaluated offline; pass query (a full-text search of the cache) and/or project, or leave offline unset";
-const ASSIGNEE_REQUIRED: &str =
-    "assignee_id is required: pass an account id / username, \"me\", or null to unassign";
-
-/// Tools that change Atlassian data; they need one named site, never "all".
-const WRITE_TOOLS: &[&str] = &[
-    "create_jira_issue",
-    "update_jira_issue",
-    "transition_jira_issue",
-    "assign_jira_issue",
-    "add_jira_comment",
-    "set_jira_parent",
-    "update_jira_custom_fields",
-    "create_jira_issue_link",
-    "move_jira_issues_to_sprint",
-    "add_jira_worklog",
-    "upload_jira_attachment",
-    "delete_jira_issue",
-    "create_confluence_page",
-    "update_confluence_page",
-    "add_confluence_comment",
-    "upload_confluence_attachment",
-    "move_confluence_page",
-    "add_confluence_labels",
-    "remove_confluence_label",
-    "delete_confluence_page",
-];
-
-fn resolve_mcp_single_site_id(
-    config: &AppConfig,
-    fallback_client: &AtlassianClient,
-    raw_site: Option<&str>,
-) -> Result<String, String> {
-    let Some(trimmed) = raw_site.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(fallback_client.site_id().to_string());
-    };
-    if trimmed.eq_ignore_ascii_case("all") {
-        return Ok(fallback_client.site_id().to_string());
-    }
-    if let Some(found) = config.find_effective_site(trimmed) {
-        return Ok(found.id);
-    }
-    if trimmed.eq_ignore_ascii_case(fallback_client.site_id()) {
-        return Ok(fallback_client.site_id().to_string());
-    }
-    Err(format!("site not found: '{trimmed}'"))
-}
-
-fn resolve_mcp_client(
-    config: &AppConfig,
-    fallback_client: &AtlassianClient,
-    raw_site: Option<&str>,
-) -> Result<(String, AtlassianClient), String> {
-    let Some(trimmed) = raw_site.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok((
-            fallback_client.site_id().to_string(),
-            fallback_client.clone(),
-        ));
-    };
-    if trimmed.eq_ignore_ascii_case("all") {
-        return Ok((
-            fallback_client.site_id().to_string(),
-            fallback_client.clone(),
-        ));
-    }
-    let canonical = config
-        .find_effective_site(trimmed)
-        .map(|s| s.id)
-        .unwrap_or_else(|| trimmed.to_string());
-    if canonical.eq_ignore_ascii_case(fallback_client.site_id()) {
-        return Ok((
-            fallback_client.site_id().to_string(),
-            fallback_client.clone(),
-        ));
-    }
-    if let Ok(pool) = SiteClientPool::from_config(config) {
-        if let Ok(c) = pool.client_for(&canonical) {
-            return Ok((c.site_id().to_string(), c));
-        }
-    }
-    Err(format!("site not found: '{trimmed}'"))
-}
-
-async fn refresh_mcp_issue_cache(
-    client: &AtlassianClient,
-    storage: &Storage,
-    site_id: &str,
-    key: &str,
-) {
-    if let Ok((mut detail, meta)) = client.get_issue_with_meta(key).await {
-        let _ = storage.upsert_issue_detail_for_site_merging(
-            site_id,
-            &mut detail,
-            !meta.remote_links_ok,
-        );
-    }
-}
-
-async fn refresh_mcp_page_cache(
-    client: &AtlassianClient,
-    storage: &Storage,
-    site_id: &str,
-    page_id: &str,
-) {
-    if let Ok((mut detail, meta)) = client
-        .get_page_with_meta_in_cache(page_id, site_id, storage)
-        .await
-    {
-        let _ = storage.upsert_page_detail_for_site_with_meta(site_id, &mut detail, meta);
-    }
-}
-
-struct McpContext<'a> {
-    config: &'a AppConfig,
-    client: &'a AtlassianClient,
-    storage: &'a Storage,
-    args: Args<'a>,
-    site_arg: Option<String>,
-    scoped_site: Option<String>,
 }
 
 async fn call_tool(
@@ -610,26 +474,4 @@ fn tool_result(outcome: Result<Value, String>) -> Value {
             })
         }
     }
-}
-
-fn format_error(err: anyhow::Error) -> String {
-    let payload = json!({
-        "ok": false,
-        "error": error_payload(&err),
-    });
-    serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
-}
-
-pub(crate) fn normalize_abs_path(path: &Path) -> String {
-    let abs = std::fs::canonicalize(path).unwrap_or_else(|_| {
-        if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            std::env::current_dir()
-                .map(|cwd| cwd.join(path))
-                .unwrap_or_else(|_| path.to_path_buf())
-        }
-    });
-    let raw = abs.to_string_lossy();
-    raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string()
 }

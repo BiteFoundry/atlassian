@@ -7,20 +7,19 @@ mod jira;
 mod login;
 mod ops;
 mod parse;
+mod runtime;
 mod sites;
 #[cfg(test)]
 mod tests;
 
 use std::{ffi::OsString, path::Path};
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use serde_json::json;
 
 use crate::{
-    atlassian::{client::error_payload, AtlassianClient, SiteClientPool},
-    auth::AuthManager,
-    config::{self, AppConfig, Persona},
-    storage::Storage,
+    atlassian::client::error_payload,
+    config::{AppConfig, Persona},
 };
 
 pub use args::{
@@ -32,10 +31,10 @@ pub use args::{
 pub(crate) use format::{delete_gate, format_kanban_board, looks_like_jira_key};
 #[allow(unused_imports)]
 pub(crate) use parse::{argv_requests_json, try_parse_cli_from};
-
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub(super) struct JsonReported(pub(super) String);
+use runtime::{apply_site_override, JsonReported};
+#[cfg(test)]
+#[allow(unused_imports)]
+use runtime::{open_client, open_runtime};
 
 pub fn report_error(err: &anyhow::Error) {
     eprintln!("Error: {err:#}");
@@ -97,38 +96,6 @@ pub async fn run() -> Result<()> {
             .await
         }
     }
-}
-
-pub(super) fn apply_site_override(
-    cfg: &AppConfig,
-    site_override: Option<&str>,
-) -> Result<AppConfig> {
-    let Some(raw) = site_override.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(cfg.clone());
-    };
-    let mut scoped = cfg.clone();
-    if raw.eq_ignore_ascii_case("all") {
-        scoped.active_site = None;
-        return Ok(scoped);
-    }
-    let Some(found) = cfg.find_effective_site(raw) else {
-        let available: Vec<String> = cfg.effective_sites().into_iter().map(|s| s.id).collect();
-        if available.is_empty() {
-            bail!(
-                "Site '{raw}' not found (no sites configured). Run `atlassian sites add <URL>` or `atlassian login --oauth` first."
-            );
-        }
-        bail!(
-            "Site '{raw}' not found. Available sites: {}.",
-            available.join(", ")
-        );
-    };
-    scoped.active_site = Some(found.id.clone());
-    scoped.default_site = Some(found.id.clone());
-    scoped.site_url = found.site_url.clone();
-    scoped.confluence_url = found.confluence_url.clone();
-    scoped.deployment = found.deployment;
-    Ok(scoped)
 }
 
 async fn dispatch_jira_cli(
@@ -195,47 +162,4 @@ async fn dispatch_confluence_cli(
             Box::pin(jira::dispatch_jira_subcommand(&scoped, command)).await
         }
     }
-}
-
-pub(super) fn open_runtime(
-    cfg: &AppConfig,
-    require_login: bool,
-) -> Result<(AuthManager, AtlassianClient, Storage)> {
-    let storage = Storage::open(&config::cache_db_path(&cfg.profile))?;
-    let (auth, client) = open_client(cfg, require_login)?;
-    Ok((auth, client, storage))
-}
-
-pub(super) fn open_client(
-    cfg: &AppConfig,
-    require_login: bool,
-) -> Result<(AuthManager, AtlassianClient)> {
-    if let Ok(pool) = SiteClientPool::from_config(cfg) {
-        if let Some(target_site) = cfg.resolved_site_profile() {
-            if let Ok(client) = pool.client_for(&target_site.id) {
-                let auth = client.auth().clone();
-                if require_login && !auth.is_logged_in() {
-                    bail!(
-                        "Authentication required for site '{}' (account '{}'). Run `{} login --oauth` or `{} login --url {} --email <email>`.",
-                        target_site.id,
-                        target_site.account_id,
-                        Persona::detect().command_name(),
-                        Persona::detect().command_name(),
-                        target_site.site_url,
-                    );
-                }
-                return Ok((auth, client));
-            }
-        }
-    }
-
-    let auth = AuthManager::new(&cfg.profile);
-    if require_login && !auth.is_logged_in() {
-        bail!(
-            "Login required. Run `{} login --url https://<site>.atlassian.net --email <email>` first.",
-            Persona::detect().command_name()
-        );
-    }
-    let client = AtlassianClient::new(cfg.clone(), auth.clone())?;
-    Ok((auth, client))
 }

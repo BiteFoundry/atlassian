@@ -13,8 +13,8 @@ use crate::{
     config::DensityMode,
     ui::{
         app::{AppState, UiState},
+        chrome::{draw_horizontal_hairline, draw_vertical_hairline},
         doc_view::truncate_width,
-        draw_horizontal_hairline, draw_vertical_hairline,
         hitmap::{ButtonId, HitTarget},
         theme::Theme,
     },

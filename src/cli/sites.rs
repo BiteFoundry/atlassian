@@ -18,7 +18,7 @@ use crate::{
 use super::{
     args::SitesCommand,
     format::{delete_gate, prompt_line},
-    open_client,
+    runtime::open_client,
 };
 
 pub(super) async fn cmd_sites(cfg: &mut AppConfig, action: SitesCommand) -> Result<()> {

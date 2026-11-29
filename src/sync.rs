@@ -457,10 +457,6 @@ impl CircuitBreakerRegistry {
         self.state().degraded.get(&site).copied().unwrap_or(false)
     }
 
-    pub fn is_degraded(&self) -> bool {
-        self.is_degraded_for_site(DEFAULT_SITE_ID)
-    }
-
     pub fn mark_degraded_for_site(&mut self, site_id: &str) -> bool {
         let site = normalize_site_id(site_id);
         let mut state = self.state();
@@ -650,10 +646,6 @@ impl CircuitBreakerRegistry {
         if let Some(breaker) = state.breakers.get_mut(&key) {
             breaker.reset();
         }
-    }
-
-    pub fn reset_endpoint(&mut self, endpoint: SyncEndpoint) {
-        self.reset_site_endpoint(DEFAULT_SITE_ID, endpoint);
     }
 
     pub fn reset_site(&mut self, site_id: &str) {

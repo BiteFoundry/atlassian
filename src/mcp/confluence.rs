@@ -11,8 +11,10 @@ use crate::{
 };
 
 use super::{
-    format_error, refresh_mcp_page_cache, resolve_mcp_client, resolve_mcp_single_site_id,
-    McpContext,
+    args::McpContext,
+    context::{
+        format_error, refresh_mcp_page_cache, resolve_mcp_client, resolve_mcp_single_site_id,
+    },
 };
 
 pub(super) async fn list_confluence_spaces(ctx: &McpContext<'_>) -> Result<Value, String> {

@@ -15,11 +15,13 @@ use crate::{
     models::SiteScope,
     ui::{
         app::{AppState, UiState},
+        chrome::{
+            draw_horizontal_hairline, draw_vertical_hairline, fill_surface, format_site_display,
+            spinner_glyph, visible_window,
+        },
         doc_view::truncate_width,
-        draw_horizontal_hairline, draw_vertical_hairline, fill_surface,
         hitmap::{ButtonId, HitTarget},
         my_work_view::format_scope_badge,
-        site_display_english, spinner_glyph, visible_window,
     },
 };
 
@@ -594,7 +596,7 @@ fn draw_stats_and_controls(
                 (lbl, only.deployment_label.clone(), only.auth_label.clone())
             } else {
                 (
-                    site_display_english(app),
+                    format_site_display(&app.config.site_url),
                     app.config.deployment.as_str().to_string(),
                     if app.auth.is_logged_in() {
                         "Authenticated".to_string()

@@ -341,13 +341,6 @@ pub fn extract_links_from_text(text: &str, source: &str) -> Vec<ExtractedLink> {
     out
 }
 
-/// Recursively extracts ADF/DocBlock links (`InlineStyle::link_url`), media URLs, and inline bare URLs.
-pub fn extract_links_from_blocks(blocks: &[DocBlock], source: &str) -> Vec<ExtractedLink> {
-    let mut out = Vec::new();
-    collect_links_from_blocks(blocks, source, &mut out);
-    dedup_links(out)
-}
-
 fn collect_links_from_blocks(blocks: &[DocBlock], source: &str, out: &mut Vec<ExtractedLink>) {
     for block in blocks {
         match block {

@@ -15,8 +15,8 @@ use crate::{
     models::SearchHitKind,
     ui::{
         app::{AppState, PaneFocus, UiState},
+        chrome::{draw_horizontal_hairline, fill_surface},
         doc_view::truncate_width,
-        draw_horizontal_hairline, fill_surface,
         hitmap::{ButtonId, HitTarget},
         my_work_view::format_site_pill,
         theme::Theme,

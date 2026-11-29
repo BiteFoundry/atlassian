@@ -188,24 +188,6 @@ impl ImagePreviewOverlay {
         }
     }
 
-    /// Computes centered pixel/halfblock placement rect inside the modal canvas for a rendered image.
-    pub fn placement_rect(area: Rect, rendered_cols: u16, rendered_rows: u16) -> Rect {
-        let (_, img_area, _) = Self::content_areas(area);
-        if img_area.width == 0 || img_area.height == 0 {
-            return Rect::default();
-        }
-        let target_w = rendered_cols.min(img_area.width);
-        let target_h = rendered_rows.min(img_area.height);
-        let x_pad = img_area.width.saturating_sub(target_w) / 2;
-        let y_pad = img_area.height.saturating_sub(target_h) / 2;
-        Rect::new(
-            img_area.x.saturating_add(x_pad),
-            img_area.y.saturating_add(y_pad),
-            target_w,
-            target_h,
-        )
-    }
-
     /// Returns the modal's actual inner image canvas dimensions `(view_cols, view_rows)`.
     pub fn viewport_dimensions(term_width: u16, term_height: u16) -> (u16, u16) {
         let area = Rect::new(0, 0, term_width.max(24), term_height.max(12));

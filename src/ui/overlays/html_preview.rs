@@ -188,11 +188,6 @@ impl HtmlPreviewOverlay {
         }
     }
 
-    /// Populates the overlay after an async HTML attachment fetch completes.
-    pub fn set_loaded(&mut self, result: Result<String, String>) {
-        self.set_loaded_with_kind(ContentKind::Html, result);
-    }
-
     /// Populates the overlay after an async HTML or Markdown attachment fetch completes.
     pub fn set_loaded_with_kind(&mut self, kind: ContentKind, result: Result<String, String>) {
         self.loading = false;

@@ -13,11 +13,10 @@ use crate::{
     models::IssueSummary,
     ui::{
         app::{AppState, KanbanColumn, PaneFocus, UiState},
+        chrome::{draw_horizontal_hairline, draw_vertical_hairline, fill_surface, visible_window},
         doc_view::{truncate_width, wrap_plain_text},
-        draw_horizontal_hairline, draw_vertical_hairline, fill_surface,
         hitmap::{ButtonId, HitTarget},
         issue_view::draw_issue_inspector_pane,
-        visible_window,
     },
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};

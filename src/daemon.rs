@@ -16,12 +16,12 @@ use bitefoundry_runtime::{
     constant_time_eq,
     daemon::{
         bind_ipc_listener, cleanup_owned_state_file, cleanup_stale_files, connect_ipc,
-        generate_ipc_secret, is_scope_compatible, is_stale_connect_error, probe_endpoint_fast,
-        read_json_or_clean, read_limited_line, spawn_detached_self, wait_for_file_removal,
-        write_json_line, write_secret_file_atomic, AttachedClientGuard, DaemonPaths,
-        FastProbeResult, IpcStream, IpcTransportConfig, StartupLockGuard,
-        DEFAULT_IPC_CONNECT_TIMEOUT, DEFAULT_STARTUP_POLL_INTERVAL, DEFAULT_STARTUP_WAIT_TIMEOUT,
-        DEFAULT_STOP_POLL_INTERVAL, DEFAULT_STOP_WAIT_TIMEOUT, DEFAULT_TUI_CONNECT_TIMEOUT,
+        generate_ipc_secret, is_scope_compatible, is_stale_connect_error, read_json_or_clean,
+        read_limited_line, spawn_detached_self, wait_for_file_removal, write_json_line,
+        write_secret_file_atomic, AttachedClientGuard, DaemonPaths, IpcStream, IpcTransportConfig,
+        StartupLockGuard, DEFAULT_IPC_CONNECT_TIMEOUT, DEFAULT_STARTUP_POLL_INTERVAL,
+        DEFAULT_STARTUP_WAIT_TIMEOUT, DEFAULT_STOP_POLL_INTERVAL, DEFAULT_STOP_WAIT_TIMEOUT,
+        DEFAULT_TUI_CONNECT_TIMEOUT,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -506,12 +506,9 @@ async fn ipc_roundtrip(
     }
 }
 
-/// Fast local check whether a live Atlassian sync daemon is running for `cfg.profile`.
-pub fn is_daemon_alive_fast(cfg: &AppConfig) -> bool {
-    is_daemon_alive_fast_at(&daemon_paths_for_config(cfg), &cfg.profile)
-}
-
+#[cfg(test)]
 fn is_daemon_alive_fast_at(paths: &DaemonPaths, expected_profile: &str) -> bool {
+    use bitefoundry_runtime::daemon::{probe_endpoint_fast, FastProbeResult};
     let Some(info) = read_json_or_clean::<DaemonRuntimeInfo>(&paths.state_file) else {
         return false;
     };
@@ -632,22 +629,6 @@ async fn stop_daemon_at(paths: &DaemonPaths) -> Result<bool> {
 pub async fn restart(cfg: &AppConfig) -> Result<DaemonStatus> {
     let _ = stop(cfg).await?;
     start(cfg).await
-}
-
-/// Sends a single fire-and-forget `SyncCommand` to the running daemon.
-pub async fn nudge(cfg: &AppConfig, cmd: SyncCommand) -> Result<bool> {
-    nudge_daemon(cfg, Some(cmd)).await
-}
-
-/// Sends a targeted `SyncCommand::RefreshSite` to the running daemon over authenticated IPC.
-pub async fn nudge_site(cfg: &AppConfig, site_id: impl Into<String>) -> Result<bool> {
-    nudge_daemon(
-        cfg,
-        Some(SyncCommand::RefreshSite {
-            site_id: site_id.into(),
-        }),
-    )
-    .await
 }
 
 /// Alias matching sibling CLIs (`teams` / `outlook`).
@@ -920,17 +901,6 @@ async fn run_initial_bootstrap(
             });
         }
     }
-}
-
-/// Runs a federated multi-site background sync daemon in the foreground until a `Shutdown` RPC or Ctrl+C arrives.
-pub async fn run_daemon_multi_site_foreground(
-    cfg: AppConfig,
-    targets: Vec<sync::SiteSyncTarget>,
-    storage: Storage,
-    max_concurrency: usize,
-) -> Result<()> {
-    let paths = daemon_paths_for_config(&cfg);
-    run_daemon_multi_site_inner(cfg, paths, targets, storage, max_concurrency, true).await
 }
 
 async fn run_daemon_multi_site_inner(

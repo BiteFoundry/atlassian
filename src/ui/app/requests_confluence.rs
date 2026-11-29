@@ -290,10 +290,6 @@ impl AppState {
         }
     }
 
-    pub fn request_page_detail(&mut self, ui: &mut UiState, page_id: &str) {
-        self.request_page_detail_for_site(ui, None, page_id);
-    }
-
     pub fn request_page_detail_for_site(
         &mut self,
         ui: &mut UiState,
