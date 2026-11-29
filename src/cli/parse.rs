@@ -50,14 +50,11 @@ fn find_matching_option<'a>(
                         .get_all_aliases()
                         .is_some_and(|aliases| aliases.contains(&long_name)))
         };
-        active
-            .get_arguments()
-            .find(matches_long)
-            .or_else(|| {
-                root.get_arguments()
-                    .filter(|arg| arg.is_global_set())
-                    .find(matches_long)
-            })
+        active.get_arguments().find(matches_long).or_else(|| {
+            root.get_arguments()
+                .filter(|arg| arg.is_global_set())
+                .find(matches_long)
+        })
     } else if flag.starts_with('-') && flag.len() == 2 {
         let ch = flag.as_bytes()[1] as char;
         let matches_short = |arg: &&clap::Arg| {
@@ -67,14 +64,11 @@ fn find_matching_option<'a>(
                         .get_all_short_aliases()
                         .is_some_and(|aliases| aliases.contains(&ch)))
         };
-        active
-            .get_arguments()
-            .find(matches_short)
-            .or_else(|| {
-                root.get_arguments()
-                    .filter(|arg| arg.is_global_set())
-                    .find(matches_short)
-            })
+        active.get_arguments().find(matches_short).or_else(|| {
+            root.get_arguments()
+                .filter(|arg| arg.is_global_set())
+                .find(matches_short)
+        })
     } else {
         None
     }
@@ -225,9 +219,7 @@ fn disable_hyphen_values_on_arg(
     arg_id: &str,
 ) -> clap::Command {
     if let Some((first, rest)) = subcmd_path.split_first() {
-        cmd.mut_subcommand(first, |sub| {
-            disable_hyphen_values_on_arg(sub, rest, arg_id)
-        })
+        cmd.mut_subcommand(first, |sub| disable_hyphen_values_on_arg(sub, rest, arg_id))
     } else {
         cmd.mut_arg(arg_id, |arg| arg.allow_hyphen_values(false))
     }
@@ -297,8 +289,7 @@ fn find_option_flag_violation(
                         let Some(next_tok) = argv.get(i + 1 + k) else {
                             break;
                         };
-                        if let Some(kind) =
-                            classify_known_flag_or_terminator(active, cmd, next_tok)
+                        if let Some(kind) = classify_known_flag_or_terminator(active, cmd, next_tok)
                         {
                             if kind == KnownFlagToken::Help {
                                 let mut help_argv = vec![argv[0].clone()];
@@ -338,8 +329,7 @@ fn find_option_flag_violation(
             }
             if active.has_subcommands() {
                 if let Some(sub) = active.get_subcommands().find(|sub| {
-                    sub.get_name() == text
-                        || sub.get_all_aliases().any(|alias| alias == text)
+                    sub.get_name() == text || sub.get_all_aliases().any(|alias| alias == text)
                 }) {
                     subcmd_path.push(sub.get_name().to_string());
                     active = sub;
@@ -399,4 +389,3 @@ pub(super) fn parse_cli_with_stack<T: Parser + Send + 'static>(name: &'static st
         .and_then(|handle| handle.join().ok())
         .unwrap_or_else(parse)
 }
-

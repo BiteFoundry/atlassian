@@ -109,7 +109,9 @@ async fn write_responses_are_compact_by_default_and_full_restores_structure() {
     assert!(created_compact["issue"]["summary"].is_string());
     assert!(created_compact["issue"].get("description_raw").is_none());
     assert!(created_compact["issue"].get("description_blocks").is_none());
-    assert!(created_compact["issue"].get("description_markdown").is_none());
+    assert!(created_compact["issue"]
+        .get("description_markdown")
+        .is_none());
 
     let created_full = mock
         .cli(
@@ -235,7 +237,10 @@ async fn assignee_resolution_handles_me_name_fallback_ambiguity_and_exact_id() {
     assert_eq!(by_name["resolved_assignee"]["id"], "acc-bob");
     assert_eq!(by_name["resolved_assignee"]["display_name"], "Bob Lee");
     assert_eq!(search_count(), 1);
-    assert_eq!(mock.state.lock().unwrap().fields["assignee"]["accountId"], "acc-bob");
+    assert_eq!(
+        mock.state.lock().unwrap().fields["assignee"]["accountId"],
+        "acc-bob"
+    );
 
     // 3. Ambiguous name ("Bob" -> Bob Lee & Bob Park) fails with ambiguous_user and leaves assignee unchanged.
     let ambig_out = tokio::time::timeout(
@@ -258,7 +263,10 @@ async fn assignee_resolution_handles_me_name_fallback_ambiguity_and_exact_id() {
             .len(),
         2
     );
-    assert_eq!(mock.state.lock().unwrap().fields["assignee"]["accountId"], "acc-bob");
+    assert_eq!(
+        mock.state.lock().unwrap().fields["assignee"]["accountId"],
+        "acc-bob"
+    );
 
     // 4. MCP create_jira_issue and update_jira_issue resolve assignee_id: "me" to acc-test.
     let mcp_created = mock
@@ -368,13 +376,11 @@ async fn cli_view_rejects_compact_with_full() {
         ),
         (vec!["view", "ATL-1", "--full"], "--json"),
     ] {
-        let output = tokio::time::timeout(
-            Duration::from_secs(20),
-            mock.process().args(&args).output(),
-        )
-        .await
-        .expect("CLI timed out")
-        .unwrap();
+        let output =
+            tokio::time::timeout(Duration::from_secs(20), mock.process().args(&args).output())
+                .await
+                .expect("CLI timed out")
+                .unwrap();
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(output.stdout.is_empty(), "stdout not empty for {args:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -405,9 +411,7 @@ async fn detail_marks_failed_subresources_incomplete() {
             issue_compact["issue"]["omitted"]["linked_pages"].is_null(),
             "cloud={cloud}: {issue_compact}"
         );
-        let issue_full = mock
-            .cli(&["view", "ATL-1", "--json", "--full"], true)
-            .await;
+        let issue_full = mock.cli(&["view", "ATL-1", "--json", "--full"], true).await;
         assert_eq!(
             issue_full["issue"]["incomplete"],
             json!(["linked_pages"]),
@@ -443,9 +447,7 @@ async fn detail_marks_failed_subresources_incomplete() {
 
         let issue_ok_compact = mock.cli(&["view", "ATL-1", "--json"], true).await;
         assert_eq!(issue_ok_compact["issue"]["omitted"]["linked_pages"], 0);
-        let issue_ok_full = mock
-            .cli(&["view", "ATL-1", "--json", "--full"], true)
-            .await;
+        let issue_ok_full = mock.cli(&["view", "ATL-1", "--json", "--full"], true).await;
         assert!(issue_ok_full["issue"].get("incomplete").is_none());
 
         let page_ok_compact = mock
@@ -479,15 +481,17 @@ async fn detail_marks_failed_subresources_incomplete() {
                     })
                 })
                 .collect();
-            st.fields["comment"] = json!({ "total": 25, "maxResults": 20, "startAt": 0, "comments": comments });
+            st.fields["comment"] =
+                json!({ "total": 25, "maxResults": 20, "startAt": 0, "comments": comments });
         }
         let trunc_compact = mock.cli(&["view", "ATL-1", "--json"], true).await;
         assert_eq!(trunc_compact["issue"]["omitted"]["comments"], 25);
-        let trunc_full = mock
-            .cli(&["view", "ATL-1", "--json", "--full"], true)
-            .await;
+        let trunc_full = mock.cli(&["view", "ATL-1", "--json", "--full"], true).await;
         assert_eq!(trunc_full["issue"]["summary"]["comment_count"], 25);
-        assert_eq!(trunc_full["issue"]["comments"].as_array().unwrap().len(), 20);
+        assert_eq!(
+            trunc_full["issue"]["comments"].as_array().unwrap().len(),
+            20
+        );
         assert_eq!(trunc_full["issue"]["incomplete"], json!(["comments"]));
     }
 }
@@ -610,7 +614,14 @@ async fn cli_issues_emits_continuation_and_accepts_tokens() {
             &profile,
             &url,
             cloud,
-            &["issues", "--jql", "project = ENG", "--limit", "500", "--json"],
+            &[
+                "issues",
+                "--jql",
+                "project = ENG",
+                "--limit",
+                "500",
+                "--json",
+            ],
         )
         .await;
         assert!(
@@ -708,7 +719,14 @@ async fn cli_issues_emits_continuation_and_accepts_tokens() {
             &profile,
             &url,
             cloud,
-            &["search", "project = ENG", "--jql", "--limit", "500", "--json"],
+            &[
+                "search",
+                "project = ENG",
+                "--jql",
+                "--limit",
+                "500",
+                "--json",
+            ],
         )
         .await;
         assert!(
@@ -779,10 +797,8 @@ async fn cli_issues_emits_continuation_and_accepts_tokens() {
         )
         .await;
         assert_eq!(err_search.status.code(), Some(1));
-        assert!(
-            String::from_utf8_lossy(&err_search.stderr)
-                .contains("--page-token and --start-at require --remote or --jql")
-        );
+        assert!(String::from_utf8_lossy(&err_search.stderr)
+            .contains("--page-token and --start-at require --remote or --jql"));
     }
 
     srv.abort();

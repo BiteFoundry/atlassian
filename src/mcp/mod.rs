@@ -198,14 +198,23 @@ fn tool_uses_current_site_cache(
         | "list_child_pages"
         | "get_confluence_page" => enabled("offline"),
         "search_confluence_pages" => {
-            !enabled("remote") && Args::new(arguments).optional_str("cql").ok().flatten().is_none()
+            !enabled("remote")
+                && Args::new(arguments)
+                    .optional_str("cql")
+                    .ok()
+                    .flatten()
+                    .is_none()
         }
         "search_all" => !enabled("remote"),
         _ => false,
     };
     reads_cache
-        && resolve_mcp_site_id(config, client, arguments.get("site").and_then(Value::as_str))
-            .is_ok_and(|scope| scope.is_none_or(|site| site.eq_ignore_ascii_case(client.site_id())))
+        && resolve_mcp_site_id(
+            config,
+            client,
+            arguments.get("site").and_then(Value::as_str),
+        )
+        .is_ok_and(|scope| scope.is_none_or(|site| site.eq_ignore_ascii_case(client.site_id())))
 }
 
 type BodyInputs = (Option<String>, Option<String>, Option<TextReplacement>);
@@ -274,7 +283,9 @@ async fn handle_rpc_line_with_bootstrap<'a>(
                 .unwrap_or_else(|| json!({}));
 
             let outcome = if !options.allows_tool(name) {
-                Err(format!("tool '{name}' is not available in --read-only mode"))
+                Err(format!(
+                    "tool '{name}' is not available in --read-only mode"
+                ))
             } else {
                 match validate_tool_args(name, &arguments).and_then(|()| {
                     let is_edit_preview =
@@ -426,7 +437,6 @@ async fn refresh_mcp_page_cache(
     }
 }
 
-
 struct McpContext<'a> {
     config: &'a AppConfig,
     client: &'a AtlassianClient,
@@ -577,14 +587,11 @@ fn tool_result(outcome: Result<Value, String>) -> Value {
             })
         }
         Err(err) => {
-            let is_structured_error = serde_json::from_str::<Value>(&err)
-                .ok()
-                .and_then(|v| {
-                    v.as_object()
-                        .and_then(|o| o.get("ok"))
-                        .and_then(Value::as_bool)
-                })
-                == Some(false);
+            let is_structured_error = serde_json::from_str::<Value>(&err).ok().and_then(|v| {
+                v.as_object()
+                    .and_then(|o| o.get("ok"))
+                    .and_then(Value::as_bool)
+            }) == Some(false);
             let text = if is_structured_error {
                 err
             } else {
@@ -626,4 +633,3 @@ pub(crate) fn normalize_abs_path(path: &Path) -> String {
     let raw = abs.to_string_lossy();
     raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string()
 }
-

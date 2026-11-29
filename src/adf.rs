@@ -586,7 +586,9 @@ fn parse_adf_inlines(nodes: &[Value]) -> Vec<InlineNode> {
             }
             "hardBreak" => out.push(InlineNode::HardBreak),
             "date" => {
-                if let Some(ts_str) = attrs.and_then(|a| a.get("timestamp")).and_then(|v| v.as_str())
+                if let Some(ts_str) = attrs
+                    .and_then(|a| a.get("timestamp"))
+                    .and_then(|v| v.as_str())
                 {
                     let formatted = ts_str
                         .parse::<i64>()
@@ -742,7 +744,11 @@ fn parse_xhtml_children(parent: ElementRef<'_>) -> Vec<DocBlock> {
                 let tag = ascii_lower_cow(el.name());
                 if let Some(el_ref) = ElementRef::wrap(child) {
                     if is_inline_xhtml_element(&tag, el_ref) {
-                        parse_xhtml_inline_element(el_ref, &InlineStyle::default(), &mut pending_inlines);
+                        parse_xhtml_inline_element(
+                            el_ref,
+                            &InlineStyle::default(),
+                            &mut pending_inlines,
+                        );
                     } else {
                         flush_inlines(&mut pending_inlines, &mut blocks);
                         blocks.extend(parse_xhtml_block_element(el_ref));
@@ -758,11 +764,12 @@ fn parse_xhtml_children(parent: ElementRef<'_>) -> Vec<DocBlock> {
 
 fn is_inline_xhtml_element(tag: &str, el: ElementRef<'_>) -> bool {
     match tag {
-        "a" | "strong" | "b" | "em" | "i" | "del" | "s" | "u" | "code" | "span" | "br"
-        | "sub" | "sup" | "ac:link" | "time" => true,
-        "ac:structured-macro" => el.value().attr("ac:name").is_some_and(|n| {
-            n.eq_ignore_ascii_case("status") || n.eq_ignore_ascii_case("jira")
-        }),
+        "a" | "strong" | "b" | "em" | "i" | "del" | "s" | "u" | "code" | "span" | "br" | "sub"
+        | "sup" | "ac:link" | "time" => true,
+        "ac:structured-macro" => el
+            .value()
+            .attr("ac:name")
+            .is_some_and(|n| n.eq_ignore_ascii_case("status") || n.eq_ignore_ascii_case("jira")),
         _ => false,
     }
 }
@@ -922,7 +929,10 @@ fn parse_xhtml_macro(el: ElementRef<'_>) -> Vec<DocBlock> {
         let cname = child.value().name();
         if cname.eq_ignore_ascii_case("ac:parameter") {
             if let Some(pname) = child.value().attr("ac:name") {
-                params.insert(pname.to_ascii_lowercase(), collect_raw_text(child).trim().to_string());
+                params.insert(
+                    pname.to_ascii_lowercase(),
+                    collect_raw_text(child).trim().to_string(),
+                );
             }
         } else if cname.eq_ignore_ascii_case("ac:plain-text-body") {
             plain_body = Some(collect_raw_text(child));
@@ -943,17 +953,15 @@ fn parse_xhtml_macro(el: ElementRef<'_>) -> Vec<DocBlock> {
                 .get("title")
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
-            let blocks = rich_body_el
-                .map(parse_xhtml_children)
-                .unwrap_or_else(|| {
-                    plain_body
-                        .map(|t| {
-                            vec![DocBlock::Paragraph {
-                                spans: split_text_with_issue_refs(&t, &InlineStyle::default()),
-                            }]
-                        })
-                        .unwrap_or_default()
-                });
+            let blocks = rich_body_el.map(parse_xhtml_children).unwrap_or_else(|| {
+                plain_body
+                    .map(|t| {
+                        vec![DocBlock::Paragraph {
+                            spans: split_text_with_issue_refs(&t, &InlineStyle::default()),
+                        }]
+                    })
+                    .unwrap_or_default()
+            });
             vec![DocBlock::Panel {
                 kind,
                 title,
@@ -1179,7 +1187,9 @@ fn parse_xhtml_inline_element(
                     .unwrap_or("");
                 let category = if colour.eq_ignore_ascii_case("green") {
                     StatusCategory::Done
-                } else if colour.eq_ignore_ascii_case("blue") || colour.eq_ignore_ascii_case("purple") {
+                } else if colour.eq_ignore_ascii_case("blue")
+                    || colour.eq_ignore_ascii_case("purple")
+                {
                     StatusCategory::InProgress
                 } else {
                     StatusCategory::Todo
@@ -1206,7 +1216,11 @@ fn parse_xhtml_inline_element(
                 });
             } else {
                 for child in el.children().filter_map(ElementRef::wrap) {
-                    if child.value().name().eq_ignore_ascii_case("ac:rich-text-body") {
+                    if child
+                        .value()
+                        .name()
+                        .eq_ignore_ascii_case("ac:rich-text-body")
+                    {
                         parse_xhtml_inlines_of(child, parent_style, out);
                     }
                 }
@@ -1226,10 +1240,7 @@ fn parse_xhtml_inline_element(
                         .or_else(|| child.value().attr("ri:username"))
                         .map(str::to_string);
                 } else if cname.eq_ignore_ascii_case("ri:page") {
-                    page_title = child
-                        .value()
-                        .attr("ri:content-title")
-                        .map(str::to_string);
+                    page_title = child.value().attr("ri:content-title").map(str::to_string);
                 } else if cname.eq_ignore_ascii_case("ac:plain-text-link-body")
                     || cname.eq_ignore_ascii_case("ac:link-body")
                 {
@@ -1237,7 +1248,9 @@ fn parse_xhtml_inline_element(
                 }
             }
             if let Some(uid) = user_key {
-                let display = link_body.filter(|s| !s.is_empty()).unwrap_or_else(|| uid.clone());
+                let display = link_body
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| uid.clone());
                 out.push(InlineNode::Mention { id: uid, display });
             } else if let Some(title) = page_title {
                 let text = link_body.filter(|s| !s.is_empty()).unwrap_or(title);
@@ -1594,7 +1607,8 @@ pub fn parse_jira_wiki(markup: &str) -> Vec<DocBlock> {
 
 fn parse_wiki_heading(trimmed: &str) -> Option<(u8, &str)> {
     let bytes = trimmed.as_bytes();
-    if bytes.len() >= 3 && bytes[0] == b'h' && (b'1'..=b'6').contains(&bytes[1]) && bytes[2] == b'.' {
+    if bytes.len() >= 3 && bytes[0] == b'h' && (b'1'..=b'6').contains(&bytes[1]) && bytes[2] == b'.'
+    {
         let level = bytes[1] - b'0';
         let rest = trimmed[3..].trim();
         Some((level, rest))
@@ -1730,7 +1744,11 @@ fn parse_wiki_inlines(input: &str) -> Vec<InlineNode> {
 
         // [~username] or [title|url] or [url]
         if chars[i] == '[' {
-            if let Some(end) = chars[i + 1..].iter().position(|&c| c == ']').map(|p| i + 1 + p) {
+            if let Some(end) = chars[i + 1..]
+                .iter()
+                .position(|&c| c == ']')
+                .map(|p| i + 1 + p)
+            {
                 let inner: String = chars[i + 1..end].iter().collect();
                 if let Some(user) = inner.strip_prefix('~') {
                     flush_buf(&mut buf, &mut out);
@@ -1840,7 +1858,8 @@ fn find_char_seq(chars: &[char], start: usize, seq: &[char]) -> Option<usize> {
 
 fn is_wiki_delim_open(chars: &[char], idx: usize) -> bool {
     let prev_ok = idx == 0 || !chars[idx - 1].is_alphanumeric();
-    let next_ok = idx + 1 < chars.len() && !chars[idx + 1].is_whitespace() && chars[idx + 1] != chars[idx];
+    let next_ok =
+        idx + 1 < chars.len() && !chars[idx + 1].is_whitespace() && chars[idx + 1] != chars[idx];
     prev_ok && next_ok
 }
 
@@ -2266,7 +2285,8 @@ impl RefCollector {
 
     fn push_issue(&mut self, key: String) {
         if !is_false_positive_key(&key) && self.seen_issues.insert(key.clone()) {
-            self.refs.push(CrossRefTarget::JiraIssue { key, label: None });
+            self.refs
+                .push(CrossRefTarget::JiraIssue { key, label: None });
         }
     }
 
@@ -2551,8 +2571,7 @@ impl MdAstBuilder {
                 *saw_non_image = true;
                 spans.push(node);
             }
-            Some(InlineTarget::Heading { spans, .. })
-            | Some(InlineTarget::TableCell { spans }) => {
+            Some(InlineTarget::Heading { spans, .. }) | Some(InlineTarget::TableCell { spans }) => {
                 spans.push(node);
             }
             None => {
@@ -2703,7 +2722,8 @@ impl MdAstBuilder {
         // Case 2: Opening `<details...>` (either self-contained with `</details>` or split across blank lines)
         if lower.starts_with("<details") && trimmed[8..].starts_with(['>', ' ', '\t', '\n', '\r']) {
             if let Some(open_end) = trimmed.find('>') {
-                if let Some((close_start, close_end)) = find_matching_details_close(trimmed, open_end + 1)
+                if let Some((close_start, close_end)) =
+                    find_matching_details_close(trimmed, open_end + 1)
                 {
                     let inner = &trimmed[open_end + 1..close_start];
                     let (title, body) = extract_details_summary(inner);
@@ -2865,8 +2885,8 @@ impl MdAstBuilder {
                     }) = self.inline_target.take()
                     {
                         if let (Some((alt_label, target)), false) = (only_image, saw_non_image) {
-                            let is_external = target.starts_with("http://")
-                                || target.starts_with("https://");
+                            let is_external =
+                                target.starts_with("http://") || target.starts_with("https://");
                             let alt = if alt_label.is_empty() || alt_label == target {
                                 None
                             } else {
@@ -2883,7 +2903,8 @@ impl MdAstBuilder {
                     }
                 }
                 TagEnd::Heading(_) => {
-                    if let Some(InlineTarget::Heading { level, spans }) = self.inline_target.take() {
+                    if let Some(InlineTarget::Heading { level, spans }) = self.inline_target.take()
+                    {
                         self.push_block(DocBlock::Heading { level, spans });
                     }
                 }
@@ -3194,9 +3215,7 @@ fn find_matching_details_close(raw: &str, search_from: usize) -> Option<(usize, 
         };
         let tag_start = pos + rel_lt;
         let after = &lower[tag_start..];
-        if after.starts_with("<details")
-            && after[8..].starts_with(['>', ' ', '\t', '\n', '\r'])
-        {
+        if after.starts_with("<details") && after[8..].starts_with(['>', ' ', '\t', '\n', '\r']) {
             depth += 1;
             pos = tag_start + 8;
         } else if after.starts_with("</details")
@@ -3351,7 +3370,10 @@ fn block_to_adf(block: &DocBlock) -> Value {
                 PanelKind::Error => "error",
             };
             let mut attrs = serde_json::Map::new();
-            attrs.insert("panelType".to_string(), Value::String(panel_type.to_string()));
+            attrs.insert(
+                "panelType".to_string(),
+                Value::String(panel_type.to_string()),
+            );
             if let Some(t) = title.as_deref().filter(|s| !s.is_empty()) {
                 attrs.insert("title".to_string(), Value::String(t.to_string()));
             }
@@ -3573,7 +3595,10 @@ fn blocks_to_storage_xhtml(blocks: &[DocBlock]) -> String {
             }
             DocBlock::Heading { level, spans } => {
                 let lvl = (*level).clamp(1, 6);
-                out.push_str(&format!("<h{lvl}>{}</h{lvl}>", inlines_to_storage_xhtml(spans)));
+                out.push_str(&format!(
+                    "<h{lvl}>{}</h{lvl}>",
+                    inlines_to_storage_xhtml(spans)
+                ));
             }
             DocBlock::BulletList { items } => {
                 out.push_str("<ul>");
@@ -3596,7 +3621,11 @@ fn blocks_to_storage_xhtml(blocks: &[DocBlock]) -> String {
             DocBlock::TaskList { items } => {
                 out.push_str("<ac:task-list>");
                 for item in items {
-                    let st = if item.checked { "complete" } else { "incomplete" };
+                    let st = if item.checked {
+                        "complete"
+                    } else {
+                        "incomplete"
+                    };
                     out.push_str(&format!(
                         "<ac:task><ac:task-status>{st}</ac:task-status><ac:task-body>{}</ac:task-body></ac:task>",
                         inlines_to_storage_xhtml(&item.content)
@@ -3821,7 +3850,10 @@ fn blocks_to_jira_wiki(blocks: &[DocBlock]) -> String {
                 parts.push(format!("{open}\n{code}\n{{code}}"));
             }
             DocBlock::Blockquote { blocks: inner } => {
-                parts.push(format!("{{quote}}\n{}\n{{quote}}", blocks_to_jira_wiki(inner)));
+                parts.push(format!(
+                    "{{quote}}\n{}\n{{quote}}",
+                    blocks_to_jira_wiki(inner)
+                ));
             }
             DocBlock::Panel {
                 title,
@@ -3846,7 +3878,8 @@ fn blocks_to_jira_wiki(blocks: &[DocBlock]) -> String {
             DocBlock::Table { headers, rows } => {
                 let mut tlines = Vec::new();
                 if !headers.is_empty() {
-                    let cells: Vec<String> = headers.iter().map(|c| inlines_to_jira_wiki(c)).collect();
+                    let cells: Vec<String> =
+                        headers.iter().map(|c| inlines_to_jira_wiki(c)).collect();
                     tlines.push(format!("||{}||", cells.join("||")));
                 }
                 for row in rows {
@@ -4108,7 +4141,10 @@ mod tests {
         let plain = blocks_to_plain_text(&blocks);
 
         for rendered in [&md, &plain] {
-            assert!(rendered.contains("Clean intro"), "expected visible text:\n{rendered}");
+            assert!(
+                rendered.contains("Clean intro"),
+                "expected visible text:\n{rendered}"
+            );
             assert!(
                 rendered.contains("[◈ Embedded HTML · Press H]"),
                 "expected HTML macro summary:\n{rendered}"
@@ -4210,7 +4246,10 @@ mod tests {
 
         // 5. <details><summary> + <u> -> DocBlock::Expand + underline: true
         match &blocks[4] {
-            DocBlock::Expand { title, blocks: inner } => {
+            DocBlock::Expand {
+                title,
+                blocks: inner,
+            } => {
                 assert_eq!(title, "More");
                 assert!(matches!(
                     inner.as_slice(),

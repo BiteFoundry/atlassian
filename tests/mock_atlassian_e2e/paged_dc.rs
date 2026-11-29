@@ -118,24 +118,35 @@ impl PagedDcMock {
     /// Jira offset envelope ("startAt"/"maxResults"/"total"), maxResults as the server applied it.
     fn jira_page(&self, items: &[Value], field: &str, q: &HashMap<String, String>) -> Response {
         let start = q.get("startAt").and_then(|s| s.parse().ok()).unwrap_or(0);
-        let requested = q.get("maxResults").and_then(|s| s.parse().ok()).unwrap_or(50);
+        let requested = q
+            .get("maxResults")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(50);
         match self.slice(items, start, requested) {
-            Ok((slice, max, _)) => {
-                Json(json!({ "startAt": start, "maxResults": max, "total": items.len(), field: slice })).into_response()
-            }
+            Ok((slice, max, _)) => Json(
+                json!({ "startAt": start, "maxResults": max, "total": items.len(), field: slice }),
+            )
+            .into_response(),
             Err(resp) => *resp,
         }
     }
 
     /// Confluence offset envelope with "_links.next" while more remain.
-    fn confluence_page(&self, items: &[Value], path: &str, q: &HashMap<String, String>) -> Response {
+    fn confluence_page(
+        &self,
+        items: &[Value],
+        path: &str,
+        q: &HashMap<String, String>,
+    ) -> Response {
         let start = q.get("start").and_then(|s| s.parse().ok()).unwrap_or(0);
         let requested = q.get("limit").and_then(|s| s.parse().ok()).unwrap_or(25);
         match self.slice(items, start, requested) {
             Ok((slice, max, more)) => {
-                let mut body = json!({ "results": slice, "start": start, "limit": max, "size": slice.len() });
+                let mut body =
+                    json!({ "results": slice, "start": start, "limit": max, "size": slice.len() });
                 if more {
-                    body["_links"] = json!({ "next": format!("{path}?limit={max}&start={}", start + max) });
+                    body["_links"] =
+                        json!({ "next": format!("{path}?limit={max}&start={}", start + max) });
                 }
                 Json(body).into_response()
             }
@@ -151,8 +162,10 @@ fn build_paged_dc_router(state: Arc<PagedDcMock>) -> Router {
         .route(
             "/rest/agile/1.0/board",
             get(|| async {
-                Json(json!({ "startAt": 0, "maxResults": 50, "total": 1, "isLast": true,
-                    "values": [{ "id": 1, "name": "Paged board", "type": "kanban" }] }))
+                Json(
+                    json!({ "startAt": 0, "maxResults": 50, "total": 1, "isLast": true,
+                    "values": [{ "id": 1, "name": "Paged board", "type": "kanban" }] }),
+                )
             }),
         )
         .route(
@@ -176,8 +189,14 @@ fn build_paged_dc_router(state: Arc<PagedDcMock>) -> Router {
                     let s = s.clone();
                     async move {
                         let mut q = HashMap::new();
-                        q.insert("startAt".to_string(), body["startAt"].as_u64().unwrap_or(0).to_string());
-                        q.insert("maxResults".to_string(), body["maxResults"].as_u64().unwrap_or(50).to_string());
+                        q.insert(
+                            "startAt".to_string(),
+                            body["startAt"].as_u64().unwrap_or(0).to_string(),
+                        );
+                        q.insert(
+                            "maxResults".to_string(),
+                            body["maxResults"].as_u64().unwrap_or(50).to_string(),
+                        );
                         s.jira_page(&s.my_issues, "issues", &q)
                     }
                 }
@@ -210,7 +229,11 @@ fn build_paged_dc_router(state: Arc<PagedDcMock>) -> Router {
                 move |Path(key): Path<String>, Query(q): Q| {
                     let s = s.clone();
                     async move {
-                        s.confluence_page(&s.root_pages, &format!("/rest/api/space/{key}/content/page"), &q)
+                        s.confluence_page(
+                            &s.root_pages,
+                            &format!("/rest/api/space/{key}/content/page"),
+                            &q,
+                        )
                     }
                 }
             }),
@@ -260,8 +283,15 @@ async fn regression_known_1_sync_loads_all_spaces_past_50() {
         .expect("bootstrap");
 
     let spaces = storage.list_spaces_for_site("default").unwrap();
-    assert_eq!(spaces.len(), 120, "every space past the first page must be cached");
-    assert!(spaces.iter().any(|s| s.key == "~zed"), "the last (personal) space must be cached");
+    assert_eq!(
+        spaces.len(),
+        120,
+        "every space past the first page must be cached"
+    );
+    assert!(
+        spaces.iter().any(|s| s.key == "~zed"),
+        "the last (personal) space must be cached"
+    );
 }
 
 #[tokio::test]
@@ -280,17 +310,26 @@ async fn regression_atl_01_board_load_does_not_prune_beyond_first_page() {
         .unwrap();
     assert_eq!(loaded.len(), 130);
     assert_eq!(
-        storage.list_board_issues_for_site("default", 1, None, 1000).unwrap().len(),
+        storage
+            .list_board_issues_for_site("default", 1, None, 1000)
+            .unwrap()
+            .len(),
         130,
         "issues past the first server page must stay on the board"
     );
 
     // One issue leaves the board on the server; a complete reload drops only that one.
-    state.board_issues.write().unwrap().retain(|i| i["key"] != "BRD-77");
+    state
+        .board_issues
+        .write()
+        .unwrap()
+        .retain(|i| i["key"] != "BRD-77");
     sync::load_board_issues_for_site(&client, &storage, "default", 1, None)
         .await
         .unwrap();
-    let board = storage.list_board_issues_for_site("default", 1, None, 1000).unwrap();
+    let board = storage
+        .list_board_issues_for_site("default", 1, None, 1000)
+        .unwrap();
     assert_eq!(board.len(), 129);
     assert!(!board.iter().any(|i| i.key == "BRD-77"));
 }
@@ -308,10 +347,20 @@ async fn regression_atl_12_sync_walks_all_pages_for_my_issues_board_project_and_
         .await
         .expect("bootstrap");
 
-    let my = storage.list_issues_for_site("default", Some("MY"), 1000).unwrap();
+    let my = storage
+        .list_issues_for_site("default", Some("MY"), 1000)
+        .unwrap();
     assert_eq!(my.len(), 120, "my open issues past the first page");
-    assert_eq!(storage.list_board_issues_for_site("default", 1, None, 1000).unwrap().len(), 130);
-    let roots = storage.list_space_root_pages_for_site("default", "S001").unwrap();
+    assert_eq!(
+        storage
+            .list_board_issues_for_site("default", 1, None, 1000)
+            .unwrap()
+            .len(),
+        130
+    );
+    let roots = storage
+        .list_space_root_pages_for_site("default", "S001")
+        .unwrap();
     assert_eq!(roots.len(), 120, "root pages past the first page");
     let children = sync::load_child_pages_for_site(&client, &storage, "default", "1000")
         .await
@@ -328,16 +377,28 @@ async fn regression_atl_12_sync_walks_all_pages_for_my_issues_board_project_and_
     let err = sync::load_board_issues_for_site(&client, &storage, "default", 1, None)
         .await
         .unwrap_err();
-    assert!(format!("{err:#}").contains("400") || format!("{err:#}").contains("injected"), "{err:#}");
     assert!(
-        storage.list_board_issues_for_site("default", 1, None, 1000).unwrap().len() >= 130,
+        format!("{err:#}").contains("400") || format!("{err:#}").contains("injected"),
+        "{err:#}"
+    );
+    assert!(
+        storage
+            .list_board_issues_for_site("default", 1, None, 1000)
+            .unwrap()
+            .len()
+            >= 130,
         "a failed walk must not prune the board"
     );
-    assert!(sync::load_space_root_pages_for_site(&client, &storage, "default", "S001")
-        .await
-        .is_err());
+    assert!(
+        sync::load_space_root_pages_for_site(&client, &storage, "default", "S001")
+            .await
+            .is_err()
+    );
     assert_eq!(
-        storage.list_space_root_pages_for_site("default", "S001").unwrap().len(),
+        storage
+            .list_space_root_pages_for_site("default", "S001")
+            .unwrap()
+            .len(),
         120,
         "a failed walk must not prune root pages"
     );
@@ -353,9 +414,15 @@ async fn regression_atl_14_comments_and_attachments_beyond_first_page() {
     assert_eq!(comments.items.len(), 130);
     assert!(comments.complete);
     assert_eq!(total, Some(130));
-    assert_eq!(client.list_issue_comments("BRD-1").await.unwrap().len(), 130);
+    assert_eq!(
+        client.list_issue_comments("BRD-1").await.unwrap().len(),
+        130
+    );
 
-    assert_eq!(client.list_page_attachments("1000").await.unwrap().len(), 60);
+    assert_eq!(
+        client.list_page_attachments("1000").await.unwrap().len(),
+        60
+    );
     assert_eq!(client.list_page_comments("1000").await.unwrap().len(), 60);
 }
 
@@ -371,7 +438,13 @@ async fn regression_atl_15_http_lists_do_not_prune_on_server_capped_page() {
     sync::load_board_issues_for_site(&client, &storage, "default", 1, None)
         .await
         .unwrap();
-    assert_eq!(storage.list_board_issues_for_site("default", 1, None, 1000).unwrap().len(), 130);
+    assert_eq!(
+        storage
+            .list_board_issues_for_site("default", 1, None, 1000)
+            .unwrap()
+            .len(),
+        130
+    );
 
     let cfg = AppConfig {
         site_url: base_url.clone(),
@@ -379,12 +452,25 @@ async fn regression_atl_15_http_lists_do_not_prune_on_server_capped_page() {
         deployment: DeploymentKind::DataCenter,
         ..Default::default()
     };
-    let serve_url =
-        spawn_server(serve::build_router(cfg, client, storage, serve::ServeOptions::default())).await;
+    let serve_url = spawn_server(serve::build_router(
+        cfg,
+        client,
+        storage,
+        serve::ServeOptions::default(),
+    ))
+    .await;
     let http = reqwest::Client::new();
     let get = |path: String| {
         let http = http.clone();
-        async move { http.get(path).send().await.unwrap().json::<Value>().await.unwrap() }
+        async move {
+            http.get(path)
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
     };
 
     // The server answers 25 of the 50 asked for: that is a page, not the end of the board.
@@ -394,8 +480,15 @@ async fn regression_atl_15_http_lists_do_not_prune_on_server_capped_page() {
     assert_eq!(page["next_cursor"], "25");
     let next = get(format!("{serve_url}/boards/1/issues?limit=50&cursor=25")).await;
     assert_eq!(next["issues"][0]["key"], "BRD-26");
-    let cached = get(format!("{serve_url}/boards/1/issues?offline=true&limit=1000")).await;
-    assert_eq!(cached["issues"].as_array().unwrap().len(), 130, "the 26th and later cached issues stay");
+    let cached = get(format!(
+        "{serve_url}/boards/1/issues?offline=true&limit=1000"
+    ))
+    .await;
+    assert_eq!(
+        cached["issues"].as_array().unwrap().len(),
+        130,
+        "the 26th and later cached issues stay"
+    );
     assert_eq!(cached["has_more"], false);
 
     // Root and child pages page the same way.
@@ -410,7 +503,11 @@ async fn regression_atl_15_http_lists_do_not_prune_on_server_capped_page() {
         .send()
         .await
         .unwrap();
-    assert_eq!(bad.status(), 400, "a non-offset Data Center cursor is a bad request");
+    assert_eq!(
+        bad.status(),
+        400,
+        "a non-offset Data Center cursor is a bad request"
+    );
 
     // A small refresh still caches the whole catalog.
     let small = get(format!("{serve_url}/spaces?refresh=true&limit=10")).await;
@@ -422,7 +519,6 @@ async fn regression_atl_15_http_lists_do_not_prune_on_server_capped_page() {
     assert_eq!(last["spaces"].as_array().unwrap().len(), 20);
     assert_eq!(last["has_more"], false);
 }
-
 
 /// ATL-25: "assign to me" on a row from site B must send site B's own account
 /// id, never the primary site's cached profile.
@@ -528,8 +624,8 @@ async fn regression_atl_25_assign_to_me_uses_target_site_identity() {
         ui_tx,
     );
     let pool_auth = auth.clone();
-    app.site_pool = SiteClientPool::new(sites, move |_| pool_auth.clone(), None, None)
-        .expect("pool");
+    app.site_pool =
+        SiteClientPool::new(sites, move |_| pool_auth.clone(), None, None).expect("pool");
     let mut ui = UiState::from_config_with_persona(&cfg, Persona::Jira);
     // The primary site's profile is known; site B's is not.
     app.me = Some(UserSummary {
@@ -558,7 +654,10 @@ async fn regression_atl_25_assign_to_me_uses_target_site_identity() {
         let assigned = site_b.assigned.read().unwrap();
         assert_eq!(assigned.len(), 1, "site B received the assignment");
         assert_eq!(assigned[0].0, "B-1");
-        assert_eq!(assigned[0].1["accountId"], "acct-b", "site B's own identity is sent");
+        assert_eq!(
+            assigned[0].1["accountId"], "acct-b",
+            "site B's own identity is sent"
+        );
     }
     assert_eq!(site_b.myself_calls.load(Ordering::SeqCst), 1);
     assert!(site_a.assigned.read().unwrap().is_empty());

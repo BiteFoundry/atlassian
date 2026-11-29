@@ -12,7 +12,10 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::{
     atlassian::AtlassianClient,
     img_preview,
-    models::{AttachmentItem, BoardSummary, IssueDetail, IssueSummary, PageDetail, SprintSummary, StatusCategory},
+    models::{
+        AttachmentItem, BoardSummary, IssueDetail, IssueSummary, PageDetail, SprintSummary,
+        StatusCategory,
+    },
     safe_text::{sanitize_terminal_inline, sanitize_terminal_text},
 };
 
@@ -27,7 +30,6 @@ pub(super) fn print_edit_preview(site_id: &str, preview: Value) -> Result<()> {
     );
     Ok(())
 }
-
 
 pub(crate) fn delete_gate(yes: bool, json: bool, answer: Option<&str>) -> Result<()> {
     if yes {
@@ -44,7 +46,10 @@ pub(crate) fn delete_gate(yes: bool, json: bool, answer: Option<&str>) -> Result
     Ok(())
 }
 
-pub(super) fn read_body_arg(body: Option<&str>, body_file: Option<&Path>) -> Result<Option<String>> {
+pub(super) fn read_body_arg(
+    body: Option<&str>,
+    body_file: Option<&Path>,
+) -> Result<Option<String>> {
     match (body, body_file) {
         (Some(_), Some(_)) => bail!("`--body` and `--body-file` cannot be used together."),
         (Some(b), None) => Ok(Some(b.to_string())),
@@ -73,9 +78,7 @@ pub(super) fn select_attachment<'a>(
     attachment_id: Option<&str>,
 ) -> Option<&'a AttachmentItem> {
     if let Some(id) = attachment_id {
-        attachments
-            .iter()
-            .find(|a| a.id == id || a.filename == id)
+        attachments.iter().find(|a| a.id == id || a.filename == id)
     } else {
         attachments.first()
     }
@@ -87,7 +90,9 @@ pub(crate) fn looks_like_jira_key(raw: &str) -> bool {
         return false;
     };
     !prefix.is_empty()
-        && prefix.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
         && !num.is_empty()
         && num.chars().all(|c| c.is_ascii_digit())
 }
@@ -125,7 +130,11 @@ pub(super) fn print_issue_detail(detail: &IssueDetail) {
             .unwrap_or(std::borrow::Cow::Borrowed("-"))
     );
     if !s.labels.is_empty() {
-        let labels: Vec<_> = s.labels.iter().map(|l| sanitize_terminal_inline(l)).collect();
+        let labels: Vec<_> = s
+            .labels
+            .iter()
+            .map(|l| sanitize_terminal_inline(l))
+            .collect();
         println!("Labels: {}", labels.join(", "));
     }
     if !s.web_url.is_empty() {
@@ -150,7 +159,10 @@ pub(super) fn print_issue_detail(detail: &IssueDetail) {
         }
     }
     if !detail.linked_pages.is_empty() {
-        println!("\n--- Linked Confluence Pages ({}) ---", detail.linked_pages.len());
+        println!(
+            "\n--- Linked Confluence Pages ({}) ---",
+            detail.linked_pages.len()
+        );
         for page in &detail.linked_pages {
             println!(
                 "  [{}] {} ({})",
@@ -277,11 +289,8 @@ pub(super) async fn render_attachments_preview(
         let safe_name = sanitize_terminal_inline(&att.filename);
         match client.fetch_attachment_bytes(att).await {
             Ok(bytes) => {
-                match img_preview::render_for_stdout(
-                    &bytes,
-                    cols.unwrap_or(64),
-                    rows.unwrap_or(18),
-                ) {
+                match img_preview::render_for_stdout(&bytes, cols.unwrap_or(64), rows.unwrap_or(18))
+                {
                     Ok(rendered) => {
                         println!("\n[Image preview: {safe_name}]");
                         println!("{rendered}");
@@ -423,10 +432,7 @@ pub(crate) fn format_kanban_board(
             let line2: Vec<String> = columns
                 .iter()
                 .map(|(_, list)| {
-                    let text = list
-                        .get(row)
-                        .map(|i| i.summary.clone())
-                        .unwrap_or_default();
+                    let text = list.get(row).map(|i| i.summary.clone()).unwrap_or_default();
                     format!(" {} ", pad_width(&text, col_width))
                 })
                 .collect();
@@ -509,4 +515,3 @@ mod tests {
         assert!(rendered.contains("Fix bug fake"));
     }
 }
-

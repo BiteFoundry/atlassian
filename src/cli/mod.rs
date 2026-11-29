@@ -61,7 +61,13 @@ pub async fn run() -> Result<()> {
         Persona::Jira => {
             let cli: Cli = parse::parse_cli_with_stack("atlassian");
             let site_override = cli.site.clone();
-            Box::pin(dispatch_jira_cli(&mut cfg, persona, site_override, cli.command)).await
+            Box::pin(dispatch_jira_cli(
+                &mut cfg,
+                persona,
+                site_override,
+                cli.command,
+            ))
+            .await
         }
         Persona::Confluence => {
             let launcher = std::env::var("ATLASSIAN_COMMAND_NAME").ok();
@@ -89,7 +95,10 @@ pub async fn run() -> Result<()> {
     }
 }
 
-pub(super) fn apply_site_override(cfg: &AppConfig, site_override: Option<&str>) -> Result<AppConfig> {
+pub(super) fn apply_site_override(
+    cfg: &AppConfig,
+    site_override: Option<&str>,
+) -> Result<AppConfig> {
     let Some(raw) = site_override.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(cfg.clone());
     };
@@ -99,11 +108,7 @@ pub(super) fn apply_site_override(cfg: &AppConfig, site_override: Option<&str>) 
         return Ok(scoped);
     }
     let Some(found) = cfg.find_effective_site(raw) else {
-        let available: Vec<String> = cfg
-            .effective_sites()
-            .into_iter()
-            .map(|s| s.id)
-            .collect();
+        let available: Vec<String> = cfg.effective_sites().into_iter().map(|s| s.id).collect();
         if available.is_empty() {
             bail!(
                 "Site '{raw}' not found (no sites configured). Run `atlassian sites add <URL>` or `atlassian login --oauth` first."
@@ -134,7 +139,13 @@ async fn dispatch_jira_cli(
             Box::pin(ops::cmd_tui(&mut run_cfg, persona)).await
         }
         Some(Command::Shared(cmd)) => {
-            Box::pin(ops::dispatch_shared_command(cfg, persona, site_override, cmd)).await
+            Box::pin(ops::dispatch_shared_command(
+                cfg,
+                persona,
+                site_override,
+                cmd,
+            ))
+            .await
         }
         Some(Command::Jira(cmd)) => {
             let scoped = apply_site_override(cfg, site_override.as_deref())?;
@@ -159,7 +170,13 @@ async fn dispatch_confluence_cli(
             Box::pin(ops::cmd_tui(&mut run_cfg, persona)).await
         }
         Some(ConfluenceCommand::Shared(cmd)) => {
-            Box::pin(ops::dispatch_shared_command(cfg, persona, site_override, cmd)).await
+            Box::pin(ops::dispatch_shared_command(
+                cfg,
+                persona,
+                site_override,
+                cmd,
+            ))
+            .await
         }
         Some(ConfluenceCommand::Wiki(cmd)) => {
             let scoped = apply_site_override(cfg, site_override.as_deref())?;
@@ -181,7 +198,10 @@ pub(super) fn open_runtime(
     Ok((auth, client, storage))
 }
 
-pub(super) fn open_client(cfg: &AppConfig, require_login: bool) -> Result<(AuthManager, AtlassianClient)> {
+pub(super) fn open_client(
+    cfg: &AppConfig,
+    require_login: bool,
+) -> Result<(AuthManager, AtlassianClient)> {
     if let Ok(pool) = SiteClientPool::from_config(cfg) {
         if let Some(target_site) = cfg.resolved_site_profile() {
             if let Ok(client) = pool.client_for(&target_site.id) {
@@ -211,4 +231,3 @@ pub(super) fn open_client(cfg: &AppConfig, require_login: bool) -> Result<(AuthM
     let client = AtlassianClient::new(cfg.clone(), auth.clone())?;
     Ok((auth, client))
 }
-

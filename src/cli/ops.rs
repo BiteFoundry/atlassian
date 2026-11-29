@@ -215,7 +215,6 @@ pub(super) async fn cmd_tui(cfg: &mut AppConfig, persona: Persona) -> Result<()>
     tui::run_with_persona(cfg.clone(), persona, auth, client, storage).await
 }
 
-
 pub(super) async fn cmd_preview(
     cfg: &AppConfig,
     target_id_or_key: &str,
@@ -240,11 +239,7 @@ pub(super) async fn cmd_preview(
     .with_context(|| format!("No image attachment found in '{target_id_or_key}'."))?;
 
     let bytes = client.fetch_attachment_bytes(selected).await?;
-    let rendered = img_preview::render_for_stdout(
-        &bytes,
-        cols.unwrap_or(80),
-        rows.unwrap_or(24),
-    )?;
+    let rendered = img_preview::render_for_stdout(&bytes, cols.unwrap_or(80), rows.unwrap_or(24))?;
     println!("=== {} ({}) ===", selected.filename, selected.mime_type);
     println!("{rendered}");
     Ok(())
@@ -253,20 +248,21 @@ pub(super) async fn cmd_preview(
 pub(super) fn cmd_preview_file(path: &Path, cols: Option<u16>, rows: Option<u16>) -> Result<()> {
     let bytes = std::fs::read(path)
         .with_context(|| format!("Failed to read image file: {}", path.display()))?;
-    let rendered = img_preview::render_for_stdout(
-        &bytes,
-        cols.unwrap_or(80),
-        rows.unwrap_or(24),
-    )?;
+    let rendered = img_preview::render_for_stdout(&bytes, cols.unwrap_or(80), rows.unwrap_or(24))?;
     println!("{rendered}");
     Ok(())
 }
 
-pub(super) async fn cmd_sync(cfg: &AppConfig, site_filter: Option<&str>, json_out: bool) -> Result<()> {
+pub(super) async fn cmd_sync(
+    cfg: &AppConfig,
+    site_filter: Option<&str>,
+    json_out: bool,
+) -> Result<()> {
     let storage = Storage::open(&config::cache_db_path(&cfg.profile))?;
     let pool = SiteClientPool::from_config(cfg)?;
-    let targets: Vec<SiteSyncTarget> = if let Some(filter) =
-        site_filter.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all"))
+    let targets: Vec<SiteSyncTarget> = if let Some(filter) = site_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all"))
     {
         let site = cfg
             .find_effective_site(filter)
@@ -487,4 +483,3 @@ pub(super) async fn cmd_update(
 
 // ---------------------------------------------------------------------------
 // Formatting & validation helpers
-

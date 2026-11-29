@@ -721,18 +721,17 @@ impl PixelPreviewRuntime {
         let bg_rgb = theme_preview_bg_rgb(&ui.theme);
 
         tokio::spawn(async move {
-            let (raw_opt, bytes_res): FetchedImageBytes =
-                if let Some(raw) = cached_raw {
-                    (None, Ok(raw))
-                } else {
-                    match client.fetch_attachment_bytes(&att).await {
-                        Ok(b) => {
-                            let arc: Arc<[u8]> = Arc::from(b);
-                            (Some(arc.clone()), Ok(arc))
-                        }
-                        Err(err) => (None, Err(err.to_string())),
+            let (raw_opt, bytes_res): FetchedImageBytes = if let Some(raw) = cached_raw {
+                (None, Ok(raw))
+            } else {
+                match client.fetch_attachment_bytes(&att).await {
+                    Ok(b) => {
+                        let arc: Arc<[u8]> = Arc::from(b);
+                        (Some(arc.clone()), Ok(arc))
                     }
-                };
+                    Err(err) => (None, Err(err.to_string())),
+                }
+            };
 
             if let Ok(ref bytes) = bytes_res {
                 let mime = (!att.mime_type.trim().is_empty()).then_some(att.mime_type.as_str());
@@ -823,9 +822,11 @@ impl PixelPreviewRuntime {
         ui: &mut UiState,
         guard: &mut TerminalGuard,
     ) {
-        let plan = guard
-            .pixel_tracker
-            .plan_transition(&[], (ui.term_width, ui.term_height), guard.kitty_used);
+        let plan = guard.pixel_tracker.plan_transition(
+            &[],
+            (ui.term_width, ui.term_height),
+            guard.kitty_used,
+        );
         if plan.delete_kitty
             || self
                 .active_pixel_graphic
@@ -1024,10 +1025,8 @@ fn draw_frame(
                     guard.kitty_used = true;
                     KITTY_USED_GLOBAL.store(true, Ordering::Relaxed);
                 }
-                for (idx, (graphic, inline_payload)) in desired
-                    .iter_mut()
-                    .zip(desired_inline_payloads)
-                    .enumerate()
+                for (idx, (graphic, inline_payload)) in
+                    desired.iter_mut().zip(desired_inline_payloads).enumerate()
                 {
                     let resolved = if let Some(p) = inline_payload {
                         Some(Cow::Owned(p))
@@ -1384,7 +1383,13 @@ pub async fn run_with_persona(
                     Ok(ev) => {
                         drained += 1;
                         progressed = true;
-                        match handle_terminal_event(ev, &mut app, &mut ui, &mut pixel_rt, &mut dirty) {
+                        match handle_terminal_event(
+                            ev,
+                            &mut app,
+                            &mut ui,
+                            &mut pixel_rt,
+                            &mut dirty,
+                        ) {
                             TermEventOutcome::Quit => {
                                 should_quit = true;
                                 break;
@@ -1542,7 +1547,9 @@ mod tests {
                     format_label: "PNG".into(),
                     protocol: TerminalImageProtocol::Kitty,
                     lines: Vec::new(),
-                    pixel_payload: Some("\x1b_Gf=100,a=T,q=2,i=4242,c=40,r=12,C=1,m=0;AA==\x1b\\".into()),
+                    pixel_payload: Some(
+                        "\x1b_Gf=100,a=T,q=2,i=4242,c=40,r=12,C=1,m=0;AA==\x1b\\".into(),
+                    ),
                     scroll_backing: None,
                 }),
             },
@@ -1662,8 +1669,8 @@ mod tests {
 
     #[tokio::test]
     async fn terminal_event_reader_try_recv_is_non_blocking_and_wakes_immediately() {
-        use std::time::Instant;
         use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use std::time::Instant;
 
         let (tx, rx) = mpsc::unbounded_channel();
         let mut reader = TerminalEventReader::from_channel(tx.clone(), rx);

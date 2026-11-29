@@ -518,13 +518,8 @@ impl RenderedTerminalImage {
                 let png_bytes = encode_png(&sub_img).ok()?;
                 let payload = match self.protocol {
                     TerminalImageProtocol::Kitty => {
-                        let axis = kitty_fit_axis(
-                            src_crop_w,
-                            src_crop_h,
-                            draw_cols,
-                            draw_rows,
-                            *cell_px,
-                        );
+                        let axis =
+                            kitty_fit_axis(src_crop_w, src_crop_h, draw_cols, draw_rows, *cell_px);
                         encode_kitty_tui_payload(&png_bytes, axis)
                     }
                     TerminalImageProtocol::ITerm2 => {
@@ -882,12 +877,7 @@ where
 
 /// Computes terminal cell pixel dimensions `(cell_w, cell_h)` from window pixel and cell counts
 /// using rounded division (avoiding truncation bias).
-pub fn compute_rounded_cell_px(
-    win_w: u16,
-    win_h: u16,
-    cols: u16,
-    rows: u16,
-) -> Option<(u16, u16)> {
+pub fn compute_rounded_cell_px(win_w: u16, win_h: u16, cols: u16, rows: u16) -> Option<(u16, u16)> {
     if win_w == 0 || win_h == 0 || cols == 0 || rows == 0 {
         return None;
     }
@@ -1355,9 +1345,8 @@ fn write_and_read_terminal_probe(query: &str, timeout: Duration) -> String {
                 }
                 let to_peek = (avail as usize).min(records.len()) as u32;
                 let mut peeked = 0u32;
-                if unsafe {
-                    PeekConsoleInputW(handle, records.as_mut_ptr(), to_peek, &mut peeked)
-                } == 0
+                if unsafe { PeekConsoleInputW(handle, records.as_mut_ptr(), to_peek, &mut peeked) }
+                    == 0
                     || peeked == 0
                 {
                     break;
@@ -1554,9 +1543,7 @@ pub fn looks_like_svg_bytes(bytes: &[u8]) -> bool {
     if let Some(rest) = lower.strip_prefix("<svg") {
         return has_tag_boundary(rest.as_bytes());
     }
-    if lower.starts_with("<?xml")
-        || lower.starts_with("<!doctype svg")
-        || lower.starts_with("<!--")
+    if lower.starts_with("<?xml") || lower.starts_with("<!doctype svg") || lower.starts_with("<!--")
     {
         if let Some(idx) = lower.find("<svg") {
             let after = &lower.as_bytes()[idx + 4..];
@@ -1683,10 +1670,9 @@ pub fn decode_and_render_halfblocks_with_cell_px(
         #[cfg(feature = "svg-graphics")]
         {
             let (max_px_w, max_px_h) = svg_raster_bounds(fit, cell_px);
-            let rasterized = bitefoundry_html::graphics::rasterize_svg_to_png(
-                bytes, max_px_w, max_px_h, None,
-            )
-            .context("Failed to rasterize SVG image")?;
+            let rasterized =
+                bitefoundry_html::graphics::rasterize_svg_to_png(bytes, max_px_w, max_px_h, None)
+                    .context("Failed to rasterize SVG image")?;
             svg_png = rasterized.png_bytes;
             (&svg_png[..], "SVG".to_string())
         }
@@ -1807,13 +1793,8 @@ pub fn decode_and_render_for_protocol(
         bail!("Image dimensions are 0x0");
     }
 
-    let (target_px_w, target_px_h, occ_cols, occ_rows) = compute_pixel_fit_for_protocol(
-        width_px,
-        height_px,
-        fit,
-        caps.cell_px,
-        caps.protocol,
-    );
+    let (target_px_w, target_px_h, occ_cols, occ_rows) =
+        compute_pixel_fit_for_protocol(width_px, height_px, fit, caps.cell_px, caps.protocol);
 
     let (payload, scroll_backing) = match caps.protocol {
         TerminalImageProtocol::Kitty => {
@@ -1856,12 +1837,7 @@ pub fn decode_and_render_for_protocol(
             let encoded_owned;
             let raw_bytes: &[u8] = if matches!(
                 guessed,
-                Some(
-                    ImageFormat::Png
-                        | ImageFormat::Jpeg
-                        | ImageFormat::Gif
-                        | ImageFormat::WebP
-                )
+                Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP)
             ) && decode_bytes.len() <= MAX_ITERM2_RAW_BYTES
                 && width_px <= MAX_RENDER_PX_W
                 && height_px <= MAX_RENDER_PX_H
@@ -1889,7 +1865,12 @@ pub fn decode_and_render_for_protocol(
                     let resized = if width_px == target_px_w && height_px == target_px_h {
                         rgb
                     } else {
-                        image::imageops::resize(&rgb, target_px_w, target_px_h, FilterType::Lanczos3)
+                        image::imageops::resize(
+                            &rgb,
+                            target_px_w,
+                            target_px_h,
+                            FilterType::Lanczos3,
+                        )
                     };
                     let raw = resized.into_raw();
                     let mut rgba_buf = Vec::with_capacity((target_px_w * target_px_h * 4) as usize);
@@ -1903,7 +1884,12 @@ pub fn decode_and_render_for_protocol(
                     let resized = if width_px == target_px_w && height_px == target_px_h {
                         rgba
                     } else {
-                        image::imageops::resize(&rgba, target_px_w, target_px_h, FilterType::Lanczos3)
+                        image::imageops::resize(
+                            &rgba,
+                            target_px_w,
+                            target_px_h,
+                            FilterType::Lanczos3,
+                        )
                     };
                     let mut buf = resized.into_raw();
                     blend_rgba_in_place(&mut buf, bg_rgb);
@@ -2029,11 +2015,12 @@ pub(crate) fn compute_halfblock_dims(
     let vp_sub_w = view_cols as f64;
     let vp_sub_h = (view_rows as f64) * 2.0;
 
-    let base_scale = if is_tall_scrollable_image(width_px, height_px, vp_px_w, vp_px_h, fit.scrollable) {
-        (vp_sub_w / eff_src_w).min(1.0)
-    } else {
-        (vp_sub_w / eff_src_w).min(vp_sub_h / eff_src_h).min(1.0)
-    };
+    let base_scale =
+        if is_tall_scrollable_image(width_px, height_px, vp_px_w, vp_px_h, fit.scrollable) {
+            (vp_sub_w / eff_src_w).min(1.0)
+        } else {
+            (vp_sub_w / eff_src_w).min(vp_sub_h / eff_src_h).min(1.0)
+        };
 
     const MAX_HALFBLOCK_COLS: f64 = 1024.0;
     const MAX_HALFBLOCK_SUB_H: f64 = 2048.0;
@@ -2127,7 +2114,9 @@ pub(crate) fn compute_pixel_fit_for_protocol(
         let band_px_h = target_px_h.div_ceil(6) * 6;
         band_px_h.div_ceil(cell_h as u32).clamp(1, view_rows as u32) as u16
     } else if !fit.scrollable && zoom_pct <= 100 {
-        target_px_h.div_ceil(cell_h as u32).clamp(1, view_rows as u32) as u16
+        target_px_h
+            .div_ceil(cell_h as u32)
+            .clamp(1, view_rows as u32) as u16
     } else {
         target_px_h
             .div_ceil(cell_h as u32)
@@ -2270,7 +2259,10 @@ fn encode_sixel_indexed_slice(
             if min_x > 0 {
                 write_sixel_run(min_x, 0, &mut out);
             }
-            write_sixel_rle(&band_masks[mask_start + min_x..=mask_start + max_x], &mut out);
+            write_sixel_rle(
+                &band_masks[mask_start + min_x..=mask_start + max_x],
+                &mut out,
+            );
         }
 
         for &c in &band_colors {
@@ -2719,12 +2711,7 @@ pub fn render_ansi_stdout_with_caps(
             let encoded_owned;
             let raw_bytes: &[u8] = if matches!(
                 guessed,
-                Some(
-                    ImageFormat::Png
-                        | ImageFormat::Jpeg
-                        | ImageFormat::Gif
-                        | ImageFormat::WebP
-                )
+                Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::WebP)
             ) && bytes.len() <= MAX_ITERM2_RAW_BYTES
                 && width_px <= MAX_RENDER_PX_W
                 && height_px <= MAX_RENDER_PX_H
@@ -2789,12 +2776,8 @@ pub fn render_ansi_stdout_with_caps(
             Ok(out)
         }
         TerminalImageProtocol::Sixel => {
-            let rendered = decode_and_render_for_protocol(
-                bytes,
-                fit,
-                DEFAULT_PREVIEW_BG_RGB,
-                caps,
-            )?;
+            let rendered =
+                decode_and_render_for_protocol(bytes, fit, DEFAULT_PREVIEW_BG_RGB, caps)?;
             let mut out = rendered.pixel_payload.unwrap_or_default();
             out.push('\n');
             Ok(out)
@@ -2877,11 +2860,8 @@ fn blend_rgba_in_place(buf: &mut [u8], bg: (u8, u8, u8)) {
 
 fn encode_png(img: &DynamicImage) -> Result<Vec<u8>> {
     let mut out = Vec::new();
-    let encoder = PngEncoder::new_with_quality(
-        &mut out,
-        CompressionType::Fast,
-        PngFilterType::NoFilter,
-    );
+    let encoder =
+        PngEncoder::new_with_quality(&mut out, CompressionType::Fast, PngFilterType::NoFilter);
     img.write_with_encoder(encoder)
         .context("Failed to encode PNG")?;
     Ok(out)
@@ -2904,7 +2884,10 @@ mod tests {
         encode_png(&DynamicImage::ImageRgba8(img)).unwrap()
     }
 
-    fn make_dummy_rendered(payload_len: usize, proto: TerminalImageProtocol) -> RenderedTerminalImage {
+    fn make_dummy_rendered(
+        payload_len: usize,
+        proto: TerminalImageProtocol,
+    ) -> RenderedTerminalImage {
         RenderedTerminalImage {
             width_px: 100,
             height_px: 50,
@@ -2921,12 +2904,21 @@ mod tests {
     #[test]
     fn test_is_image_attachment() {
         assert!(is_image_attachment("image/png", "shot.bin"));
-        assert!(is_image_attachment("application/octet-stream", "photo.WEBP"));
+        assert!(is_image_attachment(
+            "application/octet-stream",
+            "photo.WEBP"
+        ));
         assert!(is_image_mime_or_name("image/jpeg", None));
-        assert!(is_image_mime_or_name("application/octet-stream", Some("pic.GIF")));
+        assert!(is_image_mime_or_name(
+            "application/octet-stream",
+            Some("pic.GIF")
+        ));
         assert!(is_image_attachment("image/svg+xml", "diagram.svg"));
         assert!(is_image_mime_or_name("image/svg+xml", Some("diagram.svg")));
-        assert!(is_image_mime_or_name("application/octet-stream", Some("vector.SVG")));
+        assert!(is_image_mime_or_name(
+            "application/octet-stream",
+            Some("vector.SVG")
+        ));
         assert!(!is_image_attachment("application/pdf", "spec.pdf"));
     }
 
@@ -2944,13 +2936,12 @@ mod tests {
         assert_eq!(rendered.lines.len(), 4);
 
         for line in &rendered.lines {
-            let char_count: usize = line
+            let char_count: usize = line.spans.iter().map(|s| s.content.chars().count()).sum();
+            assert_eq!(char_count, 16);
+            assert!(line
                 .spans
                 .iter()
-                .map(|s| s.content.chars().count())
-                .sum();
-            assert_eq!(char_count, 16);
-            assert!(line.spans.iter().all(|s| s.content.chars().all(|c| c == '▀')));
+                .all(|s| s.content.chars().all(|c| c == '▀')));
         }
 
         // Transparent pixel composites onto #1E1F22 (30, 31, 34)
@@ -3056,7 +3047,10 @@ mod tests {
 
         // WezTerm + WT_SESSION -> Kitty wins over iTerm2 and WT_SESSION
         let mut wez_wt_env = HashMap::new();
-        wez_wt_env.insert("WEZTERM_EXECUTABLE", "C:\\Program Files\\WezTerm\\wezterm-gui.exe");
+        wez_wt_env.insert(
+            "WEZTERM_EXECUTABLE",
+            "C:\\Program Files\\WezTerm\\wezterm-gui.exe",
+        );
         wez_wt_env.insert("WT_SESSION", "00000000-0000-0000-0000-000000000001");
         assert_eq!(
             resolve_protocol_from_env_map(ImageProtocolPreference::Auto, &wez_wt_env),
@@ -3215,45 +3209,26 @@ mod tests {
     fn test_render_for_stdout_protocols() {
         let png = make_test_png(8, 4);
 
-        let half = render_for_stdout_with_protocol(
-            &png,
-            16,
-            8,
-            TerminalGraphicsProtocol::HalfBlocks,
-        )
-        .unwrap();
+        let half =
+            render_for_stdout_with_protocol(&png, 16, 8, TerminalGraphicsProtocol::HalfBlocks)
+                .unwrap();
         assert!(half.contains("\x1b[38;2;"));
         assert!(half.contains("\x1b[48;2;"));
         assert!(half.contains('▀'));
         assert!(half.ends_with("\x1b[0m\n"));
 
-        let iterm = render_for_stdout_with_protocol(
-            &png,
-            16,
-            8,
-            TerminalGraphicsProtocol::ITerm2,
-        )
-        .unwrap();
+        let iterm =
+            render_for_stdout_with_protocol(&png, 16, 8, TerminalGraphicsProtocol::ITerm2).unwrap();
         assert!(iterm.starts_with("\x1b]1337;File=inline=1;width=8;preserveAspectRatio=1:"));
         assert!(iterm.ends_with("\x07\n"));
 
-        let kitty = render_for_stdout_with_protocol(
-            &png,
-            16,
-            8,
-            TerminalGraphicsProtocol::Kitty,
-        )
-        .unwrap();
+        let kitty =
+            render_for_stdout_with_protocol(&png, 16, 8, TerminalGraphicsProtocol::Kitty).unwrap();
         assert!(kitty.starts_with("\x1b_Gf=100,a=T,m="));
         assert!(kitty.ends_with("\x1b\\\n"));
 
-        let sixel = render_for_stdout_with_protocol(
-            &png,
-            16,
-            8,
-            TerminalGraphicsProtocol::Sixel,
-        )
-        .unwrap();
+        let sixel =
+            render_for_stdout_with_protocol(&png, 16, 8, TerminalGraphicsProtocol::Sixel).unwrap();
         assert!(sixel.starts_with("\x1bP0;1;q\"1;1;"));
         assert!(sixel.ends_with("\x1b\\\n"));
     }
@@ -3323,10 +3298,13 @@ mod tests {
                 ..Default::default()
             };
             assert!(render_ansi_stdout_with_caps(b"bad-bytes", 16, 8, caps).is_err());
-            assert!(
-                decode_and_render_for_protocol(b"bad-bytes", FitBox::fit(16, 8), (0, 0, 0), caps)
-                    .is_err()
-            );
+            assert!(decode_and_render_for_protocol(
+                b"bad-bytes",
+                FitBox::fit(16, 8),
+                (0, 0, 0),
+                caps
+            )
+            .is_err());
         }
     }
 
@@ -3386,7 +3364,10 @@ mod tests {
             Some((12, 24))
         );
         // Clamping extreme values & rejecting zeros/malformed
-        assert_eq!(parse_csi_cell_size_reply(b"\x1b[6;200;100t"), Some((64, 128)));
+        assert_eq!(
+            parse_csi_cell_size_reply(b"\x1b[6;200;100t"),
+            Some((64, 128))
+        );
         assert_eq!(parse_csi_cell_size_reply(b"\x1b[6;0;10t"), None);
         assert_eq!(parse_csi_cell_size_reply(b"\x1b[6;20;0t"), None);
         assert_eq!(parse_csi_cell_size_reply(b"\x1b[4;800;1200t"), None);
@@ -3412,7 +3393,9 @@ mod tests {
 
         // Kitty query response
         assert!(parse_kitty_query_ok(b"\x1b_Gi=31;OK\x1b\\"));
-        assert!(parse_kitty_query_ok(b"\x1b[6;20;10t\x1b_Gi=31;OK\x1b\\\x1b[?62;4c"));
+        assert!(parse_kitty_query_ok(
+            b"\x1b[6;20;10t\x1b_Gi=31;OK\x1b\\\x1b[?62;4c"
+        ));
         assert!(parse_kitty_query_ok(b"\x1b_Gi=31;OK\x07"));
         assert!(!parse_kitty_query_ok(b"\x1b_Gi=31;ENOTSUP:bad\x1b\\"));
         assert!(!parse_kitty_query_ok(b"\x1b[?62;4c"));
@@ -3474,7 +3457,13 @@ mod tests {
         assert!(indexed.iter().all(|&i| (i as usize) < palette.len()));
 
         // Verify average reconstructed luminance closely matches source luminance (no clipping drift).
-        let src_avg_r: f64 = flat.as_chunks::<4>().0.iter().map(|p| p[0] as f64).sum::<f64>() / (w * h) as f64;
+        let src_avg_r: f64 = flat
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[0] as f64)
+            .sum::<f64>()
+            / (w * h) as f64;
         let dst_avg_r: f64 = indexed
             .iter()
             .map(|&i| palette[i as usize].0 as f64)
@@ -3520,12 +3509,21 @@ mod tests {
         // MIME & filename classification must reject HTML/XHTML while natively accepting SVG
         assert!(!is_image_mime_or_name("text/html", Some("photo.png")));
         assert!(!is_image_mime_or_name("text/html; charset=utf-8", None));
-        assert!(!is_image_mime_or_name("application/xhtml+xml", Some("x.png")));
+        assert!(!is_image_mime_or_name(
+            "application/xhtml+xml",
+            Some("x.png")
+        ));
         assert!(is_image_mime_or_name("image/svg+xml", Some("icon.svg")));
-        assert!(is_image_mime_or_name("image/svg+xml; charset=utf-8", Some("logo.png")));
+        assert!(is_image_mime_or_name(
+            "image/svg+xml; charset=utf-8",
+            Some("logo.png")
+        ));
         assert!(!is_image_mime_or_name("image/png", Some("login.html")));
         assert!(!is_image_mime_or_name("image/png", Some("page.HTM")));
-        assert!(is_image_mime_or_name("application/octet-stream", Some("vector.SVG")));
+        assert!(is_image_mime_or_name(
+            "application/octet-stream",
+            Some("vector.SVG")
+        ));
         assert!(!is_image_attachment("text/html", "attachment.png"));
         assert!(is_image_attachment("image/svg+xml", "diagram.svg"));
 
@@ -3537,8 +3535,15 @@ mod tests {
             b"<!-- comment --><html lang=\"en\"></html>",
         ];
         for sample in html_samples {
-            assert!(looks_like_html_bytes(sample), "expected HTML sniff for {:?}", sample);
-            assert!(!looks_like_svg_bytes(sample), "HTML should not sniff as SVG");
+            assert!(
+                looks_like_html_bytes(sample),
+                "expected HTML sniff for {:?}",
+                sample
+            );
+            assert!(
+                !looks_like_svg_bytes(sample),
+                "HTML should not sniff as SVG"
+            );
 
             let err_hb = decode_and_render_halfblocks(sample, 40, 20, (0, 0, 0))
                 .unwrap_err()
@@ -3557,14 +3562,10 @@ mod tests {
                     protocol: proto,
                     ..Default::default()
                 };
-                let err = decode_and_render_for_protocol(
-                    sample,
-                    FitBox::fit(40, 20),
-                    (0, 0, 0),
-                    caps,
-                )
-                .unwrap_err()
-                .to_string();
+                let err =
+                    decode_and_render_for_protocol(sample, FitBox::fit(40, 20), (0, 0, 0), caps)
+                        .unwrap_err()
+                        .to_string();
                 assert!(
                     err.contains("Received HTML document instead of raster image"),
                     "unexpected {proto:?} HTML error: {err}"
@@ -3579,8 +3580,15 @@ mod tests {
             br##"<!-- icon --><svg width="64" height="32"><rect width="64" height="32" fill="#16a34a"/></svg>"##,
         ];
         for sample in svg_samples {
-            assert!(looks_like_svg_bytes(sample), "expected SVG sniff for {:?}", sample);
-            assert!(!looks_like_html_bytes(sample), "SVG should not sniff as HTML");
+            assert!(
+                looks_like_svg_bytes(sample),
+                "expected SVG sniff for {:?}",
+                sample
+            );
+            assert!(
+                !looks_like_html_bytes(sample),
+                "SVG should not sniff as HTML"
+            );
 
             let hb = decode_and_render_halfblocks(sample, 40, 20, (0, 0, 0))
                 .expect("standalone SVG should render as halfblocks");
@@ -3605,13 +3613,9 @@ mod tests {
                     protocol: proto,
                     ..Default::default()
                 };
-                let px = decode_and_render_for_protocol(
-                    sample,
-                    FitBox::fit(40, 20),
-                    (0, 0, 0),
-                    caps,
-                )
-                .unwrap_or_else(|e| panic!("SVG should render under {proto:?}: {e}"));
+                let px =
+                    decode_and_render_for_protocol(sample, FitBox::fit(40, 20), (0, 0, 0), caps)
+                        .unwrap_or_else(|e| panic!("SVG should render under {proto:?}: {e}"));
                 assert_eq!(px.format_label, "SVG");
                 assert_eq!(px.protocol, proto);
                 assert!(
@@ -3765,7 +3769,11 @@ mod tests {
 
         assert_eq!(reply, "\x1b[6;20;10t\x1b[?61;4c");
         let events = log.borrow();
-        assert_eq!(events.len(), 5, "unexpected probe event sequence: {events:?}");
+        assert_eq!(
+            events.len(),
+            5,
+            "unexpected probe event sequence: {events:?}"
+        );
 
         // 1. VT input mode MUST be enabled BEFORE writing the probe query.
         match events[0] {
@@ -3810,10 +3818,30 @@ mod tests {
 
     #[test]
     fn test_preview_cache_key_includes_cell_px() {
-        let k_a = preview_cache_key("att-1", 100, 30, 100, (10, 20), TerminalImageProtocol::Sixel);
-        let k_b = preview_cache_key("att-1", 100, 30, 100, (16, 32), TerminalImageProtocol::Sixel);
-        let k_zoom =
-            preview_cache_key("att-1", 100, 30, 150, (10, 20), TerminalImageProtocol::Sixel);
+        let k_a = preview_cache_key(
+            "att-1",
+            100,
+            30,
+            100,
+            (10, 20),
+            TerminalImageProtocol::Sixel,
+        );
+        let k_b = preview_cache_key(
+            "att-1",
+            100,
+            30,
+            100,
+            (16, 32),
+            TerminalImageProtocol::Sixel,
+        );
+        let k_zoom = preview_cache_key(
+            "att-1",
+            100,
+            30,
+            150,
+            (10, 20),
+            TerminalImageProtocol::Sixel,
+        );
         assert_ne!(k_a, k_b);
         assert!(k_a.contains("10x20"));
         assert!(k_b.contains("16x32"));
@@ -3847,7 +3875,11 @@ mod tests {
         assert_eq!(caps_no_sixel.protocol, TerminalImageProtocol::Halfblock);
 
         // 3. WT_SESSION + STACKBITE_* -> static path returns Halfblock; live probe decides
-        for sb_key in ["STACKBITE_ROOM_ID", "STACKBITE_HOME", "STACKBITE_PTY_BACKEND"] {
+        for sb_key in [
+            "STACKBITE_ROOM_ID",
+            "STACKBITE_HOME",
+            "STACKBITE_PTY_BACKEND",
+        ] {
             let mut sb_env = HashMap::new();
             sb_env.insert("WT_SESSION", "11111111-2222-3333-4444-555555555555");
             sb_env.insert("WEZTERM_EXECUTABLE", "wezterm-gui.exe");
@@ -3889,7 +3921,10 @@ mod tests {
             decode_and_render_for_protocol(&wide_png, FitBox::fit(80, 40), (0, 0, 0), caps)
                 .unwrap();
         let wide_payload = wide_rendered.pixel_payload.as_deref().unwrap();
-        assert!(wide_payload.contains(",c="), "expected c= in wide Kitty payload");
+        assert!(
+            wide_payload.contains(",c="),
+            "expected c= in wide Kitty payload"
+        );
         assert!(
             !wide_payload.contains(",r="),
             "width-constrained Kitty payload must omit r=: {wide_payload}"
@@ -3901,7 +3936,10 @@ mod tests {
             decode_and_render_for_protocol(&tall_png, FitBox::fit(80, 20), (0, 0, 0), caps)
                 .unwrap();
         let tall_payload = tall_rendered.pixel_payload.as_deref().unwrap();
-        assert!(tall_payload.contains(",r="), "expected r= in tall Kitty payload");
+        assert!(
+            tall_payload.contains(",r="),
+            "expected r= in tall Kitty payload"
+        );
         assert!(
             !tall_payload.contains(",c="),
             "height-constrained Kitty payload must omit c=: {tall_payload}"
@@ -3921,13 +3959,9 @@ mod tests {
         };
 
         // Virtual width is 40*10 = 400px (0.5x of 800px native width).
-        let rendered = decode_and_render_for_protocol(
-            &png,
-            FitBox::scrollable(40, 20, 100),
-            (0, 0, 0),
-            caps,
-        )
-        .unwrap();
+        let rendered =
+            decode_and_render_for_protocol(&png, FitBox::scrollable(40, 20, 100), (0, 0, 0), caps)
+                .unwrap();
         let (slice_payload, draw_cols, draw_rows) = rendered
             .viewport_pixel_payload(0, 10, 40, 20)
             .expect("native source scroll slice");
@@ -3987,9 +4021,18 @@ mod tests {
             TerminalImageProtocol::Kitty,
         );
 
-        assert!(c100 > 92, "tall screenshot must not be capped at 92 cols, got {c100}");
-        assert!(w100 < w200 && w200 < w300, "width must scale monotonically: {w100} < {w200} < {w300}");
-        assert!(h100 < h200 && h200 < h300, "height must scale monotonically: {h100} < {h200} < {h300}");
+        assert!(
+            c100 > 92,
+            "tall screenshot must not be capped at 92 cols, got {c100}"
+        );
+        assert!(
+            w100 < w200 && w200 < w300,
+            "width must scale monotonically: {w100} < {w200} < {w300}"
+        );
+        assert!(
+            h100 < h200 && h200 < h300,
+            "height must scale monotonically: {h100} < {h200} < {h300}"
+        );
         assert!(c100 < c200 && c200 < c300);
         assert!(r100 < r200 && r200 < r300);
         assert!(
@@ -4009,7 +4052,11 @@ mod tests {
             for x in 0..w {
                 let (r, g, b) = if y < 2 && x < 180 {
                     // 360 distinct colors so total distinct > 256
-                    (((x * 255) / 180) as u8, ((y * 120 + x) % 256) as u8, ((x * 3) % 256) as u8)
+                    (
+                        ((x * 255) / 180) as u8,
+                        ((y * 120 + x) % 256) as u8,
+                        ((x * 3) % 256) as u8,
+                    )
                 } else if y == 10 && (10..50).contains(&x) {
                     (0, 100, 255) // vivid UI accent blue
                 } else if y == 12 && (10..50).contains(&x) {

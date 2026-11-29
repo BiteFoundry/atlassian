@@ -169,7 +169,6 @@ async fn refresh_cli_page_cache(client: &AtlassianClient, storage: &Storage, pag
     }
 }
 
-
 async fn cmd_spaces(
     cfg: &AppConfig,
     refresh: bool,
@@ -256,12 +255,8 @@ async fn cmd_pages(
             let mut fetched = client
                 .list_child_pages_page(parent_id, limit, clean_cursor)
                 .await?;
-            let _ = storage.record_child_pages_page_for_site(
-                site_id,
-                parent_id,
-                &fetched,
-                first_page,
-            );
+            let _ =
+                storage.record_child_pages_page_for_site(site_id, parent_id, &fetched, first_page);
             let _ = storage.overlay_children_state_for_site(site_id, &mut fetched.items);
             fetched
         }
@@ -537,7 +532,6 @@ async fn cmd_page_edit(
     Ok(())
 }
 
-
 async fn cmd_page_comment(
     cfg: &AppConfig,
     page_id: &str,
@@ -591,7 +585,9 @@ async fn cmd_page_attach(
     if json_out {
         println!(
             "{}",
-            serde_json::to_string_pretty(&json!({ "ok": true, "page_id": page_id, "attachments": uploaded }))?
+            serde_json::to_string_pretty(
+                &json!({ "ok": true, "page_id": page_id, "attachments": uploaded })
+            )?
         );
     } else {
         println!(
@@ -621,7 +617,8 @@ async fn cmd_page_download(
 
     if json_out {
         let abs_path = crate::mcp::normalize_abs_path(&downloaded.path);
-        let is_image = img_preview::is_image_attachment(&downloaded.mime_type, &downloaded.filename);
+        let is_image =
+            img_preview::is_image_attachment(&downloaded.mime_type, &downloaded.filename);
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({
@@ -662,7 +659,9 @@ async fn cmd_page_delete(cfg: &AppConfig, page_id: &str, yes: bool, json_out: bo
     if json_out {
         println!(
             "{}",
-            serde_json::to_string_pretty(&json!({ "ok": true, "site_id": site_id, "page_id": page_id }))?
+            serde_json::to_string_pretty(
+                &json!({ "ok": true, "site_id": site_id, "page_id": page_id })
+            )?
         );
     } else {
         println!("Deleted Confluence page '{page_id}'.");
@@ -774,5 +773,3 @@ async fn cmd_page_open(cfg: &AppConfig, page_id: &str) -> Result<()> {
 // ---------------------------------------------------------------------------
 // Shared utilities
 // ---------------------------------------------------------------------------
-
-

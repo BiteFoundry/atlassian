@@ -79,8 +79,7 @@ pub(super) async fn list_space_pages(ctx: &McpContext<'_>) -> Result<Value, Stri
             .map_err(format_error)?;
         slice_page(rows, offset, limit)
     } else {
-        let (target_site, target_client) =
-            resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
         let mut fetched = target_client
             .list_space_root_pages_page(&space_key, limit, cursor.as_deref())
             .await
@@ -122,8 +121,7 @@ pub(super) async fn list_child_pages(ctx: &McpContext<'_>) -> Result<Value, Stri
             .map_err(format_error)?;
         slice_page(rows, offset, limit)
     } else {
-        let (target_site, target_client) =
-            resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
         let mut fetched = target_client
             .list_child_pages_page(&page_id, limit, cursor.as_deref())
             .await
@@ -157,8 +155,7 @@ pub(super) async fn get_confluence_page(ctx: &McpContext<'_>) -> Result<Value, S
     let offline = args.optional_bool("offline")?.unwrap_or(false);
     let compact = args.optional_bool("compact")?.unwrap_or(true);
     if offline {
-        let target_site =
-            resolve_mcp_single_site_id(config, client, site_arg.as_deref())?;
+        let target_site = resolve_mcp_single_site_id(config, client, site_arg.as_deref())?;
         let detail = storage
             .get_page_detail_for_site(&target_site, &page_id)
             .map_err(format_error)?
@@ -176,26 +173,20 @@ pub(super) async fn get_confluence_page(ctx: &McpContext<'_>) -> Result<Value, S
             },
         }));
     }
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
-    let (mut fetched, meta) = match Box::pin(
-        target_client.get_page_with_meta_in_cache(&page_id, &target_site, storage),
-    )
-    .await
-    {
-        Ok(res) => res,
-        Err(err) => {
-            if is_not_found_error(&err) {
-                let _ = storage.delete_page_for_site(&target_site, &page_id);
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (mut fetched, meta) =
+        match Box::pin(target_client.get_page_with_meta_in_cache(&page_id, &target_site, storage))
+            .await
+        {
+            Ok(res) => res,
+            Err(err) => {
+                if is_not_found_error(&err) {
+                    let _ = storage.delete_page_for_site(&target_site, &page_id);
+                }
+                return Err(format_error(err));
             }
-            return Err(format_error(err));
-        }
-    };
-    let _ = storage.upsert_page_detail_for_site_with_meta(
-        &target_site,
-        &mut fetched,
-        meta,
-    );
+        };
+    let _ = storage.upsert_page_detail_for_site_with_meta(&target_site, &mut fetched, meta);
     Ok(json!({
         "site_id": target_site,
         "detail_stale": false,
@@ -219,8 +210,7 @@ pub(super) async fn create_confluence_page(ctx: &McpContext<'_>) -> Result<Value
     let body_markdown = args.optional_text("body_markdown")?.unwrap_or_default();
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let req = OutgoingPage {
         space_id_or_key,
         parent_id,
@@ -259,8 +249,7 @@ pub(super) async fn update_confluence_page(ctx: &McpContext<'_>) -> Result<Value
     let version_message = args.optional_str("version_message")?;
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     if args.optional_bool("dry_run")?.unwrap_or(false) {
         let preview = Box::pin(target_client.preview_page_edit(
             &page_id,
@@ -275,15 +264,10 @@ pub(super) async fn update_confluence_page(ctx: &McpContext<'_>) -> Result<Value
             json!({ "ok": true, "site_id": target_site, "dry_run": true, "preview": preview }),
         );
     }
-    let detail = Box::pin(target_client.edit_page(
-        &page_id,
-        title,
-        edit,
-        prev_version,
-        version_message,
-    ))
-        .await
-        .map_err(format_error)?;
+    let detail =
+        Box::pin(target_client.edit_page(&page_id, title, edit, prev_version, version_message))
+            .await
+            .map_err(format_error)?;
     let _ = storage.upsert_page_detail_for_site(&target_site, &detail);
     Ok(json!({
         "ok": true,
@@ -300,8 +284,7 @@ pub(super) async fn add_confluence_comment(ctx: &McpContext<'_>) -> Result<Value
     let site_arg = &ctx.site_arg;
     let page_id = args.required_str("page_id")?;
     let body_markdown = args.required_text("body_markdown")?;
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let comment = target_client
         .add_page_comment(&page_id, &body_markdown)
         .await
@@ -332,8 +315,7 @@ pub(super) async fn search_confluence_pages(ctx: &McpContext<'_>) -> Result<Valu
     let limit = clamp_limit(args.optional_usize("limit")?.unwrap_or(30));
 
     if remote || cql.is_some() {
-        let (target_site, target_client) =
-            resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
         let effective_cql = match cql {
             Some(raw) => raw,
             None => {
@@ -464,8 +446,7 @@ pub(super) async fn delete_confluence_page(ctx: &McpContext<'_>) -> Result<Value
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let page_id = args.required_str("page_id")?;
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     target_client
         .delete_page(&page_id)
         .await

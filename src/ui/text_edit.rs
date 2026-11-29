@@ -448,7 +448,10 @@ mod tests {
             editor_invocation(parts(r"C:\Tools\My Editor\edit.CMD")),
             through_cmd(r"C:\Tools\My Editor\edit.CMD")
         );
-        assert_eq!(editor_invocation(parts("edit.bat")), through_cmd("edit.bat"));
+        assert_eq!(
+            editor_invocation(parts("edit.bat")),
+            through_cmd("edit.bat")
+        );
 
         // A real executable is started directly, as before.
         assert_eq!(
@@ -470,7 +473,11 @@ mod tests {
         let folder = dir.path().join("R&D tools");
         std::fs::create_dir(&folder).unwrap();
         // The shim writes its first argument into the file named by its second.
-        std::fs::write(folder.join("fake editor.cmd"), "@echo off\r\necho %~1>%2\r\n").unwrap();
+        std::fs::write(
+            folder.join("fake editor.cmd"),
+            "@echo off\r\necho %~1>%2\r\n",
+        )
+        .unwrap();
         let file = folder.join("my notes.md");
 
         // With the extension, and without it the way `code` is usually written.

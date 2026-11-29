@@ -15,9 +15,7 @@ use atlassian_cli::{
     auth::{AuthManager, StoredCredentials},
     config::{AppConfig, DeploymentKind},
     img_preview, mcp,
-    models::{
-        DocBlock, OutgoingIssue, OutgoingPage, PageUpdate, SearchHitKind, StatusCategory,
-    },
+    models::{DocBlock, OutgoingIssue, OutgoingPage, PageUpdate, SearchHitKind, StatusCategory},
     serve,
     storage::Storage,
     updater,
@@ -60,15 +58,24 @@ async fn e2e_cloud_jira_agile_and_sqlite_fts() {
     assert_eq!(boards.len(), 1);
     assert_eq!(boards[0].id, 11);
 
-    let cols = client.get_board_columns(11).await.expect("get_board_columns");
+    let cols = client
+        .get_board_columns(11)
+        .await
+        .expect("get_board_columns");
     assert_eq!(cols.len(), 3);
     assert_eq!(cols[1].category_hint, StatusCategory::InProgress);
 
-    let sprints = client.list_board_sprints(11).await.expect("list_board_sprints");
+    let sprints = client
+        .list_board_sprints(11)
+        .await
+        .expect("list_board_sprints");
     assert_eq!(sprints.len(), 1);
     assert_eq!(sprints[0].id, 101);
 
-    let board_issues = client.list_board_issues(11, Some(101), 50).await.expect("list_board_issues");
+    let board_issues = client
+        .list_board_issues(11, Some(101), 50)
+        .await
+        .expect("list_board_issues");
     assert!(board_issues.iter().any(|i| i.key == "PROJ-101"));
 
     // 2. Cloud POST /rest/api/3/search/jql with nextPageToken pagination
@@ -116,7 +123,10 @@ async fn e2e_cloud_jira_agile_and_sqlite_fts() {
     }
 
     // 4. get_issue with remote Confluence link + subtasks
-    let detail = client.get_issue("PROJ-101").await.expect("get_issue PROJ-101");
+    let detail = client
+        .get_issue("PROJ-101")
+        .await
+        .expect("get_issue PROJ-101");
     assert_eq!(detail.subtasks.len(), 1);
     assert_eq!(detail.subtasks[0].key, "PROJ-102");
     assert!(detail.linked_pages.iter().any(|p| p.page_id == "2001"));
@@ -136,7 +146,10 @@ async fn e2e_cloud_jira_agile_and_sqlite_fts() {
         .expect("add_issue_comment");
     assert!(!comment.id.is_empty());
 
-    let updated_101 = client.get_issue("PROJ-101").await.expect("re-fetch PROJ-101");
+    let updated_101 = client
+        .get_issue("PROJ-101")
+        .await
+        .expect("re-fetch PROJ-101");
     assert_eq!(updated_101.summary.status.name, "Done");
     assert_eq!(updated_101.comments.len(), 2);
 
@@ -166,9 +179,13 @@ async fn e2e_cloud_jira_agile_and_sqlite_fts() {
     storage.upsert_boards(&boards).expect("upsert_boards");
     storage.upsert_sprints(&sprints).expect("upsert_sprints");
     storage.upsert_issues(&board_issues).expect("upsert_issues");
-    storage.upsert_issue_detail(&updated_101).expect("upsert_issue_detail");
+    storage
+        .upsert_issue_detail(&updated_101)
+        .expect("upsert_issue_detail");
 
-    let ko_hits = storage.search_issues("배포", 10).expect("search_issues 배포");
+    let ko_hits = storage
+        .search_issues("배포", 10)
+        .expect("search_issues 배포");
     assert!(
         ko_hits.iter().any(|h| h.id_or_key == "PROJ-101"),
         "expected 2-char Korean query '배포' to match PROJ-101, got {ko_hits:?}"
@@ -206,16 +223,25 @@ async fn e2e_cloud_confluence_v2_and_unified_search() {
     assert_eq!(roots.len(), 1);
     assert_eq!(roots[0].id, "2001");
 
-    let children = client.list_child_pages("2001").await.expect("list_child_pages");
+    let children = client
+        .list_child_pages("2001")
+        .await
+        .expect("list_child_pages");
     assert_eq!(children.len(), 1);
     assert_eq!(children[0].id, "2002");
 
     // 2. get_page (ADF + TOC + cross-ref PROJ-101 extraction)
     let page_2001 = client.get_page("2001").await.expect("get_page 2001");
     assert_eq!(page_2001.body_representation, "atlas_doc_format");
-    assert!(page_2001.toc.len() >= 2, "expected TOC headings, got {:?}", page_2001.toc);
     assert!(
-        page_2001.linked_issue_keys.contains(&"PROJ-101".to_string()),
+        page_2001.toc.len() >= 2,
+        "expected TOC headings, got {:?}",
+        page_2001.toc
+    );
+    assert!(
+        page_2001
+            .linked_issue_keys
+            .contains(&"PROJ-101".to_string()),
         "expected PROJ-101 cross-ref, got {:?}",
         page_2001.linked_issue_keys
     );
@@ -234,7 +260,9 @@ async fn e2e_cloud_confluence_v2_and_unified_search() {
     {
         let bodies = state.captured_cloud_create_page_bodies.read().unwrap();
         assert_eq!(bodies[0]["body"]["representation"], "atlas_doc_format");
-        let adf_str = bodies[0]["body"]["value"].as_str().expect("stringified ADF");
+        let adf_str = bodies[0]["body"]["value"]
+            .as_str()
+            .expect("stringified ADF");
         let parsed: Value = serde_json::from_str(adf_str).expect("valid ADF JSON");
         assert_eq!(parsed["type"], "doc");
     }
@@ -289,7 +317,9 @@ async fn e2e_cloud_confluence_v2_and_unified_search() {
         "expected Jira hit in unified search: {unified:?}"
     );
     assert!(
-        unified.iter().any(|h| h.kind == SearchHitKind::ConfluencePage),
+        unified
+            .iter()
+            .any(|h| h.kind == SearchHitKind::ConfluencePage),
         "expected Confluence hit in unified search: {unified:?}"
     );
 }
@@ -689,7 +719,6 @@ async fn e2e_serve_http_mcp_image_preview_and_self_updater() {
 
 #[tokio::test]
 async fn e2e_multi_site_oauth_3lo_refresh_collision_free_sync_and_federation() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use atlassian_cli::{
         atlassian::SiteClientPool,
         auth::{exchange_oauth_code, fetch_accessible_resources},
@@ -697,6 +726,7 @@ async fn e2e_multi_site_oauth_3lo_refresh_collision_free_sync_and_federation() {
         storage::SiteRecord,
         sync::{self, CircuitBreakerMap, SiteSyncTarget},
     };
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     ensure_isolated_env();
 
@@ -1107,7 +1137,10 @@ async fn e2e_multi_site_oauth_3lo_refresh_collision_free_sync_and_federation() {
     )
     .await
     .expect("OAuth 3LO token exchange");
-    assert_eq!(initial_oauth_creds.oauth_access_token(), Some("oauth-tok-v1"));
+    assert_eq!(
+        initial_oauth_creds.oauth_access_token(),
+        Some("oauth-tok-v1")
+    );
 
     let resources = fetch_accessible_resources(
         &http,
@@ -1224,7 +1257,9 @@ async fn e2e_multi_site_oauth_3lo_refresh_collision_free_sync_and_federation() {
     assert_eq!(dc_projects[0].key, "ENG");
     assert_eq!(dc_projects[0].name, "Corp DC Engineering");
 
-    let acme_issues = storage.list_issues_for_site("acme-cloud", None, 20).unwrap();
+    let acme_issues = storage
+        .list_issues_for_site("acme-cloud", None, 20)
+        .unwrap();
     let dc_issues = storage.list_issues_for_site("corp-dc", None, 20).unwrap();
     assert_eq!(acme_issues[0].key, "ENG-1");
     assert_eq!(acme_issues[0].summary, "Acme Cloud Gateway Migration");
@@ -1240,7 +1275,11 @@ async fn e2e_multi_site_oauth_3lo_refresh_collision_free_sync_and_federation() {
         .filter(|(_, h)| h.id_or_key == "ENG-1")
         .map(|(sid, _)| sid.as_str())
         .collect();
-    assert_eq!(eng1_sites.len(), 2, "expected 2 distinct ENG-1 hits, got {federated_hits:?}");
+    assert_eq!(
+        eng1_sites.len(),
+        2,
+        "expected 2 distinct ENG-1 hits, got {federated_hits:?}"
+    );
     assert!(eng1_sites.contains(&"acme-cloud"));
     assert!(eng1_sites.contains(&"corp-dc"));
 
@@ -1252,7 +1291,12 @@ async fn e2e_multi_site_oauth_3lo_refresh_collision_free_sync_and_federation() {
 
     // 6. Verify HTTP GET /api/v1/sites & ?site= scoping + MCP list_sites & site argument
     let default_client = pool.client_for("acme-cloud").unwrap();
-    let api_router = serve::build_router(cfg.clone(), default_client.clone(), storage.clone(), serve::ServeOptions::default());
+    let api_router = serve::build_router(
+        cfg.clone(),
+        default_client.clone(),
+        storage.clone(),
+        serve::ServeOptions::default(),
+    );
     let api_base = spawn_server(api_router).await;
 
     let sites_resp: Value = http
@@ -1314,9 +1358,12 @@ async fn e2e_multi_site_oauth_3lo_refresh_collision_free_sync_and_federation() {
     .await
     .unwrap();
     assert_eq!(mcp_scoped_search["result"]["isError"], false);
-    let mcp_search_payload: Value =
-        serde_json::from_str(mcp_scoped_search["result"]["content"][0]["text"].as_str().unwrap())
-            .unwrap();
+    let mcp_search_payload: Value = serde_json::from_str(
+        mcp_scoped_search["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
     let mcp_hits = mcp_search_payload["hits"].as_array().unwrap();
     assert_eq!(mcp_hits.len(), 1);
     assert_eq!(mcp_hits[0]["site_id"], "acme-cloud");
@@ -1365,8 +1412,9 @@ async fn e2e_tui_request_issue_detail_fetches_remotelink_once_across_cache_miss_
             deployment: DeploymentKind::Cloud,
         },
     );
-    let client = AtlassianClient::with_base_urls(&base_url, "", DeploymentKind::Cloud, auth.clone())
-        .expect("build cloud client");
+    let client =
+        AtlassianClient::with_base_urls(&base_url, "", DeploymentKind::Cloud, auth.clone())
+            .expect("build cloud client");
     let storage = Storage::open_in_memory().expect("open in-memory storage");
     let (core_tx, _) = tokio::sync::mpsc::unbounded_channel();
     let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
@@ -1383,9 +1431,7 @@ async fn e2e_tui_request_issue_detail_fetches_remotelink_once_across_cache_miss_
     );
     let mut ui = UiState::from_config_with_persona(&cfg, Persona::Jira);
 
-    async fn next_issue_detail(
-        rx: &mut tokio::sync::mpsc::UnboundedReceiver<UiMsg>,
-    ) -> UiMsg {
+    async fn next_issue_detail(rx: &mut tokio::sync::mpsc::UnboundedReceiver<UiMsg>) -> UiMsg {
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
                 match rx.recv().await {
@@ -1409,9 +1455,15 @@ async fn e2e_tui_request_issue_detail_fetches_remotelink_once_across_cache_miss_
     assert_eq!(state.remotelink_requests.load(Ordering::SeqCst), 1);
     let active = app.active_issue.as_ref().expect("active_issue populated");
     assert!(active.description_markdown.contains("Cached v1 body"));
-    assert!(active.linked_pages.iter().any(|p| p.page_id == "2001" && p.title == "Release Guide"));
+    assert!(active
+        .linked_pages
+        .iter()
+        .any(|p| p.page_id == "2001" && p.title == "Release Guide"));
     assert!(active.linked_pages.iter().any(|p| p.page_id == "2002"));
-    let cached = storage.get_issue_detail("PROJ-101").unwrap().expect("cached detail");
+    let cached = storage
+        .get_issue_detail("PROJ-101")
+        .unwrap()
+        .expect("cached detail");
     assert_eq!(cached.linked_pages.len(), 2);
 
     // 2. Cache hit reopen: cached v1 shows immediately, then fresh v2 replaces it with 1 more /remotelink call.
@@ -1432,13 +1484,12 @@ async fn e2e_tui_request_issue_detail_fetches_remotelink_once_across_cache_miss_
     }
     app.active_issue = None;
     app.request_issue_detail(&mut ui, "PROJ-101");
-    assert!(
-        app.active_issue
-            .as_ref()
-            .expect("cached detail shown immediately")
-            .description_markdown
-            .contains("Cached v1 body")
-    );
+    assert!(app
+        .active_issue
+        .as_ref()
+        .expect("cached detail shown immediately")
+        .description_markdown
+        .contains("Cached v1 body"));
 
     let msg2 = next_issue_detail(&mut ui_rx).await;
     app.handle_ui_msg(&mut ui, msg2);
@@ -1448,13 +1499,10 @@ async fn e2e_tui_request_issue_detail_fetches_remotelink_once_across_cache_miss_
     assert!(refreshed.description_markdown.contains("Fresh v2 body"));
     assert!(refreshed.linked_pages.iter().any(|p| p.page_id == "2001"));
     assert!(refreshed.linked_pages.iter().any(|p| p.page_id == "2002"));
-    assert!(
-        storage
-            .get_issue_detail("PROJ-101")
-            .unwrap()
-            .expect("updated cache")
-            .description_markdown
-            .contains("Fresh v2 body")
-    );
+    assert!(storage
+        .get_issue_detail("PROJ-101")
+        .unwrap()
+        .expect("updated cache")
+        .description_markdown
+        .contains("Fresh v2 body"));
 }
-

@@ -5,11 +5,7 @@ use crate::{
     sync,
 };
 
-use super::{
-    helpers::SiteKey,
-    state::UiState,
-    AppState,
-};
+use super::{helpers::SiteKey, state::UiState, AppState};
 
 impl AppState {
     // ------------------------------------------------------------------
@@ -109,7 +105,11 @@ impl AppState {
         }
     }
 
-    pub(super) fn issue_revision_needs_detail(&self, site_id: &str, incoming: &IssueSummary) -> bool {
+    pub(super) fn issue_revision_needs_detail(
+        &self,
+        site_id: &str,
+        incoming: &IssueSummary,
+    ) -> bool {
         let Some(cur) = self.active_issue.as_ref() else {
             return true;
         };
@@ -178,8 +178,10 @@ impl AppState {
             _ => {}
         }
         incoming.title != cur.summary.title
-            || crate::storage::jira::compare_updated_at(&incoming.updated_at, &cur.summary.updated_at)
-                == std::cmp::Ordering::Greater
+            || crate::storage::jira::compare_updated_at(
+                &incoming.updated_at,
+                &cur.summary.updated_at,
+            ) == std::cmp::Ordering::Greater
     }
 
     pub(super) fn purge_deleted_issue(
@@ -244,9 +246,10 @@ impl AppState {
                     .as_deref()
                     .map(|s| s.eq_ignore_ascii_case(site_id))
                     .unwrap_or(true)
-        }) || self.active_issue_target.as_ref().is_some_and(|(s, k)| {
-            k == key && s.eq_ignore_ascii_case(site_id)
-        });
+        }) || self
+            .active_issue_target
+            .as_ref()
+            .is_some_and(|(s, k)| k == key && s.eq_ignore_ascii_case(site_id));
         if cleared_active {
             self.active_issue = None;
             self.active_issue_site_id = None;
@@ -313,9 +316,10 @@ impl AppState {
                     .as_deref()
                     .map(|s| s.eq_ignore_ascii_case(site_id))
                     .unwrap_or(true)
-        }) || self.active_page_target.as_ref().is_some_and(|(s, p)| {
-            p == page_id && s.eq_ignore_ascii_case(site_id)
-        });
+        }) || self
+            .active_page_target
+            .as_ref()
+            .is_some_and(|(s, p)| p == page_id && s.eq_ignore_ascii_case(site_id));
         if cleared_active {
             self.active_page = None;
             self.active_page_site_id = None;
@@ -389,15 +393,17 @@ impl AppState {
                 } else {
                     site_id
                 };
-                let active_refresh = self.current_open_issue_identity().and_then(|(open_sid, open_key)| {
-                    if !open_sid.eq_ignore_ascii_case(&effective_sid) {
-                        return None;
-                    }
-                    issues.iter().find(|i| i.key == open_key).and_then(|inc| {
-                        self.issue_revision_needs_detail(&effective_sid, inc)
-                            .then(|| (open_sid, open_key, inc.updated_at.clone()))
-                    })
-                });
+                let active_refresh =
+                    self.current_open_issue_identity()
+                        .and_then(|(open_sid, open_key)| {
+                            if !open_sid.eq_ignore_ascii_case(&effective_sid) {
+                                return None;
+                            }
+                            issues.iter().find(|i| i.key == open_key).and_then(|inc| {
+                                self.issue_revision_needs_detail(&effective_sid, inc)
+                                    .then(|| (open_sid, open_key, inc.updated_at.clone()))
+                            })
+                        });
                 let matches_active_board = self.active_board(ui).is_none_or(|b| b.id == board_id)
                     && self
                         .active_board_site_id(ui)
@@ -446,15 +452,17 @@ impl AppState {
                 } else {
                     site_id
                 };
-                let active_refresh = self.current_open_issue_identity().and_then(|(open_sid, open_key)| {
-                    if !open_sid.eq_ignore_ascii_case(&effective_sid) {
-                        return None;
-                    }
-                    issues.iter().find(|i| i.key == open_key).and_then(|inc| {
-                        self.issue_revision_needs_detail(&effective_sid, inc)
-                            .then(|| (open_sid, open_key, inc.updated_at.clone()))
-                    })
-                });
+                let active_refresh =
+                    self.current_open_issue_identity()
+                        .and_then(|(open_sid, open_key)| {
+                            if !open_sid.eq_ignore_ascii_case(&effective_sid) {
+                                return None;
+                            }
+                            issues.iter().find(|i| i.key == open_key).and_then(|inc| {
+                                self.issue_revision_needs_detail(&effective_sid, inc)
+                                    .then(|| (open_sid, open_key, inc.updated_at.clone()))
+                            })
+                        });
                 if self.site_scope.matches(&effective_sid) {
                     if !self.issues_custom_query {
                         if self.is_multi_site_all_mode() {
@@ -533,15 +541,17 @@ impl AppState {
                 } else {
                     site_id
                 };
-                let active_refresh = self.current_open_page_identity().and_then(|(open_sid, open_pid)| {
-                    if !open_sid.eq_ignore_ascii_case(&effective_sid) {
-                        return None;
-                    }
-                    pages.iter().find(|p| p.id == open_pid).and_then(|inc| {
-                        self.page_revision_needs_detail(&effective_sid, inc)
-                            .then_some((open_sid, open_pid, inc.version_number))
-                    })
-                });
+                let active_refresh =
+                    self.current_open_page_identity()
+                        .and_then(|(open_sid, open_pid)| {
+                            if !open_sid.eq_ignore_ascii_case(&effective_sid) {
+                                return None;
+                            }
+                            pages.iter().find(|p| p.id == open_pid).and_then(|inc| {
+                                self.page_revision_needs_detail(&effective_sid, inc)
+                                    .then_some((open_sid, open_pid, inc.version_number))
+                            })
+                        });
                 let matches_space_site = self
                     .active_space(ui)
                     .filter(|sp| sp.key == space_key)
@@ -571,9 +581,11 @@ impl AppState {
                     self.purge_deleted_issue(ui, &effective_sid, &summary.key, true);
                     return;
                 }
-                let matches_open = self.current_open_issue_identity().is_some_and(|(sid, key)| {
-                    sid.eq_ignore_ascii_case(&effective_sid) && key == summary.key
-                });
+                let matches_open = self
+                    .current_open_issue_identity()
+                    .is_some_and(|(sid, key)| {
+                        sid.eq_ignore_ascii_case(&effective_sid) && key == summary.key
+                    });
                 if !matches_open {
                     // Late response after site/item switch: persist strictly to original site cache only.
                     let _ = self
@@ -609,21 +621,17 @@ impl AppState {
                 });
                 if !matches_open {
                     // Late response after site/item switch: persist strictly to original site cache only.
-                    let _ = self
-                        .storage
-                        .upsert_authoritative_pages_for_site(
-                            &effective_sid,
-                            std::slice::from_ref(&summary),
-                        );
+                    let _ = self.storage.upsert_authoritative_pages_for_site(
+                        &effective_sid,
+                        std::slice::from_ref(&summary),
+                    );
                     return;
                 }
                 if self.page_revision_needs_detail(&effective_sid, &summary) {
-                    let _ = self
-                        .storage
-                        .upsert_authoritative_pages_for_site(
-                            &effective_sid,
-                            std::slice::from_ref(&summary),
-                        );
+                    let _ = self.storage.upsert_authoritative_pages_for_site(
+                        &effective_sid,
+                        std::slice::from_ref(&summary),
+                    );
                     self.request_page_detail_for_site_if_needed(
                         ui,
                         Some(&effective_sid),
@@ -640,5 +648,4 @@ impl AppState {
             }
         }
     }
-
 }

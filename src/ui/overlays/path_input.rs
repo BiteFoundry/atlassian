@@ -201,17 +201,35 @@ impl PathInputOverlay {
                 Style::default().fg(theme.error),
             )));
         }
-        let body_area = Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(1));
+        let body_area = Rect::new(
+            inner.x,
+            inner.y,
+            inner.width,
+            inner.height.saturating_sub(1),
+        );
         frame.render_widget(Paragraph::new(lines), body_area);
-        hitmap.add_line(inner.x, inner.y + 1, inner.width, HitTarget::OverlayField(0));
+        hitmap.add_line(
+            inner.x,
+            inner.y + 1,
+            inner.width,
+            HitTarget::OverlayField(0),
+        );
 
         let footer_area = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
         render_button_bar(
             frame,
             footer_area,
             &[
-                ("[Ctrl+S] Submit", ButtonId::OverlaySubmit, modal_pill_primary(theme)),
-                ("[Esc] Cancel", ButtonId::OverlayCancel, modal_pill_muted(theme)),
+                (
+                    "[Ctrl+S] Submit",
+                    ButtonId::OverlaySubmit,
+                    modal_pill_primary(theme),
+                ),
+                (
+                    "[Esc] Cancel",
+                    ButtonId::OverlayCancel,
+                    modal_pill_muted(theme),
+                ),
             ],
             Some("· Ctrl+V paste"),
             theme,
@@ -228,7 +246,10 @@ mod tests {
     fn expands_only_leading_tilde() {
         let home = PathBuf::from("/home/user");
         assert_eq!(expand_path_with_home("~", &home), home);
-        assert_eq!(expand_path_with_home("~/a/b.png", &home), home.join("a/b.png"));
+        assert_eq!(
+            expand_path_with_home("~/a/b.png", &home),
+            home.join("a/b.png")
+        );
         assert_eq!(
             expand_path_with_home(r"~\a\b.png", &home),
             home.join(r"a\b.png")

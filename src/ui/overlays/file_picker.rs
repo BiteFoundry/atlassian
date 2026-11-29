@@ -104,7 +104,9 @@ impl FilePickerOverlay {
                     let name = entry.file_name().to_string_lossy().to_string();
                     let meta = entry.metadata().ok();
                     let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
-                    let size = meta.as_ref().map_or(0, |m| if m.is_file() { m.len() } else { 0 });
+                    let size = meta
+                        .as_ref()
+                        .map_or(0, |m| if m.is_file() { m.len() } else { 0 });
                     let item = FilePickerEntry {
                         name,
                         path,
@@ -319,7 +321,11 @@ impl FilePickerOverlay {
             }
             Action::Submit | Action::Activate => match self.mode {
                 FilePickerMode::Zoxide => {
-                    let chosen = self.visible_zoxide_dirs().get(self.selected).cloned().cloned();
+                    let chosen = self
+                        .visible_zoxide_dirs()
+                        .get(self.selected)
+                        .cloned()
+                        .cloned();
                     if let Some(dir) = chosen {
                         self.navigate_to(dir);
                     }
@@ -370,7 +376,11 @@ impl FilePickerOverlay {
             FilePickerMode::Browse => "File Picker",
             FilePickerMode::Zoxide => "zoxide Jump",
         };
-        let block = modal_block(format!(" {mode_tag} — Upload to {target_label} "), theme, true);
+        let block = modal_block(
+            format!(" {mode_tag} — Upload to {target_label} "),
+            theme,
+            true,
+        );
         let inner = block.inner(rect);
         frame.render_widget(block, rect);
         register_modal_chrome(rect, frame, theme, hitmap, true);
@@ -448,7 +458,8 @@ impl FilePickerOverlay {
                         } else {
                             format!(" {}", format_size(entry.size))
                         };
-                        let name_budget = w.saturating_sub(prefix.len() + tag.len() + size_str.len() + 1);
+                        let name_budget =
+                            w.saturating_sub(prefix.len() + tag.len() + size_str.len() + 1);
                         let display_name = if entry.is_dir && !entry.is_parent {
                             format!("{}/", entry.name)
                         } else {
@@ -541,8 +552,16 @@ impl FilePickerOverlay {
             frame,
             chunks[2],
             &[
-                ("[..] Parent", ButtonId::OverlayFileParent, modal_pill_secondary(theme)),
-                ("[z] Zoxide", ButtonId::OverlayFileZoxide, modal_pill_secondary(theme)),
+                (
+                    "[..] Parent",
+                    ButtonId::OverlayFileParent,
+                    modal_pill_secondary(theme),
+                ),
+                (
+                    "[z] Zoxide",
+                    ButtonId::OverlayFileZoxide,
+                    modal_pill_secondary(theme),
+                ),
             ],
             Some(&trailing),
             theme,
@@ -611,7 +630,11 @@ mod tests {
         );
 
         // Directories sorted before files (after `..` if parent exists)
-        let names: Vec<&str> = ov.visible_entries().iter().map(|e| e.name.as_str()).collect();
+        let names: Vec<&str> = ov
+            .visible_entries()
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
         let dir_pos = names.iter().position(|&n| n == "alpha_dir").unwrap();
         let file_pos = names.iter().position(|&n| n == "notes.txt").unwrap();
         assert!(dir_pos < file_pos);

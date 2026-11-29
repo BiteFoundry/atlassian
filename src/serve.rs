@@ -119,7 +119,9 @@ impl RequestGuard {
                 .filter_map(|origin| normalize_cors_origin(origin).ok())
                 .collect(),
             same_origins,
-            loopback_bind: bind_ip.map_or(bind.eq_ignore_ascii_case("localhost"), |ip| ip.is_loopback()),
+            loopback_bind: bind_ip.map_or(bind.eq_ignore_ascii_case("localhost"), |ip| {
+                ip.is_loopback()
+            }),
         }
     }
 
@@ -144,7 +146,13 @@ impl RequestGuard {
         Some(
             CorsLayer::new()
                 .allow_origin(AllowOrigin::list(origins))
-                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
+                .allow_methods([
+                    Method::GET,
+                    Method::POST,
+                    Method::PUT,
+                    Method::PATCH,
+                    Method::DELETE,
+                ])
                 .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
         )
     }
@@ -559,7 +567,10 @@ pub fn build_router(
         )
         .route("/search", get(search))
         .route("/sync", post(sync_workspace))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ));
     // No CORS layer at all unless origins were allowlisted; the origin guard is outermost,
     // so it also stops "simple" cross-origin requests that never send a preflight.
     let router = match cors {
@@ -911,7 +922,9 @@ async fn list_projects(
         cached
     };
 
-    Ok(Json(json!({ "site_id": target_site, "projects": projects })))
+    Ok(Json(
+        json!({ "site_id": target_site, "projects": projects }),
+    ))
 }
 
 async fn list_boards(
@@ -933,7 +946,10 @@ async fn list_boards(
         .await?
     };
     let boards = if query.refresh || cached.is_empty() {
-        if !query.refresh && state.config.site_url.trim().is_empty() && state.config.sites.is_empty() {
+        if !query.refresh
+            && state.config.site_url.trim().is_empty()
+            && state.config.sites.is_empty()
+        {
             cached
         } else {
             let (target_site, client) = resolve_site_client(&state, query.site.as_deref())?;
@@ -978,7 +994,9 @@ async fn list_board_sprints(
         fetched
     };
 
-    Ok(Json(json!({ "site_id": target_site, "board_id": board_id, "sprints": sprints })))
+    Ok(Json(
+        json!({ "site_id": target_site, "board_id": board_id, "sprints": sprints }),
+    ))
 }
 
 async fn list_board_issues(
@@ -1397,7 +1415,9 @@ async fn delete_issue(
         })
         .await;
     }
-    Ok(Json(json!({ "ok": true, "site_id": target_site, "key": key })))
+    Ok(Json(
+        json!({ "ok": true, "site_id": target_site, "key": key }),
+    ))
 }
 
 async fn list_transitions(
@@ -1411,7 +1431,9 @@ async fn list_transitions(
     }
     let (target_site, client) = resolve_site_client(&state, query.site.as_deref())?;
     let transitions = client.list_transitions(key).await?;
-    Ok(Json(json!({ "site_id": target_site, "key": key, "transitions": transitions })))
+    Ok(Json(
+        json!({ "site_id": target_site, "key": key, "transitions": transitions }),
+    ))
 }
 
 async fn transition_issue(
@@ -1511,7 +1533,9 @@ async fn list_issue_comments(
     let key = key.trim();
     let (target_site, client) = resolve_site_client(&state, query.site.as_deref())?;
     let comments = client.list_issue_comments(key).await?;
-    Ok(Json(json!({ "site_id": target_site, "key": key, "comments": comments })))
+    Ok(Json(
+        json!({ "site_id": target_site, "key": key, "comments": comments }),
+    ))
 }
 
 async fn add_issue_comment(
@@ -1526,9 +1550,7 @@ async fn add_issue_comment(
     }
     let (target_site, client) =
         resolve_write_client(&state, query.site.as_deref().or(body.site.as_deref()))?;
-    let comment = client
-        .add_issue_comment(key, &body.body_markdown)
-        .await?;
+    let comment = client.add_issue_comment(key, &body.body_markdown).await?;
     let appended = {
         let sid = target_site.clone();
         let key_owned = key.to_string();
@@ -1552,7 +1574,9 @@ async fn add_issue_comment(
     if !appended {
         refresh_issue_cache_after_write(&client, &state.storage, &target_site, key).await;
     }
-    Ok(Json(json!({ "ok": true, "site_id": target_site, "comment": comment })))
+    Ok(Json(
+        json!({ "ok": true, "site_id": target_site, "comment": comment }),
+    ))
 }
 
 async fn list_spaces(
@@ -1567,7 +1591,10 @@ async fn list_spaces(
         run_db(&state.storage, move |st| st.list_spaces_for_site(&sid)).await?
     };
     let spaces = if query.refresh || cached.is_empty() {
-        if !query.refresh && state.config.site_url.trim().is_empty() && state.config.sites.is_empty() {
+        if !query.refresh
+            && state.config.site_url.trim().is_empty()
+            && state.config.sites.is_empty()
+        {
             cached
         } else {
             let (target_site, client) = resolve_site_client(&state, query.site.as_deref())?;
@@ -1602,7 +1629,11 @@ async fn list_space_pages(
     let limit = clamp_limit(query.limit.unwrap_or(50));
     let space = space.trim();
     let target_site = resolve_single_site_id(&state, query.site.as_deref())?;
-    let cursor = query.cursor.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    let cursor = query
+        .cursor
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
     let page = if query.offline {
         let start = parse_offset_cursor(cursor).map_err(ApiError::bad_request)?;
         let sid = target_site.clone();
@@ -1615,7 +1646,9 @@ async fn list_space_pages(
     } else {
         let (target_site, client) = resolve_site_client(&state, query.site.as_deref())?;
         check_listing_cursor(&client, cursor)?;
-        let mut page = client.list_space_root_pages_page(space, limit, cursor).await?;
+        let mut page = client
+            .list_space_root_pages_page(space, limit, cursor)
+            .await?;
         // Prunes only on a first page the server marked as the last one.
         let sid = target_site.clone();
         let space_owned = space.to_string();
@@ -1700,7 +1733,11 @@ async fn list_child_pages(
 ) -> Result<Json<Value>, ApiError> {
     let id = id.trim();
     let target_site = resolve_single_site_id(&state, query.site.as_deref())?;
-    let cursor = query.cursor.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    let cursor = query
+        .cursor
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
     let page = if query.offline {
         let sid = target_site.clone();
         let id_owned = id.to_string();
@@ -1777,7 +1814,9 @@ async fn create_page(
         })
         .await;
     }
-    Ok(Json(json!({ "ok": true, "site_id": target_site, "page": detail })))
+    Ok(Json(
+        json!({ "ok": true, "site_id": target_site, "page": detail }),
+    ))
 }
 
 async fn update_page(
@@ -1838,7 +1877,9 @@ async fn delete_page(
         })
         .await;
     }
-    Ok(Json(json!({ "ok": true, "site_id": target_site, "id": id })))
+    Ok(Json(
+        json!({ "ok": true, "site_id": target_site, "id": id }),
+    ))
 }
 
 async fn list_page_comments(
@@ -1849,7 +1890,9 @@ async fn list_page_comments(
     let id = id.trim();
     let (target_site, client) = resolve_site_client(&state, query.site.as_deref())?;
     let comments = client.list_page_comments(id).await?;
-    Ok(Json(json!({ "site_id": target_site, "page_id": id, "comments": comments })))
+    Ok(Json(
+        json!({ "site_id": target_site, "page_id": id, "comments": comments }),
+    ))
 }
 
 async fn add_page_comment(
@@ -1864,9 +1907,7 @@ async fn add_page_comment(
     }
     let (target_site, client) =
         resolve_write_client(&state, query.site.as_deref().or(body.site.as_deref()))?;
-    let comment = client
-        .add_page_comment(id, &body.body_markdown)
-        .await?;
+    let comment = client.add_page_comment(id, &body.body_markdown).await?;
     let appended = {
         let sid = target_site.clone();
         let id_owned = id.to_string();
@@ -1890,7 +1931,9 @@ async fn add_page_comment(
     if !appended {
         refresh_page_cache_after_write(&client, &state.storage, &target_site, id).await;
     }
-    Ok(Json(json!({ "ok": true, "site_id": target_site, "comment": comment })))
+    Ok(Json(
+        json!({ "ok": true, "site_id": target_site, "comment": comment }),
+    ))
 }
 
 async fn search(
@@ -1948,7 +1991,10 @@ async fn search(
             } else {
                 format!("text ~ \"{}\"", escape_jql_str(q))
             };
-            client.search_issues_jql(&jql, limit, None, None).await.map(Some)
+            client
+                .search_issues_jql(&jql, limit, None, None)
+                .await
+                .map(Some)
         };
         let conf_fut = async {
             if !want_conf {
@@ -2374,19 +2420,30 @@ mod tests {
             .request(reqwest::Method::OPTIONS, format!("{base}/issues/ENG-1"))
             .header("Origin", allowed)
             .header("Access-Control-Request-Method", "DELETE")
-            .header("Access-Control-Request-Headers", "authorization,content-type")
+            .header(
+                "Access-Control-Request-Headers",
+                "authorization,content-type",
+            )
             .send()
             .await
             .unwrap();
         assert!(preflight.status().is_success(), "{}", preflight.status());
         assert_eq!(preflight.headers()["access-control-allow-origin"], allowed);
-        let methods = preflight.headers()["access-control-allow-methods"].to_str().unwrap();
-        assert!(methods.contains("DELETE") && methods.contains("PATCH"), "{methods}");
+        let methods = preflight.headers()["access-control-allow-methods"]
+            .to_str()
+            .unwrap();
+        assert!(
+            methods.contains("DELETE") && methods.contains("PATCH"),
+            "{methods}"
+        );
         let headers = preflight.headers()["access-control-allow-headers"]
             .to_str()
             .unwrap()
             .to_ascii_lowercase();
-        assert!(headers.contains("authorization") && headers.contains("content-type"), "{headers}");
+        assert!(
+            headers.contains("authorization") && headers.contains("content-type"),
+            "{headers}"
+        );
 
         let res = http
             .get(format!("{base}/health"))
@@ -2415,7 +2472,11 @@ mod tests {
         let res = http.get(format!("{base}/health")).send().await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         assert!(res.headers().get("access-control-allow-origin").is_none());
-        let res = http.get(format!("{base}/issues?offline=true")).send().await.unwrap();
+        let res = http
+            .get(format!("{base}/issues?offline=true"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
     }
 
@@ -2461,7 +2522,10 @@ mod tests {
         let addr = |text: &str| text.parse::<SocketAddr>().unwrap();
         for open in ["0.0.0.0:8789", "192.168.1.5:8789", "[::]:8789"] {
             let err = validate_bind(&addr(open), None).unwrap_err().to_string();
-            assert!(err.contains("Refusing to bind") && err.contains("--token"), "{err}");
+            assert!(
+                err.contains("Refusing to bind") && err.contains("--token"),
+                "{err}"
+            );
             assert!(validate_bind(&addr(open), Some("  ")).is_err(), "{open}");
             assert!(validate_bind(&addr(open), Some("secret")).is_ok(), "{open}");
         }
@@ -2472,11 +2536,23 @@ mod tests {
 
     #[test]
     fn cors_origin_values_are_exact_origins() {
-        assert_eq!(normalize_cors_origin(" http://localhost:5173/ ").unwrap(), "http://localhost:5173");
-        assert_eq!(normalize_cors_origin("https://App.Example:443").unwrap(), "https://app.example");
+        assert_eq!(
+            normalize_cors_origin(" http://localhost:5173/ ").unwrap(),
+            "http://localhost:5173"
+        );
+        assert_eq!(
+            normalize_cors_origin("https://App.Example:443").unwrap(),
+            "https://app.example"
+        );
         let wildcard = normalize_cors_origin("*").unwrap_err().to_string();
         assert!(wildcard.contains("every website"), "{wildcard}");
-        for bad in ["http://*.example.com", "localhost:5173", "http://localhost:5173/app", "null", "file:///x"] {
+        for bad in [
+            "http://*.example.com",
+            "localhost:5173",
+            "http://localhost:5173/app",
+            "null",
+            "file:///x",
+        ] {
             assert!(normalize_cors_origin(bad).is_err(), "{bad}");
         }
 
@@ -2526,7 +2602,11 @@ mod tests {
         assert_eq!(body.confluence_url, "https://acme.atlassian.net/wiki");
 
         // Protected route without token -> 401 JSON error
-        let res = http.get(format!("{base}/issues?offline=true")).send().await.unwrap();
+        let res = http
+            .get(format!("{base}/issues?offline=true"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
         let err: Value = res.json().await.unwrap();
         assert!(err["error"].as_str().is_some());
@@ -2566,7 +2646,12 @@ mod tests {
             ..AppConfig::default()
         };
         let client = AtlassianClient::new(cfg.clone(), AuthManager::new("http-sync-test")).unwrap();
-        let router = build_router(cfg, client, Storage::open_in_memory().unwrap(), ServeOptions::default());
+        let router = build_router(
+            cfg,
+            client,
+            Storage::open_in_memory().unwrap(),
+            ServeOptions::default(),
+        );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move {
@@ -2582,7 +2667,9 @@ mod tests {
             .json()
             .await
             .unwrap();
-        let sites = body["sites"].as_array().unwrap_or_else(|| panic!("federated answer expected: {body}"));
+        let sites = body["sites"]
+            .as_array()
+            .unwrap_or_else(|| panic!("federated answer expected: {body}"));
         assert_eq!(sites.len(), 2, "{body}");
         assert!(body.get("site_id").is_none(), "{body}");
     }
@@ -2612,7 +2699,10 @@ mod tests {
             .unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         let body: Value = res.json().await.unwrap();
-        assert!(body.to_string().contains("cannot be used for a write"), "{body}");
+        assert!(
+            body.to_string().contains("cannot be used for a write"),
+            "{body}"
+        );
 
         // Reads keep accepting "all" (federated cache search).
         let res = http

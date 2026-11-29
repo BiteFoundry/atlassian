@@ -677,7 +677,10 @@ pub(super) fn tool_catalog() -> Vec<Value> {
         } else {
             "Optional target Atlassian site ID, name, or URL."
         };
-        if let Some(props) = tool.pointer_mut("/inputSchema/properties").and_then(Value::as_object_mut) {
+        if let Some(props) = tool
+            .pointer_mut("/inputSchema/properties")
+            .and_then(Value::as_object_mut)
+        {
             props.insert(
                 "site".to_string(),
                 json!({ "type": "string", "description": description }),
@@ -686,4 +689,3 @@ pub(super) fn tool_catalog() -> Vec<Value> {
     }
     tools
 }
-

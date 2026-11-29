@@ -164,23 +164,15 @@ fn draw_space_and_tree(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut U
             );
             t_lines.push(Line::from(Span::styled(text, style)));
             let row_y = rows[1].y + 1 + vis_idx as u16;
-            ui.hitmap.add_line(
-                rows[1].x,
-                row_y,
-                rows[1].width,
-                HitTarget::TreeRow(abs_idx),
-            );
+            ui.hitmap
+                .add_line(rows[1].x, row_y, rows[1].width, HitTarget::TreeRow(abs_idx));
             if row.expandable {
                 let indent_w = indent.width() as u16;
                 let chev_x = rows[1].x.saturating_add(indent_w);
                 if chev_x < rows[1].right() {
                     let chev_w = 3u16.min(rows[1].right().saturating_sub(chev_x));
-                    ui.hitmap.add_line(
-                        chev_x,
-                        row_y,
-                        chev_w,
-                        HitTarget::TreeChevron(abs_idx),
-                    );
+                    ui.hitmap
+                        .add_line(chev_x, row_y, chev_w, HitTarget::TreeChevron(abs_idx));
                 }
             }
         }
@@ -700,7 +692,10 @@ fn build_wiki_reader_lines_with_hits(
     };
     lines.extend(wrap_styled_spans(
         &[Span::styled(
-            format!("v{} · {author} · {}{labels}", s.version_number, s.updated_at),
+            format!(
+                "v{} · {author} · {}{labels}",
+                s.version_number, s.updated_at
+            ),
             theme.muted_style(),
         )],
         w,
@@ -920,10 +915,7 @@ fn draw_toc_drawer(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
             hdr_rect,
         );
     } else {
-        let hdr_text = truncate_width(
-            &format!("{focus_mark} TOC"),
-            area.width as usize,
-        );
+        let hdr_text = truncate_width(&format!("{focus_mark} TOC"), area.width as usize);
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(hdr_text, theme.title(focused))))
                 .style(sidebar_style),
@@ -1248,7 +1240,10 @@ mod tests {
         assert!(leaf_row.contains("· Leaf Page"), "{leaf_row}");
 
         let chev_x = home_row.chars().position(|c| c == '▸').unwrap() as u16;
-        assert_eq!(ui.hitmap.hit(home_y, chev_x), Some(HitTarget::TreeChevron(0)));
+        assert_eq!(
+            ui.hitmap.hit(home_y, chev_x),
+            Some(HitTarget::TreeChevron(0))
+        );
         let dot_x = leaf_row.chars().position(|c| c == '·').unwrap() as u16;
         assert_eq!(ui.hitmap.hit(leaf_y, dot_x), Some(HitTarget::TreeRow(1)));
     }
@@ -1292,8 +1287,9 @@ mod tests {
             summary: PageSummary {
                 id: "p1".into(),
                 space_key: "ENG".into(),
-                title: "매우 긴 한글 컨플루언스 문서 제목이 좁은 화면에서도 잘리지 않고 줄바꿈됩니다"
-                    .into(),
+                title:
+                    "매우 긴 한글 컨플루언스 문서 제목이 좁은 화면에서도 잘리지 않고 줄바꿈됩니다"
+                        .into(),
                 version_number: 7,
                 author_name: Some("Hong Gildong".into()),
                 updated_at: "2026-11-25T09:00:00Z".into(),
@@ -1309,12 +1305,19 @@ mod tests {
         let (lines, _, _) = build_wiki_reader_lines_with_hits(&page, 32, &app, &ui);
         let compact: String = lines
             .iter()
-            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
             .collect::<String>()
             .chars()
             .filter(|c| !c.is_whitespace())
             .collect();
-        assert!(compact.contains("매우긴한글컨플루언스문서제목이좁은화면에서도잘리지않고줄바꿈됩니다"));
+        assert!(
+            compact.contains("매우긴한글컨플루언스문서제목이좁은화면에서도잘리지않고줄바꿈됩니다")
+        );
         assert!(compact.contains("v7·HongGildong·2026-11-25T09:00:00Z"));
         assert!(compact.contains("#architecture#track-d#lossless-wrap"));
         // Title & metadata lines (indices 1..action_row) must fit width <= 32.

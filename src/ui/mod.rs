@@ -86,13 +86,7 @@ pub(crate) fn site_display_english(app: &AppState) -> String {
     }
 }
 
-pub(crate) fn draw_vertical_hairline(
-    frame: &mut Frame,
-    x: u16,
-    y: u16,
-    height: u16,
-    style: Style,
-) {
+pub(crate) fn draw_vertical_hairline(frame: &mut Frame, x: u16, y: u16, height: u16, style: Style) {
     let buf_area = frame.area();
     if height == 0 || x < buf_area.left() || x >= buf_area.right() {
         return;
@@ -258,11 +252,7 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
                         Constraint::Length(drawer_w),
                     ])
                     .split(body);
-                (
-                    Some(cols[0]),
-                    cols[2],
-                    (drawer_w > 0).then_some(cols[4]),
-                )
+                (Some(cols[0]), cols[2], (drawer_w > 0).then_some(cols[4]))
             }
             LayoutMode::Medium => {
                 if has_drawer {
@@ -430,8 +420,12 @@ fn draw_persona_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut U
             .add_modifier(Modifier::BOLD)
     };
     if x + site_pill_w <= area.x + area.width {
-        ui.hitmap
-            .add_line(x, area.y, site_pill_w, HitTarget::Button(ButtonId::SiteSwitcher));
+        ui.hitmap.add_line(
+            x,
+            area.y,
+            site_pill_w,
+            HitTarget::Button(ButtonId::SiteSwitcher),
+        );
     }
     x += site_pill_w;
     spans.push(Span::styled(site_pill_text, site_pill_style));
@@ -546,7 +540,11 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
     let right_w = right_meta.width();
     let total_w = area.width as usize;
     let show_right = total_w > right_w + 16;
-    let left_budget = if show_right { total_w - right_w } else { total_w };
+    let left_budget = if show_right {
+        total_w - right_w
+    } else {
+        total_w
+    };
 
     let muted_style = if theme.no_color {
         Style::default().add_modifier(Modifier::DIM)
@@ -605,19 +603,20 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
         util_groups.push(vec![("[?] Help".to_string(), Some(ButtonId::Help))]);
         util_groups.push(vec![("[q] Quit".to_string(), Some(ButtonId::Quit))]);
 
-        let build_util = |groups: &[Vec<(String, Option<ButtonId>)>]| -> Vec<(String, Option<ButtonId>)> {
-            let mut out = Vec::new();
-            for (idx, grp) in groups.iter().enumerate() {
-                if idx > 0 {
-                    out.push((" · ".to_string(), None));
+        let build_util =
+            |groups: &[Vec<(String, Option<ButtonId>)>]| -> Vec<(String, Option<ButtonId>)> {
+                let mut out = Vec::new();
+                for (idx, grp) in groups.iter().enumerate() {
+                    if idx > 0 {
+                        out.push((" · ".to_string(), None));
+                    }
+                    out.extend(grp.iter().cloned());
                 }
-                out.extend(grp.iter().cloned());
-            }
-            if !out.is_empty() {
-                out.push((" ".to_string(), None));
-            }
-            out
-        };
+                if !out.is_empty() {
+                    out.push((" ".to_string(), None));
+                }
+                out
+            };
 
         let min_msg_w = 16usize;
         let mut chosen_util: Vec<(String, Option<ButtonId>)> = Vec::new();
@@ -660,7 +659,8 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
             }
         }
     } else {
-        let mut segments: Vec<(String, Option<ButtonId>)> = vec![(format!(" {focus_badge} "), None)];
+        let mut segments: Vec<(String, Option<ButtonId>)> =
+            vec![(format!(" {focus_badge} "), None)];
         if !app.nav_history.is_empty() {
             segments.push((
                 format!("[Backspace] Back ({})", app.nav_history.len()),
@@ -676,7 +676,10 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
             segments.push((" · ".to_string(), None));
         }
         segments.push(("[Tab] Pane · [1-6] Tabs · ".to_string(), None));
-        segments.push(("[Ctrl+P] Palette".to_string(), Some(ButtonId::CommandPalette)));
+        segments.push((
+            "[Ctrl+P] Palette".to_string(),
+            Some(ButtonId::CommandPalette),
+        ));
         segments.push((" · ".to_string(), None));
         segments.push(("[?] Help".to_string(), Some(ButtonId::Help)));
         segments.push((" · ".to_string(), None));
@@ -739,7 +742,10 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
         left_spans.push(Span::styled(right_meta, right_style));
     }
 
-    frame.render_widget(Paragraph::new(Line::from(left_spans)).style(bar_style), area);
+    frame.render_widget(
+        Paragraph::new(Line::from(left_spans)).style(bar_style),
+        area,
+    );
 }
 
 #[cfg(test)]
@@ -842,8 +848,10 @@ mod tests {
             ..Default::default()
         };
         let tree_site = app.tree_site(&ui);
-        app.root_pages_by_space
-            .insert(app::SiteKey::new(&tree_site, "ENG"), vec![root_page.clone()]);
+        app.root_pages_by_space.insert(
+            app::SiteKey::new(&tree_site, "ENG"),
+            vec![root_page.clone()],
+        );
         app.active_page = Some(PageDetail {
             summary: root_page,
             body_markdown: "Linked with ATL-1 issue".into(),
@@ -903,8 +911,14 @@ mod tests {
         assert_eq!(ui.active_tab, WorkspaceTab::Board);
 
         let screen = render_buffer_text(&app, &mut ui, 130, 36);
-        assert!(screen.contains(" JIRA "), "expected clean JIRA pill:\n{screen}");
-        assert!(screen.contains("acme.atlassian.net"), "expected site:\n{screen}");
+        assert!(
+            screen.contains(" JIRA "),
+            "expected clean JIRA pill:\n{screen}"
+        );
+        assert!(
+            screen.contains("acme.atlassian.net"),
+            "expected site:\n{screen}"
+        );
         assert!(screen.contains("ATL-1"), "expected card ATL-1:\n{screen}");
         assert!(screen.contains("ATL-2"), "expected card ATL-2:\n{screen}");
         assert!(screen.contains("│"), "expected hairline divider:\n{screen}");
@@ -1031,7 +1045,10 @@ mod tests {
         )
         .unwrap();
         action::dispatch(act_m, &mut app, &mut ui);
-        assert!(matches!(ui.overlays.last(), Some(overlays::Overlay::Transition(_))));
+        assert!(matches!(
+            ui.overlays.last(),
+            Some(overlays::Overlay::Transition(_))
+        ));
         action::dispatch(Action::CloseOverlay, &mut app, &mut ui);
 
         // `g` opens CrossLinkOverlay and finds ATL-1 / linked refs
@@ -1045,7 +1062,10 @@ mod tests {
         )
         .unwrap();
         action::dispatch(act_g, &mut app, &mut ui);
-        assert!(matches!(ui.overlays.last(), Some(overlays::Overlay::CrossLink(_))));
+        assert!(matches!(
+            ui.overlays.last(),
+            Some(overlays::Overlay::CrossLink(_))
+        ));
         action::dispatch(Action::CloseOverlay, &mut app, &mut ui);
 
         // `i` maps to AssignToMe
@@ -1223,19 +1243,35 @@ mod tests {
 
         // 1. Top header shows clickable All Sites pill and Board nav shows collapsible site groups
         let board_screen = render_buffer_text(&app, &mut ui, 130, 36);
-        assert!(board_screen.contains("All Sites (2)"), "expected All Sites pill:\n{board_screen}");
-        assert!(board_screen.contains("▾ Acme Cloud"), "expected Acme site group:\n{board_screen}");
-        assert!(board_screen.contains("▾ Corp DC"), "expected Corp site group:\n{board_screen}");
+        assert!(
+            board_screen.contains("All Sites (2)"),
+            "expected All Sites pill:\n{board_screen}"
+        );
+        assert!(
+            board_screen.contains("▾ Acme Cloud"),
+            "expected Acme site group:\n{board_screen}"
+        );
+        assert!(
+            board_screen.contains("▾ Corp DC"),
+            "expected Corp site group:\n{board_screen}"
+        );
 
         // Collapse first site group header via collapsed_site_groups
         assert!(!ui.site_group_keys.is_empty());
         let first_key = ui.site_group_keys[0].clone();
         ui.collapsed_site_groups.insert(first_key);
         let collapsed_screen = render_buffer_text(&app, &mut ui, 130, 36);
-        assert!(collapsed_screen.contains("▸ Acme Cloud"), "expected collapsed chevron:\n{collapsed_screen}");
+        assert!(
+            collapsed_screen.contains("▸ Acme Cloud"),
+            "expected collapsed chevron:\n{collapsed_screen}"
+        );
 
         // 2. My Work shows federated [site] pills & All Sites scope
-        action::dispatch(Action::SwitchTab(WorkspaceTab::MyWork.index()), &mut app, &mut ui);
+        action::dispatch(
+            Action::SwitchTab(WorkspaceTab::MyWork.index()),
+            &mut app,
+            &mut ui,
+        );
         let my_work_screen = render_buffer_text(&app, &mut ui, 130, 36);
         assert!(
             my_work_screen.contains("[Acme Cloud]") || my_work_screen.contains("[Corp DC]"),
@@ -1243,21 +1279,40 @@ mod tests {
         );
 
         // 3. Directory shows Connected Sites & Accounts
-        action::dispatch(Action::SwitchTab(WorkspaceTab::Directory.index()), &mut app, &mut ui);
+        action::dispatch(
+            Action::SwitchTab(WorkspaceTab::Directory.index()),
+            &mut app,
+            &mut ui,
+        );
         let dir_screen = render_buffer_text(&app, &mut ui, 130, 36);
-        assert!(dir_screen.contains("Connected Sites & Accounts"), "expected Connected Sites table:\n{dir_screen}");
-        assert!(dir_screen.contains("Acme Cloud"), "expected Acme Cloud row:\n{dir_screen}");
-        assert!(dir_screen.contains("Corp DC"), "expected Corp DC row:\n{dir_screen}");
+        assert!(
+            dir_screen.contains("Connected Sites & Accounts"),
+            "expected Connected Sites table:\n{dir_screen}"
+        );
+        assert!(
+            dir_screen.contains("Acme Cloud"),
+            "expected Acme Cloud row:\n{dir_screen}"
+        );
+        assert!(
+            dir_screen.contains("Corp DC"),
+            "expected Corp DC row:\n{dir_screen}"
+        );
 
         // 4. Open Site Switcher via Ctrl+S, select Acme Cloud, verify SiteScope & header pill update
         action::dispatch(Action::OpenSiteSwitcher, &mut app, &mut ui);
-        assert_eq!(ui.overlays.last().map(|o| o.kind()), Some(OverlayKind::SiteSwitcher));
+        assert_eq!(
+            ui.overlays.last().map(|o| o.kind()),
+            Some(OverlayKind::SiteSwitcher)
+        );
         action::dispatch(Action::MoveDown, &mut app, &mut ui);
         action::dispatch(Action::Activate, &mut app, &mut ui);
         assert!(!ui.has_overlay());
         assert_eq!(app.site_scope, SiteScope::Only("acme-cloud".into()));
         let scoped_screen = render_buffer_text(&app, &mut ui, 130, 36);
-        assert!(scoped_screen.contains(" Acme Cloud ▾ "), "expected active site pill:\n{scoped_screen}");
+        assert!(
+            scoped_screen.contains(" Acme Cloud ▾ "),
+            "expected active site pill:\n{scoped_screen}"
+        );
     }
 
     #[tokio::test]
@@ -1319,7 +1374,10 @@ mod tests {
             &mut app,
             &mut ui,
         );
-        assert_eq!(ui.overlays.last().map(|o| o.kind()), Some(OverlayKind::Help));
+        assert_eq!(
+            ui.overlays.last().map(|o| o.kind()),
+            Some(OverlayKind::Help)
+        );
         ui.pop_overlay();
 
         // Click ToggleDrawer on Board header via MouseClick
@@ -1349,7 +1407,11 @@ mod tests {
         assert_eq!(ui.active_tab, WorkspaceTab::Confluence);
 
         // 2. Issues tab: FocusJql button in JQL bar focuses JqlBar on MouseClick
-        action::dispatch(Action::SwitchTab(WorkspaceTab::Issues.index()), &mut app, &mut ui);
+        action::dispatch(
+            Action::SwitchTab(WorkspaceTab::Issues.index()),
+            &mut app,
+            &mut ui,
+        );
         ui.focus = PaneFocus::Main;
         let _ = render_buffer_text(&app, &mut ui, 140, 36);
         let jql_btn = ui
@@ -1368,7 +1430,11 @@ mod tests {
         ui.focus = PaneFocus::Main;
 
         // 3. Directory tab: ToggleInlineImages & ToggleDrawer pills work on MouseClick
-        action::dispatch(Action::SwitchTab(WorkspaceTab::Directory.index()), &mut app, &mut ui);
+        action::dispatch(
+            Action::SwitchTab(WorkspaceTab::Directory.index()),
+            &mut app,
+            &mut ui,
+        );
         let _ = render_buffer_text(&app, &mut ui, 140, 36);
         let img_btn = ui
             .hitmap

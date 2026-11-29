@@ -78,9 +78,12 @@ impl AtlassianClient {
         dest_dir: &Path,
     ) -> Result<DownloadedFile> {
         let bytes = self.fetch_attachment_bytes(attachment).await?;
-        tokio::fs::create_dir_all(dest_dir)
-            .await
-            .with_context(|| format!("Failed to create download directory: {}", dest_dir.display()))?;
+        tokio::fs::create_dir_all(dest_dir).await.with_context(|| {
+            format!(
+                "Failed to create download directory: {}",
+                dest_dir.display()
+            )
+        })?;
 
         let safe_name = sanitize_windows_filename(&attachment.filename);
         let target_path = deduplicate_path(dest_dir, &safe_name);
@@ -158,11 +161,7 @@ fn guess_mime_type(path: &Path) -> &'static str {
 }
 
 pub(crate) fn sanitize_windows_filename(raw: &str) -> String {
-    let base = raw
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("")
-        .trim();
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
 
     let cleaned: String = base
         .chars()
@@ -281,12 +280,16 @@ fn deduplicate_path(dest_dir: &Path, safe_name: &str) -> PathBuf {
 
 async fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_file_name(format!(".{}.tmp", crate::new_uuid_v4()));
-    tokio::fs::write(&tmp, bytes)
-        .await
-        .with_context(|| format!("Failed to write temporary attachment file: {}", tmp.display()))?;
+    tokio::fs::write(&tmp, bytes).await.with_context(|| {
+        format!(
+            "Failed to write temporary attachment file: {}",
+            tmp.display()
+        )
+    })?;
     if let Err(err) = tokio::fs::rename(&tmp, path).await {
         let _ = tokio::fs::remove_file(&tmp).await;
-        return Err(err).with_context(|| format!("Failed to save attachment file: {}", path.display()));
+        return Err(err)
+            .with_context(|| format!("Failed to save attachment file: {}", path.display()));
     }
     Ok(())
 }
@@ -317,10 +320,22 @@ mod tests {
 
     #[test]
     fn test_windows_filename_sanitization() {
-        assert_eq!(sanitize_windows_filename("a<b>c:d/e\\f|g?h*i.png"), "f_g_h_i.png");
-        assert_eq!(sanitize_windows_filename("a<b>c:d|e?f*g.png"), "a_b_c_d_e_f_g.png");
-        assert_eq!(sanitize_windows_filename("../../secret?.txt"), "secret_.txt");
-        assert_eq!(sanitize_windows_filename("report:final?.pdf"), "report_final_.pdf");
+        assert_eq!(
+            sanitize_windows_filename("a<b>c:d/e\\f|g?h*i.png"),
+            "f_g_h_i.png"
+        );
+        assert_eq!(
+            sanitize_windows_filename("a<b>c:d|e?f*g.png"),
+            "a_b_c_d_e_f_g.png"
+        );
+        assert_eq!(
+            sanitize_windows_filename("../../secret?.txt"),
+            "secret_.txt"
+        );
+        assert_eq!(
+            sanitize_windows_filename("report:final?.pdf"),
+            "report_final_.pdf"
+        );
         assert_eq!(sanitize_windows_filename("CON.txt"), "_CON.txt");
         assert_eq!(sanitize_windows_filename("   ...  "), "attachment");
     }
@@ -345,7 +360,10 @@ mod tests {
         assert_eq!(korean, format!("{}.pdf", "가".repeat(83)));
 
         assert_eq!(sanitize_windows_filename(&"b".repeat(400)), "b".repeat(255));
-        assert_eq!(sanitize_windows_filename("report.final.pdf"), "report.final.pdf");
+        assert_eq!(
+            sanitize_windows_filename("report.final.pdf"),
+            "report.final.pdf"
+        );
     }
 
     #[tokio::test]
@@ -468,10 +486,7 @@ mod tests {
                             headers.get("authorization").unwrap().to_str().unwrap(),
                             "Bearer my-pat"
                         );
-                        (
-                            AxumStatus::FOUND,
-                            [(header::LOCATION, cdn_target)],
-                        )
+                        (AxumStatus::FOUND, [(header::LOCATION, cdn_target)])
                     }
                 }),
             )
@@ -524,7 +539,10 @@ mod tests {
             thumbnail_url: None,
         };
 
-        let d1 = client.download_attachment(&att_cross, dest.path()).await.unwrap();
+        let d1 = client
+            .download_attachment(&att_cross, dest.path())
+            .await
+            .unwrap();
         assert_eq!(d1.filename, "bad_name_.png");
         assert_eq!(std::fs::read(&d1.path).unwrap(), b"PNGDATA");
 
@@ -533,7 +551,10 @@ mod tests {
             content_url: format!("{base_url}/rest/api/3/attachment/content/11"),
             ..att_cross
         };
-        let d2 = client.download_attachment(&att_same, dest.path()).await.unwrap();
+        let d2 = client
+            .download_attachment(&att_same, dest.path())
+            .await
+            .unwrap();
         assert_eq!(d2.filename, "bad_name_ (1).png");
         assert_eq!(std::fs::read(&d2.path).unwrap(), b"SAMEORIGIN");
     }

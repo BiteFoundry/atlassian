@@ -204,7 +204,10 @@ impl AppState {
 
     pub(super) fn notify_desktop(&self, summary: &str, body: &str) {
         if self.config.notify && !cfg!(test) {
-            notification::show(summary, &notification::truncate(body, notification::MAX_BODY_CHARS));
+            notification::show(
+                summary,
+                &notification::truncate(body, notification::MAX_BODY_CHARS),
+            );
         }
     }
 
@@ -311,9 +314,12 @@ impl AppState {
         if self.config.enabled_sites().len() > 1 {
             return true;
         }
-        let distinct_boards: HashSet<&str> = self.board_site_ids.iter().map(String::as_str).collect();
-        let distinct_issues: HashSet<&str> = self.issue_site_ids.iter().map(String::as_str).collect();
-        let distinct_spaces: HashSet<&str> = self.space_site_ids.iter().map(String::as_str).collect();
+        let distinct_boards: HashSet<&str> =
+            self.board_site_ids.iter().map(String::as_str).collect();
+        let distinct_issues: HashSet<&str> =
+            self.issue_site_ids.iter().map(String::as_str).collect();
+        let distinct_spaces: HashSet<&str> =
+            self.space_site_ids.iter().map(String::as_str).collect();
         distinct_boards.len() > 1 || distinct_issues.len() > 1 || distinct_spaces.len() > 1
     }
 
@@ -728,10 +734,7 @@ impl AppState {
         }
         if let Some(me) = self.me.clone().or_else(|| self.client.cached_me()) {
             if !me.id.trim().is_empty() {
-                out.insert(
-                    self.client.site_id().trim().to_ascii_lowercase(),
-                    me.id,
-                );
+                out.insert(self.client.site_id().trim().to_ascii_lowercase(), me.id);
             }
         }
         out
@@ -784,9 +787,7 @@ impl AppState {
                 self.my_issue_site_ids = my_work_pairs.iter().map(|(sid, _)| sid.clone()).collect();
                 self.my_issue_site_labels = my_work_pairs
                     .iter()
-                    .map(|(sid, _)| {
-                        (show_pills && has_multi).then(|| self.site_display_label(sid))
-                    })
+                    .map(|(sid, _)| (show_pills && has_multi).then(|| self.site_display_label(sid)))
                     .collect();
                 self.my_issues = my_work_pairs.into_iter().map(|(_, i)| i).collect();
             }
@@ -895,7 +896,11 @@ impl AppState {
             };
             site_ord
                 .then_with(|| b.pinned.cmp(&a.pinned))
-                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+                .then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
                 .then_with(|| a.key.cmp(&b.key))
         });
         self.project_site_ids = proj_pairs.iter().map(|(s, _)| s.clone()).collect();
@@ -922,7 +927,11 @@ impl AppState {
             };
             site_ord
                 .then_with(|| b.pinned.cmp(&a.pinned))
-                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+                .then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
                 .then_with(|| a.key.cmp(&b.key))
         });
         self.space_site_ids = space_pairs.iter().map(|(s, _)| s.clone()).collect();
@@ -941,7 +950,8 @@ impl AppState {
             .active_board_sprint_id
             .or_else(|| self.sprints.get(ui.board_ui.selected_sprint).map(|s| s.id));
         let prev_space: Option<(String, String)> = if ui.confluence_ui.user_moved_space {
-            self.active_space(ui).map(|sp| (self.tree_site(ui), sp.key.clone()))
+            self.active_space(ui)
+                .map(|sp| (self.tree_site(ui), sp.key.clone()))
         } else {
             None
         };
@@ -959,18 +969,13 @@ impl AppState {
         }
 
         if let Some((prev_sid, prev_bid)) = prev_board {
-            if let Some(new_idx) = self
-                .boards
-                .iter()
-                .enumerate()
-                .position(|(idx, b)| {
-                    b.id == prev_bid
-                        && self
-                            .board_site_ids
-                            .get(idx)
-                            .is_some_and(|s| s.eq_ignore_ascii_case(&prev_sid))
-                })
-            {
+            if let Some(new_idx) = self.boards.iter().enumerate().position(|(idx, b)| {
+                b.id == prev_bid
+                    && self
+                        .board_site_ids
+                        .get(idx)
+                        .is_some_and(|s| s.eq_ignore_ascii_case(&prev_sid))
+            }) {
                 ui.board_ui.selected_board = new_idx;
                 let board_sid = self
                     .board_site_ids
@@ -1012,18 +1017,13 @@ impl AppState {
         }
 
         if let Some((prev_sid, prev_key)) = prev_space {
-            if let Some(new_idx) = self
-                .spaces
-                .iter()
-                .enumerate()
-                .position(|(idx, sp)| {
-                    sp.key.eq_ignore_ascii_case(&prev_key)
-                        && self
-                            .space_site_ids
-                            .get(idx)
-                            .is_some_and(|s| s.eq_ignore_ascii_case(&prev_sid))
-                })
-            {
+            if let Some(new_idx) = self.spaces.iter().enumerate().position(|(idx, sp)| {
+                sp.key.eq_ignore_ascii_case(&prev_key)
+                    && self
+                        .space_site_ids
+                        .get(idx)
+                        .is_some_and(|s| s.eq_ignore_ascii_case(&prev_sid))
+            }) {
                 ui.confluence_ui.selected_space = new_idx;
                 let space_sid = self
                     .space_site_ids
@@ -1073,10 +1073,12 @@ impl AppState {
                             .iter()
                             .find(|s| s.state.eq_ignore_ascii_case("active"))
                             .map(|s| s.id);
-                        if let Ok(bi) =
-                            self.storage
-                                .list_board_issues_for_site(site_id, bid, None, BOARD_ISSUE_VIEW_CAP)
-                        {
+                        if let Ok(bi) = self.storage.list_board_issues_for_site(
+                            site_id,
+                            bid,
+                            None,
+                            BOARD_ISSUE_VIEW_CAP,
+                        ) {
                             self.board_issues = bi;
                         }
                     } else {
@@ -1113,7 +1115,9 @@ impl AppState {
                         .map(|d| d.summary.key.clone())
                         .filter(|k| issues.iter().any(|i| &i.key == k));
                     if let Some(key) = preserved_key {
-                        if let Ok(Some(detail)) = self.storage.get_issue_detail_for_site(site_id, &key) {
+                        if let Ok(Some(detail)) =
+                            self.storage.get_issue_detail_for_site(site_id, &key)
+                        {
                             let detail_ts = self
                                 .storage
                                 .get_issue_detail_updated_at_for_site(site_id, &key)
@@ -1158,9 +1162,12 @@ impl AppState {
                         self.active_issue_detail_updated_at = None;
                     }
                 }
-                if let Some(active_page_id) = self.active_page.as_ref().map(|p| p.summary.id.clone()) {
-                    if let Ok(Some(detail)) =
-                        self.storage.get_page_detail_for_site(site_id, &active_page_id)
+                if let Some(active_page_id) =
+                    self.active_page.as_ref().map(|p| p.summary.id.clone())
+                {
+                    if let Ok(Some(detail)) = self
+                        .storage
+                        .get_page_detail_for_site(site_id, &active_page_id)
                     {
                         let detail_ver = self
                             .storage
@@ -1284,7 +1291,8 @@ impl AppState {
                             .map(|(sid, i)| (sid.clone(), i.key.clone()))
                     });
                     if let Some((sid, key)) = preserved {
-                        if let Ok(Some(detail)) = self.storage.get_issue_detail_for_site(&sid, &key) {
+                        if let Ok(Some(detail)) = self.storage.get_issue_detail_for_site(&sid, &key)
+                        {
                             let detail_ts = self
                                 .storage
                                 .get_issue_detail_updated_at_for_site(&sid, &key)
@@ -1312,13 +1320,16 @@ impl AppState {
                         }
                     }
                 }
-                if let Some(active_page_id) = self.active_page.as_ref().map(|p| p.summary.id.clone()) {
+                if let Some(active_page_id) =
+                    self.active_page.as_ref().map(|p| p.summary.id.clone())
+                {
                     let target_sid = self
                         .active_page_site_id
                         .clone()
                         .unwrap_or_else(|| self.client.site_id().to_string());
-                    if let Ok(Some(detail)) =
-                        self.storage.get_page_detail_for_site(&target_sid, &active_page_id)
+                    if let Ok(Some(detail)) = self
+                        .storage
+                        .get_page_detail_for_site(&target_sid, &active_page_id)
                     {
                         let detail_ver = self
                             .storage
@@ -1371,17 +1382,9 @@ impl AppState {
             .filter(|(site, client)| {
                 !site.site_url.trim().is_empty() && client.auth().is_logged_in()
             })
-            .map(|(site, client)| {
-                (
-                    site.id.clone(),
-                    site.display_name().to_string(),
-                    client,
-                )
-            })
+            .map(|(site, client)| (site.id.clone(), site.display_name().to_string(), client))
             .collect();
-        if targets.is_empty()
-            && self.auth.is_logged_in()
-            && !self.config.site_url.trim().is_empty()
+        if targets.is_empty() && self.auth.is_logged_in() && !self.config.site_url.trim().is_empty()
         {
             targets.push((
                 self.client.site_id().to_string(),
@@ -1421,16 +1424,12 @@ impl AppState {
                                 Ok(me) => {
                                     client.set_cached_me(me.clone());
                                     let _ = storage.save_identity_for_site(&site_id, &me);
-                                    if is_primary
-                                        && !primary_sent.swap(true, Ordering::AcqRel)
-                                    {
+                                    if is_primary && !primary_sent.swap(true, Ordering::AcqRel) {
                                         let _ = tx.send(UiMsg::MeLoaded(Ok(me)));
                                     }
                                 }
                                 Err(e) => {
-                                    if is_primary
-                                        && !primary_sent.swap(true, Ordering::AcqRel)
-                                    {
+                                    if is_primary && !primary_sent.swap(true, Ordering::AcqRel) {
                                         let _ = tx.send(UiMsg::MeLoaded(Err(e.to_string())));
                                     }
                                 }
@@ -1489,7 +1488,8 @@ impl AppState {
                         async move {
                             match client.list_favourite_filters().await {
                                 Ok(filters) => {
-                                    let _ = storage.upsert_saved_filters_for_site(&site_id, &filters);
+                                    let _ =
+                                        storage.upsert_saved_filters_for_site(&site_id, &filters);
                                     Some((site_id, filters))
                                 }
                                 Err(_) => None,
@@ -1521,5 +1521,4 @@ impl AppState {
             tokio::join!(me_fut, sync_fut, filters_fut);
         });
     }
-
 }

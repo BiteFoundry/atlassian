@@ -41,10 +41,7 @@ pub enum ContextMenuAction {
     /// Open the Settings modal (`Ctrl+,`).
     OpenSettings,
     /// Copy a string (e.g. issue key or web URL) to the system clipboard.
-    CopyText {
-        label: &'static str,
-        value: String,
-    },
+    CopyText { label: &'static str, value: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,11 +218,7 @@ impl ContextMenuOverlay {
                 Some("?"),
                 ContextMenuAction::Action(Action::OpenHelp),
             ),
-            MenuItem::new(
-                "Quit",
-                Some("q"),
-                ContextMenuAction::Action(Action::Quit),
-            ),
+            MenuItem::new("Quit", Some("q"), ContextMenuAction::Action(Action::Quit)),
         ];
 
         Self {
@@ -317,11 +310,7 @@ impl ContextMenuOverlay {
             .items
             .iter()
             .map(|item| {
-                item.label.width()
-                    + item
-                        .shortcut
-                        .as_deref()
-                        .map_or(0, |sc| sc.width() + 3)
+                item.label.width() + item.shortcut.as_deref().map_or(0, |sc| sc.width() + 3)
             })
             .max()
             .unwrap_or(20);
@@ -388,7 +377,12 @@ impl ContextMenuOverlay {
                 Paragraph::new(line),
                 Rect::new(inner.x, row, inner.width, 1),
             );
-            hitmap.add_line(inner.x, row, inner.width, HitTarget::OverlayItem(actual_idx));
+            hitmap.add_line(
+                inner.x,
+                row,
+                inner.width,
+                HitTarget::OverlayItem(actual_idx),
+            );
         }
 
         if inner.height > 1 {

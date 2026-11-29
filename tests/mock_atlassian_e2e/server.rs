@@ -85,7 +85,10 @@ pub(crate) fn check_basic_auth(
     }
 }
 
-pub(crate) fn check_bearer_auth(headers: &HeaderMap, expected_pat: &str) -> Result<(), Box<Response>> {
+pub(crate) fn check_bearer_auth(
+    headers: &HeaderMap,
+    expected_pat: &str,
+) -> Result<(), Box<Response>> {
     let expected_header = format!("Bearer {expected_pat}");
     let actual = headers
         .get(header::AUTHORIZATION)
@@ -486,9 +489,7 @@ fn extract_multipart_file(body: &[u8]) -> Option<(String, Vec<u8>)> {
     let end_quote = after_fname.find('"')?;
     let filename = after_fname[..end_quote].to_string();
 
-    let header_end = body
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")?;
+    let header_end = body.windows(4).position(|w| w == b"\r\n\r\n")?;
     let content_start = header_end + 4;
     let rest = &body[content_start..];
     // Find trailing "\r\n--" boundary marker
@@ -1256,11 +1257,12 @@ pub(crate) fn build_mock_atlassian_router(state: Arc<MockAtlassianState>) -> Rou
 }
 
 pub(crate) async fn spawn_server(app: Router) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind test port");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind test port");
     let addr = listener.local_addr().expect("local addr");
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
     format!("http://{addr}")
 }
-

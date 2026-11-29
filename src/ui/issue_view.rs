@@ -283,11 +283,17 @@ fn draw_issue_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
     let focus_mark = if focused { "▸" } else { " " };
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            truncate_width(&format!("{focus_mark} Filters & Issues"), area.width as usize),
+            truncate_width(
+                &format!("{focus_mark} Filters & Issues"),
+                area.width as usize,
+            ),
             if focused {
                 theme.accent_style().patch(sidebar_style)
             } else {
-                theme.muted_style().patch(sidebar_style).add_modifier(Modifier::BOLD)
+                theme
+                    .muted_style()
+                    .patch(sidebar_style)
+                    .add_modifier(Modifier::BOLD)
             },
         )))
         .style(sidebar_style),
@@ -381,10 +387,7 @@ fn draw_issue_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
     let mut i_lines = Vec::new();
     if issues_with_sites.is_empty() {
         ui.issue_ui.issue_scroll = 0;
-        i_lines.push(Line::from(Span::styled(
-            " ISSUES (0)",
-            theme.muted_style(),
-        )));
+        i_lines.push(Line::from(Span::styled(" ISSUES (0)", theme.muted_style())));
         i_lines.push(Line::from(Span::styled(
             "  No issues to display",
             theme.muted_style(),
@@ -494,7 +497,11 @@ fn draw_issue_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
         let mut issues_title = format!(" ISSUES ({})", issues_with_sites.len());
         if scroll > 0 || total_from_scroll > list_h {
             let up = if scroll > 0 { "▲" } else { "" };
-            let down = if total_from_scroll > list_h { "▼" } else { "" };
+            let down = if total_from_scroll > list_h {
+                "▼"
+            } else {
+                ""
+            };
             issues_title.push_str(&format!(" {up}{down}"));
         }
         i_lines.push(Line::from(Span::styled(
@@ -557,8 +564,7 @@ fn draw_issue_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
                             ),
                             Span::styled(status_txt, theme.muted_style().patch(row_style)),
                         ]));
-                        let summary_line =
-                            truncate_width(&format!("      {}", issue.summary), w);
+                        let summary_line = truncate_width(&format!("      {}", issue.summary), w);
                         i_lines.push(Line::from(Span::styled(summary_line, row_style)));
                         ui.hitmap.add_line(
                             rows[1].x,
@@ -637,10 +643,8 @@ fn draw_issue_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
             let w = rows[1].width as usize;
 
             if row_lines == 2 && cursor_y + 1 < rows[1].bottom() {
-                let status_txt = truncate_width(
-                    &issue.status.name,
-                    w.saturating_sub(issue.key.len() + 6),
-                );
+                let status_txt =
+                    truncate_width(&issue.status.name, w.saturating_sub(issue.key.len() + 6));
                 i_lines.push(Line::from(vec![
                     Span::styled(if is_sel { "▸ " } else { "  " }, row_style),
                     Span::styled(format!("{icon} "), Style::default().fg(icon_color)),
@@ -729,8 +733,7 @@ pub fn draw_issue_inspector_pane(
         let close_w = close_pill.width() as u16;
         let title_budget = (area.width as usize).saturating_sub(close_w as usize + 1);
         let fitted_title = truncate_width(&format!("{focus_mark}{title}"), title_budget);
-        let pad = (area.width as usize)
-            .saturating_sub(fitted_title.width() + close_w as usize);
+        let pad = (area.width as usize).saturating_sub(fitted_title.width() + close_w as usize);
         let close_x = hdr_rect.right().saturating_sub(close_w);
         ui.hitmap.add_line(
             close_x,
@@ -974,13 +977,7 @@ fn issue_action_buttons(compact: bool) -> &'static [(&'static str, ButtonId)] {
     }
 }
 
-fn register_issue_action_buttons(
-    x: u16,
-    row: u16,
-    width: u16,
-    compact: bool,
-    hitmap: &mut HitMap,
-) {
+fn register_issue_action_buttons(x: u16, row: u16, width: u16, compact: bool, hitmap: &mut HitMap) {
     let buttons = issue_action_buttons(compact);
     let mut cx = x + 1;
     let max_x = x.saturating_add(width);
@@ -1147,40 +1144,46 @@ fn build_issue_inspector_lines_with_hits(
             prio_span,
         ]));
     } else {
-        push_wrapped_meta(&mut lines, " Status: ", theme.muted_style(), vec![status_span]);
-        push_wrapped_meta(&mut lines, " Priority: ", theme.muted_style(), vec![prio_span]);
+        push_wrapped_meta(
+            &mut lines,
+            " Status: ",
+            theme.muted_style(),
+            vec![status_span],
+        );
+        push_wrapped_meta(
+            &mut lines,
+            " Priority: ",
+            theme.muted_style(),
+            vec![prio_span],
+        );
     }
 
     let col1_w = (w / 2).max(16);
     let col2_w = w.saturating_sub(col1_w);
-    let mut push_meta_pair = |l_label: &str,
-                              l_val: &str,
-                              l_style: Style,
-                              r_label: &str,
-                              r_val: &str,
-                              r_style: Style| {
-        let left_full = format!(" {l_label}{l_val}");
-        let right_full = format!("{r_label}{r_val}");
-        if !stacked && left_full.width() < col1_w && right_full.width() <= col2_w {
-            lines.push(Line::from(vec![
-                Span::styled(pad_right_width(&left_full, col1_w), l_style),
-                Span::styled(right_full, r_style),
-            ]));
-        } else {
-            push_wrapped_meta(
-                &mut lines,
-                &format!(" {l_label}"),
-                theme.muted_style(),
-                vec![Span::styled(l_val.to_string(), l_style)],
-            );
-            push_wrapped_meta(
-                &mut lines,
-                &format!(" {r_label}"),
-                theme.muted_style(),
-                vec![Span::styled(r_val.to_string(), r_style)],
-            );
-        }
-    };
+    let mut push_meta_pair =
+        |l_label: &str, l_val: &str, l_style: Style, r_label: &str, r_val: &str, r_style: Style| {
+            let left_full = format!(" {l_label}{l_val}");
+            let right_full = format!("{r_label}{r_val}");
+            if !stacked && left_full.width() < col1_w && right_full.width() <= col2_w {
+                lines.push(Line::from(vec![
+                    Span::styled(pad_right_width(&left_full, col1_w), l_style),
+                    Span::styled(right_full, r_style),
+                ]));
+            } else {
+                push_wrapped_meta(
+                    &mut lines,
+                    &format!(" {l_label}"),
+                    theme.muted_style(),
+                    vec![Span::styled(l_val.to_string(), l_style)],
+                );
+                push_wrapped_meta(
+                    &mut lines,
+                    &format!(" {r_label}"),
+                    theme.muted_style(),
+                    vec![Span::styled(r_val.to_string(), r_style)],
+                );
+            }
+        };
 
     push_meta_pair(
         "Assignee: ",
@@ -1270,7 +1273,10 @@ fn build_issue_inspector_lines_with_hits(
                 ],
                 w,
                 WrapPrefix {
-                    first: &[Span::styled(format!("  {chk} "), Style::default().fg(chk_col))],
+                    first: &[Span::styled(
+                        format!("  {chk} "),
+                        Style::default().fg(chk_col),
+                    )],
                     cont: &[Span::raw("    ")],
                 },
             );
@@ -1586,7 +1592,8 @@ mod tests {
                 direction: "outward".into(),
                 relation_label: "blocks".into(),
                 key: "ENG-99".into(),
-                summary: "핵심 연결 이슈 요약이 32컬럼 드로어에서도 완전히 보존되어야 합니다".into(),
+                summary: "핵심 연결 이슈 요약이 32컬럼 드로어에서도 완전히 보존되어야 합니다"
+                    .into(),
                 status: IssueStatus {
                     id: "2".into(),
                     name: "To Do".into(),
@@ -1606,7 +1613,12 @@ mod tests {
         let lines = build_issue_inspector_lines(&detail, 32, &app, &ui, true);
         let rendered_rows: Vec<String> = lines
             .iter()
-            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
             .collect();
 
         // 1-col stacked metadata when w = 32 (< 44): Status and Priority on distinct lines.
@@ -1619,7 +1631,8 @@ mod tests {
             .position(|r| r.contains("Priority:"))
             .expect("Priority row present");
         assert_ne!(
-            status_row, prio_row,
+            status_row,
+            prio_row,
             "Status and Priority must stack at w = 32:\n{}",
             rendered_rows.join("\n")
         );
@@ -1663,7 +1676,10 @@ mod tests {
     #[tokio::test]
     async fn jql_and_local_filter_bars_window_100_char_queries_with_cursor_visible() {
         let (app, mut ui) = test_app_ui();
-        let long_jql = format!("{}ORDER BY updated DESC END_TAIL_999", "project = ENG AND ".repeat(5));
+        let long_jql = format!(
+            "{}ORDER BY updated DESC END_TAIL_999",
+            "project = ENG AND ".repeat(5)
+        );
         assert!(long_jql.len() >= 100);
 
         ui.focus = PaneFocus::JqlBar;
@@ -1680,7 +1696,10 @@ mod tests {
             jql_row.contains("END_TAIL_999"),
             "expected JQL tail in row:\n{jql_row}"
         );
-        assert!(jql_row.contains('▏'), "expected cursor `▏` in JQL row:\n{jql_row}");
+        assert!(
+            jql_row.contains('▏'),
+            "expected cursor `▏` in JQL row:\n{jql_row}"
+        );
         assert!(
             jql_row.contains('‹'),
             "expected left clip indicator `‹` in JQL row:\n{jql_row}"

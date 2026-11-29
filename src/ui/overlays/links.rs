@@ -233,7 +233,12 @@ impl LinksOverlay {
                         Span::styled("     ", row_style),
                         Span::styled(truncate_width(&link.url, w.saturating_sub(5)), url_style),
                     ]));
-                    hitmap.add_line(inner.x, cursor_y, inner.width, HitTarget::OverlayItem(abs_idx));
+                    hitmap.add_line(
+                        inner.x,
+                        cursor_y,
+                        inner.width,
+                        HitTarget::OverlayItem(abs_idx),
+                    );
                     hitmap.add_line(
                         inner.x,
                         cursor_y + 1,
@@ -254,13 +259,23 @@ impl LinksOverlay {
                         Span::styled(badge, theme.accent_style().patch(row_style)),
                         Span::styled(truncate_width(&combined, budget), row_style),
                     ]));
-                    hitmap.add_line(inner.x, cursor_y, inner.width, HitTarget::OverlayItem(abs_idx));
+                    hitmap.add_line(
+                        inner.x,
+                        cursor_y,
+                        inner.width,
+                        HitTarget::OverlayItem(abs_idx),
+                    );
                     cursor_y += 1;
                 }
             }
         }
 
-        let list_area = Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(1));
+        let list_area = Rect::new(
+            inner.x,
+            inner.y,
+            inner.width,
+            inner.height.saturating_sub(1),
+        );
         frame.render_widget(Paragraph::new(lines), list_area);
 
         let footer_area = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
@@ -268,8 +283,16 @@ impl LinksOverlay {
             frame,
             footer_area,
             &[
-                ("[y] Copy URL", ButtonId::OverlayCopyUrl, modal_pill_primary(theme)),
-                ("[o] Browser", ButtonId::OpenBrowser, modal_pill_secondary(theme)),
+                (
+                    "[y] Copy URL",
+                    ButtonId::OverlayCopyUrl,
+                    modal_pill_primary(theme),
+                ),
+                (
+                    "[o] Browser",
+                    ButtonId::OpenBrowser,
+                    modal_pill_secondary(theme),
+                ),
             ],
             Some("· ↑/↓ navigate · Enter open · Esc close"),
             theme,
@@ -286,9 +309,8 @@ pub fn extract_links_from_text(text: &str, source: &str) -> Vec<ExtractedLink> {
     let md_re = MD_LINK_RE.get_or_init(|| {
         Regex::new(r"\[([^\[\]\n]+)\]\((https?://[^\s\)\]]+)\)").expect("valid md link regex")
     });
-    let bare_re = BARE_URL_RE.get_or_init(|| {
-        Regex::new(r#"https?://[^\s<>"'`]+"#).expect("valid bare url regex")
-    });
+    let bare_re = BARE_URL_RE
+        .get_or_init(|| Regex::new(r#"https?://[^\s<>"'`]+"#).expect("valid bare url regex"));
 
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -362,7 +384,10 @@ fn collect_links_from_blocks(blocks: &[DocBlock], source: &str, out: &mut Vec<Ex
                 alt,
                 url,
             } => {
-                if let Some(u) = url.as_deref().map(clean_extracted_url).filter(|u| is_http_url(u))
+                if let Some(u) = url
+                    .as_deref()
+                    .map(clean_extracted_url)
+                    .filter(|u| is_http_url(u))
                 {
                     let label = alt
                         .as_deref()
@@ -540,7 +565,9 @@ fn dedup_links(links: Vec<ExtractedLink>) -> Vec<ExtractedLink> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{AttachmentItem, InlineStyle, IssueComment, IssueSummary, LinkedConfluencePage, PageSummary};
+    use crate::models::{
+        AttachmentItem, InlineStyle, IssueComment, IssueSummary, LinkedConfluencePage, PageSummary,
+    };
 
     #[test]
     fn extracts_markdown_bare_and_balanced_paren_urls() {
@@ -574,7 +601,8 @@ mod tests {
                     },
                 }],
             }],
-            description_markdown: "See [Runbook](https://docs.acme.dev/runbook) and https://status.acme.dev".into(),
+            description_markdown:
+                "See [Runbook](https://docs.acme.dev/runbook) and https://status.acme.dev".into(),
             linked_pages: vec![LinkedConfluencePage {
                 page_id: "100".into(),
                 title: "Architecture".into(),

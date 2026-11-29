@@ -10,8 +10,8 @@ use anyhow::Result;
 
 use super::AtlassianClient;
 use crate::models::{
-    AttachmentItem, Collected, ConfluenceComment, IssueComment, IssueSummary, ListPage, PageSummary,
-    SpaceSummary, SprintSummary,
+    AttachmentItem, Collected, ConfluenceComment, IssueComment, IssueSummary, ListPage,
+    PageSummary, SpaceSummary, SprintSummary,
 };
 
 /// Issues of one board or sprint kept by a sync or a board load.
@@ -55,20 +55,34 @@ where
                 continue;
             }
             if items.len() >= cap {
-                return Ok(Collected { items, complete: false });
+                return Ok(Collected {
+                    items,
+                    complete: false,
+                });
             }
             items.push(item);
             added += 1;
         }
         if page.has_more == Some(false) {
-            return Ok(Collected { items, complete: true });
+            return Ok(Collected {
+                items,
+                complete: true,
+            });
         }
         if added == 0 || items.len() >= cap {
-            return Ok(Collected { items, complete: false });
+            return Ok(Collected {
+                items,
+                complete: false,
+            });
         }
         match page.next_cursor {
             Some(next) => cursor = Some(next),
-            None => return Ok(Collected { items, complete: false }),
+            None => {
+                return Ok(Collected {
+                    items,
+                    complete: false,
+                })
+            }
         }
     }
 }
@@ -147,13 +161,20 @@ impl AtlassianClient {
         walk_pages(
             cap,
             |page: &PageSummary| page.id.clone(),
-            |cursor| async move { self.list_child_pages_page(page_id, 250, cursor.as_deref()).await },
+            |cursor| async move {
+                self.list_child_pages_page(page_id, 250, cursor.as_deref())
+                    .await
+            },
         )
         .await
     }
 
     /// Every issue matching "jql", up to "cap" (Cloud page tokens or Data Center offsets).
-    pub async fn search_all_issues_jql(&self, jql: &str, cap: usize) -> Result<Collected<IssueSummary>> {
+    pub async fn search_all_issues_jql(
+        &self,
+        jql: &str,
+        cap: usize,
+    ) -> Result<Collected<IssueSummary>> {
         walk_pages(
             cap,
             |issue: &IssueSummary| issue.key.clone(),
@@ -228,11 +249,17 @@ impl AtlassianClient {
     }
 
     /// Every footer comment of a page, up to [COMMENT_CAP].
-    pub async fn list_page_comments_collected(&self, page_id: &str) -> Result<Collected<ConfluenceComment>> {
+    pub async fn list_page_comments_collected(
+        &self,
+        page_id: &str,
+    ) -> Result<Collected<ConfluenceComment>> {
         walk_pages(
             COMMENT_CAP,
             |comment: &ConfluenceComment| comment.id.clone(),
-            |cursor| async move { self.list_page_comments_cursor_page(page_id, cursor.as_deref()).await },
+            |cursor| async move {
+                self.list_page_comments_cursor_page(page_id, cursor.as_deref())
+                    .await
+            },
         )
         .await
     }
@@ -243,11 +270,17 @@ impl AtlassianClient {
     }
 
     /// Every attachment of a page, up to [ATTACHMENT_CAP].
-    pub async fn list_page_attachments_collected(&self, page_id: &str) -> Result<Collected<AttachmentItem>> {
+    pub async fn list_page_attachments_collected(
+        &self,
+        page_id: &str,
+    ) -> Result<Collected<AttachmentItem>> {
         walk_pages(
             ATTACHMENT_CAP,
             |attachment: &AttachmentItem| attachment.id.clone(),
-            |cursor| async move { self.list_page_attachments_page(page_id, cursor.as_deref()).await },
+            |cursor| async move {
+                self.list_page_attachments_page(page_id, cursor.as_deref())
+                    .await
+            },
         )
         .await
     }
@@ -264,7 +297,12 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Serves "total" numbers in pages of "size", as an offset-paged server would.
-    async fn numbers(total: usize, size: usize, cursor: Option<String>, say_last: bool) -> Result<ListPage<usize>> {
+    async fn numbers(
+        total: usize,
+        size: usize,
+        cursor: Option<String>,
+        say_last: bool,
+    ) -> Result<ListPage<usize>> {
         let start = offset_of(cursor.as_deref());
         let items: Vec<usize> = (start..total.min(start + size)).collect();
         let end = start + items.len();
@@ -284,10 +322,14 @@ mod tests {
     #[tokio::test]
     async fn walk_pages_collects_every_page_and_reports_complete() {
         let calls = AtomicUsize::new(0);
-        let all = walk_pages(1000, |n: &usize| *n, |cursor| {
-            calls.fetch_add(1, Ordering::SeqCst);
-            numbers(120, 50, cursor, true)
-        })
+        let all = walk_pages(
+            1000,
+            |n: &usize| *n,
+            |cursor| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                numbers(120, 50, cursor, true)
+            },
+        )
         .await
         .unwrap();
         assert_eq!(all.items, (0..120).collect::<Vec<_>>());
@@ -295,9 +337,13 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 3);
 
         // "Unknown" has_more with a cursor is followed until the server says it is the end.
-        let unknown = walk_pages(1000, |n: &usize| *n, |cursor| numbers(100, 50, cursor, false))
-            .await
-            .unwrap();
+        let unknown = walk_pages(
+            1000,
+            |n: &usize| *n,
+            |cursor| numbers(100, 50, cursor, false),
+        )
+        .await
+        .unwrap();
         assert_eq!(unknown.items.len(), 100);
         assert!(unknown.complete);
 
@@ -313,7 +359,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(capped.items.len(), 100);
-        assert!(!capped.complete, "a capped walk is never evidence of a complete listing");
+        assert!(
+            !capped.complete,
+            "a capped walk is never evidence of a complete listing"
+        );
 
         // Exactly at the cap and the server says it is the end: complete.
         let exact = walk_pages(100, |n: &usize| *n, |cursor| numbers(100, 50, cursor, true))
@@ -334,16 +383,20 @@ mod tests {
     async fn walk_pages_stops_when_a_page_adds_nothing_or_has_no_cursor() {
         // A server that ignores the cursor and repeats page one forever.
         let calls = AtomicUsize::new(0);
-        let repeated = walk_pages(1000, |n: &usize| *n, |_cursor| {
-            calls.fetch_add(1, Ordering::SeqCst);
-            async {
-                Ok(ListPage {
-                    items: vec![1usize, 2, 3],
-                    has_more: Some(true),
-                    next_cursor: Some("3".into()),
-                })
-            }
-        })
+        let repeated = walk_pages(
+            1000,
+            |n: &usize| *n,
+            |_cursor| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async {
+                    Ok(ListPage {
+                        items: vec![1usize, 2, 3],
+                        has_more: Some(true),
+                        next_cursor: Some("3".into()),
+                    })
+                }
+            },
+        )
         .await
         .unwrap();
         assert_eq!(repeated.items, vec![1, 2, 3]);
@@ -351,13 +404,17 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
 
         // "More" without a cursor cannot be followed.
-        let no_cursor = walk_pages(1000, |n: &usize| *n, |_cursor| async {
-            Ok(ListPage {
-                items: vec![1usize],
-                has_more: Some(true),
-                next_cursor: None,
-            })
-        })
+        let no_cursor = walk_pages(
+            1000,
+            |n: &usize| *n,
+            |_cursor| async {
+                Ok(ListPage {
+                    items: vec![1usize],
+                    has_more: Some(true),
+                    next_cursor: None,
+                })
+            },
+        )
         .await
         .unwrap();
         assert_eq!(no_cursor.items, vec![1]);
@@ -366,12 +423,16 @@ mod tests {
 
     #[tokio::test]
     async fn walk_pages_returns_the_error_of_a_failed_page() {
-        let err = walk_pages(1000, |n: &usize| *n, |cursor| async move {
-            if cursor.is_some() {
-                anyhow::bail!("page 2 failed");
-            }
-            numbers(120, 50, cursor, true).await
-        })
+        let err = walk_pages(
+            1000,
+            |n: &usize| *n,
+            |cursor| async move {
+                if cursor.is_some() {
+                    anyhow::bail!("page 2 failed");
+                }
+                numbers(120, 50, cursor, true).await
+            },
+        )
         .await
         .unwrap_err();
         assert!(err.to_string().contains("page 2 failed"));

@@ -125,11 +125,17 @@ async fn e2e_datacenter_split_pat_jira_and_confluence() {
     let pool = SiteClientPool::from_config_with_options(&cfg, Some(cred_path.clone()), None, None)
         .expect("pool");
     let client = pool.client_for("corp").unwrap();
-    assert_eq!(client.confluence_credential_account(), Some("corp-confluence"));
+    assert_eq!(
+        client.confluence_credential_account(),
+        Some("corp-confluence")
+    );
 
     let projects = client.list_projects().await.expect("jira with PAT-J");
     assert_eq!(projects[0].key, "ENG");
-    let spaces = client.list_all_spaces().await.expect("confluence with PAT-C");
+    let spaces = client
+        .list_all_spaces()
+        .await
+        .expect("confluence with PAT-C");
     assert_eq!(
         spaces.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
         vec!["AAA", "DOCS"]
@@ -138,7 +144,10 @@ async fn e2e_datacenter_split_pat_jira_and_confluence() {
     {
         let jira = state.jira_auth.read().unwrap();
         let confluence = state.confluence_auth.read().unwrap();
-        assert!(!jira.is_empty() && jira.iter().all(|h| h == "Bearer PAT-J"), "{jira:?}");
+        assert!(
+            !jira.is_empty() && jira.iter().all(|h| h == "Bearer PAT-J"),
+            "{jira:?}"
+        );
         assert!(
             !confluence.is_empty() && confluence.iter().all(|h| h == "Bearer PAT-C"),
             "{confluence:?}"
@@ -150,12 +159,15 @@ async fn e2e_datacenter_split_pat_jira_and_confluence() {
     state.jira_auth.write().unwrap().clear();
     state.confluence_auth.write().unwrap().clear();
     let cfg = split_pat_config(&base_url, None);
-    let pool = SiteClientPool::from_config_with_options(&cfg, Some(cred_path), None, None)
-        .expect("pool");
+    let pool =
+        SiteClientPool::from_config_with_options(&cfg, Some(cred_path), None, None).expect("pool");
     let client = pool.client_for("corp").unwrap();
     assert_eq!(client.confluence_credential_account(), None);
     assert_eq!(client.list_projects().await.unwrap()[0].key, "ENG");
-    let err = client.list_all_spaces().await.expect_err("confluence must reject PAT-J");
+    let err = client
+        .list_all_spaces()
+        .await
+        .expect_err("confluence must reject PAT-J");
     assert!(format!("{err:#}").contains("401"), "{err:#}");
     assert!(state
         .confluence_auth
@@ -192,8 +204,8 @@ async fn regression_known_2_sync_uses_default_space_key() {
     // The configured default space is the second one the server lists.
     let mut cfg = split_pat_config(&base_url, Some("corp-confluence"));
     cfg.default_space_key = Some("DOCS".into());
-    let pool = SiteClientPool::from_config_with_options(&cfg, Some(cred_path), None, None)
-        .expect("pool");
+    let pool =
+        SiteClientPool::from_config_with_options(&cfg, Some(cred_path), None, None).expect("pool");
     let client = pool.client_for("corp").unwrap();
     assert_eq!(client.config().default_space_key.as_deref(), Some("DOCS"));
 
@@ -270,9 +282,15 @@ async fn regression_atl_09_confluence_only_dc_login_and_whoami() {
     assert_eq!(probe.status_labels(), ("not_found", "ok"));
 
     // Login and whoami accept the Confluence user for either persona.
-    assert_eq!(probe.login_user(Persona::Jira).expect("jira persona").id, "jdoe");
     assert_eq!(
-        probe.login_user(Persona::Confluence).expect("confluence persona").id,
+        probe.login_user(Persona::Jira).expect("jira persona").id,
+        "jdoe"
+    );
+    assert_eq!(
+        probe
+            .login_user(Persona::Confluence)
+            .expect("confluence persona")
+            .id,
         "jdoe"
     );
 
@@ -310,7 +328,10 @@ async fn regression_ent_anon_dc_200_anonymous_is_reported_as_unauthorized() {
         .route(
             "/rest/api/space",
             get(move || async move {
-                (anonymous(), Json(json!({ "results": [], "start": 0, "limit": 50, "size": 0 })))
+                (
+                    anonymous(),
+                    Json(json!({ "results": [], "start": 0, "limit": 50, "size": 0 })),
+                )
             }),
         )
         .route(
@@ -336,12 +357,18 @@ async fn regression_ent_anon_dc_200_anonymous_is_reported_as_unauthorized() {
         .expect_err("an anonymous 200 must not look like an empty space list");
     let failure = ProbeFailure::from_error(&err);
     assert_eq!(failure.status, Some(401), "{failure:?}");
-    assert!(failure.anonymous && failure.is_unauthorized(), "{failure:?}");
+    assert!(
+        failure.anonymous && failure.is_unauthorized(),
+        "{failure:?}"
+    );
     let text = format!("{err:#}");
     assert!(text.contains("ATLASSIAN_CONFLUENCE_PAT"), "{text}");
     assert!(text.contains("--confluence-pat"), "{text}");
     assert!(text.contains("X-AUSERNAME: anonymous"), "{text}");
-    assert!(!text.contains("PAT-J-secret"), "the credential must never be printed: {text}");
+    assert!(
+        !text.contains("PAT-J-secret"),
+        "the credential must never be printed: {text}"
+    );
 
     let probe = client.probe_identity().await;
     assert_eq!(probe.status_labels().1, "anonymous");

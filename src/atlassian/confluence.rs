@@ -241,12 +241,12 @@ impl AtlassianClient {
                         {
                             summary.parent_id = Some(parent_id.to_string());
                         }
-                        if summary.space_key.trim().is_empty() && !summary.space_id.trim().is_empty()
+                        if summary.space_key.trim().is_empty()
+                            && !summary.space_id.trim().is_empty()
                         {
                             if let Ok(cache) = self.space_id_cache.read() {
-                                if let Some((_, key)) = cache
-                                    .values()
-                                    .find(|(id, _)| id == summary.space_id.trim())
+                                if let Some((_, key)) =
+                                    cache.values().find(|(id, _)| id == summary.space_id.trim())
                                 {
                                     summary.space_key = key.clone();
                                 }
@@ -445,9 +445,8 @@ impl AtlassianClient {
 
         match self.deployment() {
             DeploymentKind::Cloud => {
-                let adf_url = format!(
-                    "{conf_root}/api/v2/pages/{encoded_id}?body-format=atlas_doc_format"
-                );
+                let adf_url =
+                    format!("{conf_root}/api/v2/pages/{encoded_id}?body-format=atlas_doc_format");
                 let mut val: Value = self.get_json(&adf_url).await?;
                 let mut body_raw = val
                     .get("body")
@@ -496,7 +495,9 @@ impl AtlassianClient {
                                 .map(|arr| {
                                     arr.iter()
                                         .filter_map(|l| {
-                                            l.get("name").and_then(|n| n.as_str()).map(str::to_string)
+                                            l.get("name")
+                                                .and_then(|n| n.as_str())
+                                                .map(str::to_string)
                                         })
                                         .collect()
                                 })
@@ -638,7 +639,9 @@ impl AtlassianClient {
                     .and_then(|r| r.as_array())
                     .map(|arr| {
                         arr.iter()
-                            .filter_map(|l| l.get("name").and_then(|n| n.as_str()).map(str::to_string))
+                            .filter_map(|l| {
+                                l.get("name").and_then(|n| n.as_str()).map(str::to_string)
+                            })
                             .collect()
                     })
                     .unwrap_or_default();
@@ -910,7 +913,10 @@ impl AtlassianClient {
                 );
 
                 let resp: Value = self
-                    .post_json(&format!("{conf_root}/api/v2/pages"), &Value::Object(payload))
+                    .post_json(
+                        &format!("{conf_root}/api/v2/pages"),
+                        &Value::Object(payload),
+                    )
                     .await?;
                 json_id_to_string(resp.get("id"))
             }
@@ -1413,11 +1419,7 @@ impl AtlassianClient {
         Ok(parse_confluence_comment(&resp, page_id))
     }
 
-    pub async fn search_confluence_cql(
-        &self,
-        cql: &str,
-        limit: usize,
-    ) -> Result<Vec<PageSummary>> {
+    pub async fn search_confluence_cql(&self, cql: &str, limit: usize) -> Result<Vec<PageSummary>> {
         let conf_root = self.require_confluence_root()?;
         let lim = limit.clamp(1, 100);
         let encoded_cql = urlencoding::encode(cql.trim());
@@ -1486,7 +1488,10 @@ impl AtlassianClient {
         }
     }
 
-    async fn resolve_cloud_space_id(&self, space_id_or_key: &str) -> Result<(String, Option<String>)> {
+    async fn resolve_cloud_space_id(
+        &self,
+        space_id_or_key: &str,
+    ) -> Result<(String, Option<String>)> {
         let trimmed = space_id_or_key.trim();
         if !trimmed.is_empty() && trimmed.chars().all(|c| c.is_ascii_digit()) {
             return Ok((trimmed.to_string(), None));
@@ -1606,20 +1611,18 @@ fn validate_page_label(label: &str) -> Result<&str> {
 fn parse_cloud_page_summary(val: &Value, conf_root: &str) -> PageSummary {
     let id = json_id_to_string(val.get("id"));
     let space_id = json_id_to_string(val.get("spaceId"));
-    let parent_id = val
-        .get("parentId")
-        .and_then(|v| {
-            if v.is_null() {
+    let parent_id = val.get("parentId").and_then(|v| {
+        if v.is_null() {
+            None
+        } else {
+            let s = json_id_to_string(Some(v));
+            if s.is_empty() {
                 None
             } else {
-                let s = json_id_to_string(Some(v));
-                if s.is_empty() {
-                    None
-                } else {
-                    Some(s)
-                }
+                Some(s)
             }
-        });
+        }
+    });
     let webui = val
         .get("_links")
         .and_then(|l| l.get("webui"))
@@ -1630,10 +1633,7 @@ fn parse_cloud_page_summary(val: &Value, conf_root: &str) -> PageSummary {
         .if_empty(|| extract_space_key_from_webui(webui).unwrap_or_default());
 
     let version = val.get("version").unwrap_or(&Value::Null);
-    let version_number = version
-        .get("number")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0) as i32;
+    let version_number = version.get("number").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
     let author_name = version
         .get("authorId")
         .or_else(|| val.get("authorId"))
@@ -1688,10 +1688,7 @@ fn parse_dc_page_summary(val: &Value, conf_root: &str) -> PageSummary {
         .filter(|s| !s.is_empty());
 
     let version = val.get("version").unwrap_or(&Value::Null);
-    let version_number = version
-        .get("number")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0) as i32;
+    let version_number = version.get("number").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
     let author_name = version
         .get("by")
         .and_then(|b| b.get("displayName"))
@@ -1951,17 +1948,30 @@ mod tests {
         let base_url = spawn_router(app).await;
         let dc = make_client(&base_url, &base_url, DeploymentKind::DataCenter);
 
-        let roots = dc.list_space_root_pages_page("ENG", 50, None).await.unwrap();
+        let roots = dc
+            .list_space_root_pages_page("ENG", 50, None)
+            .await
+            .unwrap();
         assert_eq!(
-            roots.items.iter().map(|p| p.has_children).collect::<Vec<_>>(),
+            roots
+                .items
+                .iter()
+                .map(|p| p.has_children)
+                .collect::<Vec<_>>(),
             vec![Some(true), Some(false)]
         );
         let kids = dc.list_child_pages_page("1", 50, None).await.unwrap();
         assert_eq!(
-            kids.items.iter().map(|p| p.has_children).collect::<Vec<_>>(),
+            kids.items
+                .iter()
+                .map(|p| p.has_children)
+                .collect::<Vec<_>>(),
             vec![Some(true), Some(false)]
         );
-        assert!(kids.items.iter().all(|p| p.parent_id.as_deref() == Some("1")));
+        assert!(kids
+            .items
+            .iter()
+            .all(|p| p.parent_id.as_deref() == Some("1")));
 
         let expands = expands.lock().unwrap().clone();
         assert_eq!(expands.len(), 2, "{expands:?}");
@@ -2280,7 +2290,10 @@ mod tests {
             .unwrap();
         assert_eq!(updated.summary.id, "501");
 
-        let hits = client.search_confluence_cql("text ~ \"DC\"", 10).await.unwrap();
+        let hits = client
+            .search_confluence_cql("text ~ \"DC\"", 10)
+            .await
+            .unwrap();
         assert_eq!(hits[0].id, "501");
     }
 
@@ -2413,7 +2426,11 @@ mod tests {
             );
 
         let base_url = spawn_router(app).await;
-        let cloud_client = make_client(&base_url, &format!("{base_url}/wiki"), DeploymentKind::Cloud);
+        let cloud_client = make_client(
+            &base_url,
+            &format!("{base_url}/wiki"),
+            DeploymentKind::Cloud,
+        );
         let dc_client = make_client(&base_url, &base_url, DeploymentKind::DataCenter);
 
         let c1 = cloud_client
@@ -2453,7 +2470,10 @@ mod tests {
 
         let cloud_spaces = cloud_client.list_all_spaces().await.unwrap();
         assert_eq!(
-            cloud_spaces.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
+            cloud_spaces
+                .iter()
+                .map(|s| s.key.as_str())
+                .collect::<Vec<_>>(),
             vec!["S1", "S2", "S3"]
         );
         let dc_spaces = dc_client.list_all_spaces().await.unwrap();
@@ -2695,7 +2715,11 @@ mod tests {
             );
 
         let base_url = spawn_router(app).await;
-        let client = make_client(&base_url, &format!("{base_url}/wiki"), DeploymentKind::Cloud);
+        let client = make_client(
+            &base_url,
+            &format!("{base_url}/wiki"),
+            DeploymentKind::Cloud,
+        );
         let (detail, meta) =
             tokio::time::timeout(Duration::from_secs(3), client.get_page_with_meta("500"))
                 .await

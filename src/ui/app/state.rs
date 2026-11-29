@@ -553,4 +553,3 @@ impl UiState {
         self.toasts.error(msg);
     }
 }
-

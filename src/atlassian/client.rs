@@ -4,16 +4,15 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{
-        atomic::AtomicBool,
-        Arc, OnceLock, RwLock,
-    },
+    sync::{atomic::AtomicBool, Arc, OnceLock, RwLock},
     time::Duration,
 };
 
 use anyhow::{anyhow, bail, Context, Result};
 use reqwest::{
-    header::{HeaderMap, ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, LOCATION, RETRY_AFTER},
+    header::{
+        HeaderMap, ACCEPT, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, LOCATION, RETRY_AFTER,
+    },
     multipart::{Form, Part},
     Method, StatusCode,
 };
@@ -162,9 +161,13 @@ pub(crate) fn detect_anonymous_response(
     for value in values("x-seraph-loginreason") {
         let upper = value.to_ascii_uppercase();
         // "OK" is success and "OUT" (logged out before this request) is not a verdict.
-        if ["AUTHENTICATED_FAILED", "AUTHENTICATION_DENIED", "AUTHORISATION_FAILED"]
-            .iter()
-            .any(|reason| upper.contains(reason))
+        if [
+            "AUTHENTICATED_FAILED",
+            "AUTHENTICATION_DENIED",
+            "AUTHORISATION_FAILED",
+        ]
+        .iter()
+        .any(|reason| upper.contains(reason))
         {
             return Some(AnonymousSignal::SeraphLoginFailed(value));
         }
@@ -180,8 +183,9 @@ pub(crate) fn detect_anonymous_response(
 
 /// True when the error reports a 200-but-anonymous response (see [AnonymousSignal]).
 pub(crate) fn is_anonymous_error(err: &anyhow::Error) -> bool {
-    err.downcast_ref::<HttpStatusError>()
-        .is_some_and(|e| e.status == StatusCode::UNAUTHORIZED && e.body.contains(ANONYMOUS_BODY_MARKER))
+    err.downcast_ref::<HttpStatusError>().is_some_and(|e| {
+        e.status == StatusCode::UNAUTHORIZED && e.body.contains(ANONYMOUS_BODY_MARKER)
+    })
 }
 
 fn is_json_rest_path(url: &str) -> bool {
@@ -271,18 +275,21 @@ impl IdentityProbe {
     /// Jira probe must succeed and a Confluence failure is not fatal.
     pub fn login_user(&self, persona: crate::config::Persona) -> Result<UserSummary> {
         let jira_not_found = matches!(&self.jira, Some(Err(failure)) if failure.is_not_found());
-        let confluence_decides = persona == crate::config::Persona::Confluence
-            || jira_not_found
-            || self.jira.is_none();
+        let confluence_decides =
+            persona == crate::config::Persona::Confluence || jira_not_found || self.jira.is_none();
         if confluence_decides {
             match (&self.confluence, &self.jira) {
                 (Some(Ok(user)), _) => return Ok(user.clone()),
                 // Neither product lives at this URL: report the Jira 404 as before.
-                (Some(Err(failure)), Some(Err(jira))) if failure.is_not_found() && jira.is_not_found() => {
+                (Some(Err(failure)), Some(Err(jira)))
+                    if failure.is_not_found() && jira.is_not_found() =>
+                {
                     return Err(jira.to_error())
                 }
                 (Some(Err(failure)), _) => return Err(failure.to_error()),
-                (None, None) => bail!("No site URL is configured, so the credential could not be verified."),
+                (None, None) => {
+                    bail!("No site URL is configured, so the credential could not be verified.")
+                }
                 (None, Some(_)) => {}
             }
         }
@@ -308,8 +315,11 @@ impl IdentityProbe {
 
 /// Environment variables that may name extra trusted root CA bundles.
 /// Every variable that is set is loaded (not only the first one).
-pub(crate) const EXTRA_CA_ENV_VARS: [&str; 3] =
-    ["ATLASSIAN_EXTRA_CA_PEM", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"];
+pub(crate) const EXTRA_CA_ENV_VARS: [&str; 3] = [
+    "ATLASSIAN_EXTRA_CA_PEM",
+    "SSL_CERT_FILE",
+    "NODE_EXTRA_CA_CERTS",
+];
 
 /// One extra-CA source and what loading it produced. Never carries certificate contents.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -737,7 +747,12 @@ impl AtlassianClient {
     /// - OAuth 3LO Cloud (`cloud_id` present): `{api_gateway_base}/ex/jira/{cloud_id}`
     /// - Direct Cloud / Data Center: `{site_url}`
     pub fn jira_api_base_url(&self) -> String {
-        if let Some(cid) = self.cloud_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(cid) = self
+            .cloud_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             format!(
                 "{}/ex/jira/{}",
                 normalize_base_url(&self.api_gateway_base),
@@ -752,7 +767,12 @@ impl AtlassianClient {
     /// - OAuth 3LO Cloud (`cloud_id` present): `{api_gateway_base}/ex/confluence/{cloud_id}/wiki`
     /// - Direct Cloud / Data Center: `{effective_confluence_root}`
     pub fn confluence_api_base_url(&self) -> String {
-        if let Some(cid) = self.cloud_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(cid) = self
+            .cloud_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             format!(
                 "{}/ex/confluence/{}/wiki",
                 normalize_base_url(&self.api_gateway_base),
@@ -766,7 +786,12 @@ impl AtlassianClient {
     /// Translates human-facing site / Confluence URLs into Atlassian OAuth 3LO Gateway URLs
     /// when `cloud_id` is configured, while leaving non-OAuth or already-routed URLs intact.
     pub(crate) fn resolve_api_url(&self, url: &str) -> String {
-        let Some(cid) = self.cloud_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(cid) = self
+            .cloud_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return url.to_string();
         };
 
@@ -791,11 +816,7 @@ impl AtlassianClient {
         let site_root = normalize_base_url(self.site_url());
         if !site_root.is_empty() {
             if let Some(rest) = strip_url_prefix(url, &site_root) {
-                return format!(
-                    "{}/ex/jira/{}{rest}",
-                    gateway,
-                    urlencoding::encode(cid)
-                );
+                return format!("{}/ex/jira/{}{rest}", gateway, urlencoding::encode(cid));
             }
         }
 
@@ -846,7 +867,10 @@ impl AtlassianClient {
         let me = parse_user_summary(&val, self.deployment());
         // An empty identity ("{}") is an anonymous answer, not a user: never cache it.
         if me.id.trim().is_empty() {
-            return Err(self.anonymous_error(&self.resolve_api_url(&url), &AnonymousSignal::AnonymousPayload));
+            return Err(self.anonymous_error(
+                &self.resolve_api_url(&url),
+                &AnonymousSignal::AnonymousPayload,
+            ));
         }
         self.set_cached_me(me.clone());
         Ok(me)
@@ -866,9 +890,14 @@ impl AtlassianClient {
         let path = Url::parse(target_url)
             .map(|u| u.path().to_string())
             .unwrap_or_default();
-        let jira_path = ["/rest/api/2/", "/rest/api/3/", "/rest/agile/", "/rest/greenhopper/"]
-            .iter()
-            .any(|p| path.contains(p));
+        let jira_path = [
+            "/rest/api/2/",
+            "/rest/api/3/",
+            "/rest/agile/",
+            "/rest/greenhopper/",
+        ]
+        .iter()
+        .any(|p| path.contains(p));
         let under_confluence = [self.confluence_root_url(), self.confluence_api_base_url()]
             .iter()
             .map(|root| normalize_base_url(root))
@@ -883,7 +912,11 @@ impl AtlassianClient {
 
     /// Builds the 401-style error for a 200-but-anonymous response, so the existing 401
     /// handling (auth pause, error formatting) applies. Never includes the credential.
-    pub(crate) fn anonymous_error(&self, target_url: &str, signal: &AnonymousSignal) -> anyhow::Error {
+    pub(crate) fn anonymous_error(
+        &self,
+        target_url: &str,
+        signal: &AnonymousSignal,
+    ) -> anyhow::Error {
         let host = Url::parse(target_url)
             .ok()
             .and_then(|u| u.host_str().map(str::to_string))
@@ -918,18 +951,23 @@ impl AtlassianClient {
     }
 
     /// Checks a successful JSON-API response for signs that it was served anonymously.
-    fn anonymous_signal_for(&self, target_url: &str, resp: &reqwest::Response) -> Option<AnonymousSignal> {
+    fn anonymous_signal_for(
+        &self,
+        target_url: &str,
+        resp: &reqwest::Response,
+    ) -> Option<AnonymousSignal> {
         let headers = resp.headers();
         let has_body = headers
             .get(CONTENT_LENGTH)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<u64>().ok())
             .is_none_or(|len| len > 0);
-        let content_type = if resp.status() == StatusCode::OK && has_body && is_json_rest_path(target_url) {
-            headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok())
-        } else {
-            None
-        };
+        let content_type =
+            if resp.status() == StatusCode::OK && has_body && is_json_rest_path(target_url) {
+                headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok())
+            } else {
+                None
+            };
         detect_anonymous_response(headers, content_type)
     }
 
@@ -1219,7 +1257,8 @@ impl AtlassianClient {
     where
         F: FnMut(&str) -> Result<reqwest::RequestBuilder>,
     {
-        self.send_with_retry_policy(target_url, build_req, true).await
+        self.send_with_retry_policy(target_url, build_req, true)
+            .await
     }
 
     /// Sends the request built by "build_req" with the credential that belongs to
@@ -1290,7 +1329,9 @@ impl AtlassianClient {
                             oauth_token.as_deref(),
                         )
                         .await
-                        .context("Failed to refresh expired Atlassian OAuth token after HTTP 401")?;
+                        .context(
+                            "Failed to refresh expired Atlassian OAuth token after HTTP 401",
+                        )?;
                     auth_header = refreshed.authorization_header();
                     oauth_token = refreshed.oauth_access_token().map(str::to_string);
                     refreshed_on_401 = true;
@@ -1327,7 +1368,13 @@ impl SiteClientPool {
         } else {
             PoolEnv::default()
         };
-        Self::from_config_with_env(config, fallback_path, api_gateway_base, oauth_auth_base, &env)
+        Self::from_config_with_env(
+            config,
+            fallback_path,
+            api_gateway_base,
+            oauth_auth_base,
+            &env,
+        )
     }
 
     pub(crate) fn from_config_with_env(
@@ -1514,7 +1561,11 @@ impl PoolEnv {
 
     /// Unscoped environment credentials must not override every account: with several
     /// sites they stay primary only for the site whose URL they name.
-    pub(crate) fn policy_for_site(&self, site: &SiteProfile, site_count: usize) -> EnvCredentialPolicy {
+    pub(crate) fn policy_for_site(
+        &self,
+        site: &SiteProfile,
+        site_count: usize,
+    ) -> EnvCredentialPolicy {
         if site_count <= 1 {
             return EnvCredentialPolicy::Primary;
         }
@@ -1557,7 +1608,11 @@ fn confluence_auth_for_site(
     if conf_root.is_empty() {
         return None;
     }
-    if let Some(token) = env.confluence_pat.as_deref().filter(|t| !t.trim().is_empty()) {
+    if let Some(token) = env
+        .confluence_pat
+        .as_deref()
+        .filter(|t| !t.trim().is_empty())
+    {
         if env.applies_to_site(site, site_count) {
             return Some(AuthManager::with_credentials(
                 format!("{}#confluence", site.account_id.trim()),
@@ -1746,9 +1801,7 @@ pub(crate) fn extract_atlassian_error(status: StatusCode, body: &str) -> String 
 pub(crate) fn parse_user_summary(val: &Value, deployment: DeploymentKind) -> UserSummary {
     let id = match deployment {
         DeploymentKind::Cloud => first_nonempty_str(val, &["accountId", "id", "name", "key"]),
-        DeploymentKind::DataCenter => {
-            first_nonempty_str(val, &["name", "key", "accountId", "id"])
-        }
+        DeploymentKind::DataCenter => first_nonempty_str(val, &["name", "key", "accountId", "id"]),
     };
     let display_name = first_nonempty_str(val, &["displayName", "publicName", "name"]);
     let email = val
@@ -1855,10 +1908,7 @@ pub(crate) fn join_url(base: &str, rel_or_abs: &str) -> String {
                     "{}://{}{}",
                     parsed.scheme(),
                     parsed.host_str().unwrap_or(""),
-                    parsed
-                        .port()
-                        .map(|p| format!(":{p}"))
-                        .unwrap_or_default()
+                    parsed.port().map(|p| format!(":{p}")).unwrap_or_default()
                 );
                 return format!("{origin}{raw}");
             }
@@ -1994,12 +2044,19 @@ mod tests {
             detect_anonymous_response(&response_headers(&[("x-ausername", "jdoe")]), None),
             None
         );
-        assert_eq!(detect_anonymous_response(&response_headers(&[]), None), None);
+        assert_eq!(
+            detect_anonymous_response(&response_headers(&[]), None),
+            None
+        );
     }
 
     #[test]
     fn detect_anonymous_seraph_login_reason_failed() {
-        for reason in ["AUTHENTICATED_FAILED", "AUTHENTICATION_DENIED", "AUTHORISATION_FAILED"] {
+        for reason in [
+            "AUTHENTICATED_FAILED",
+            "AUTHENTICATION_DENIED",
+            "AUTHORISATION_FAILED",
+        ] {
             assert_eq!(
                 detect_anonymous_response(
                     &response_headers(&[("x-seraph-loginreason", reason)]),
@@ -2044,9 +2101,15 @@ mod tests {
             None
         );
         // Only JSON REST paths expect JSON; page and download URLs may legitimately be HTML.
-        assert!(is_json_rest_path("https://wiki.corp/rest/api/space?limit=1"));
-        assert!(is_json_rest_path("https://acme.atlassian.net/wiki/api/v2/pages/1"));
-        assert!(!is_json_rest_path("https://wiki.corp/download/attachments/1/a.html"));
+        assert!(is_json_rest_path(
+            "https://wiki.corp/rest/api/space?limit=1"
+        ));
+        assert!(is_json_rest_path(
+            "https://acme.atlassian.net/wiki/api/v2/pages/1"
+        ));
+        assert!(!is_json_rest_path(
+            "https://wiki.corp/download/attachments/1/a.html"
+        ));
     }
 
     #[tokio::test]
@@ -2065,14 +2128,24 @@ mod tests {
             },
         );
         let client =
-            AtlassianClient::with_base_urls(&base_url, "", DeploymentKind::DataCenter, auth).unwrap();
-        let err = client.get_myself().await.expect_err("an empty identity is not a user");
+            AtlassianClient::with_base_urls(&base_url, "", DeploymentKind::DataCenter, auth)
+                .unwrap();
+        let err = client
+            .get_myself()
+            .await
+            .expect_err("an empty identity is not a user");
         assert_eq!(http_status_code(&err), Some(StatusCode::UNAUTHORIZED));
         assert!(is_anonymous_error(&err));
         let text = format!("{err:#}");
         assert!(text.contains("anonymous"), "{text}");
-        assert!(!text.contains("pat-rejected"), "the credential must never be printed: {text}");
-        assert!(client.cached_me().is_none(), "an empty identity must not be cached");
+        assert!(
+            !text.contains("pat-rejected"),
+            "the credential must never be printed: {text}"
+        );
+        assert!(
+            client.cached_me().is_none(),
+            "an empty identity must not be cached"
+        );
     }
 
     #[tokio::test]
@@ -2096,7 +2169,8 @@ mod tests {
             },
         );
         let client =
-            AtlassianClient::with_base_urls(&base_url, "", DeploymentKind::DataCenter, auth).unwrap();
+            AtlassianClient::with_base_urls(&base_url, "", DeploymentKind::DataCenter, auth)
+                .unwrap();
         let err = client
             .get_json::<Value>(&format!("{base_url}/rest/api/2/project"))
             .await
@@ -2125,14 +2199,20 @@ mod tests {
             confluence: Some(Ok(user("wiki-user"))),
         };
         assert_eq!(both.login_user(Persona::Jira).unwrap().id, "jira-user");
-        assert_eq!(both.login_user(Persona::Confluence).unwrap().id, "wiki-user");
+        assert_eq!(
+            both.login_user(Persona::Confluence).unwrap().id,
+            "wiki-user"
+        );
         assert_eq!(both.status_labels(), ("ok", "ok"));
 
         let confluence_only = IdentityProbe {
             jira: Some(Err(fail(404, false))),
             confluence: Some(Ok(user("wiki-user"))),
         };
-        assert_eq!(confluence_only.login_user(Persona::Jira).unwrap().id, "wiki-user");
+        assert_eq!(
+            confluence_only.login_user(Persona::Jira).unwrap().id,
+            "wiki-user"
+        );
         assert_eq!(confluence_only.status_labels(), ("not_found", "ok"));
 
         let rejected = IdentityProbe {
@@ -2142,7 +2222,9 @@ mod tests {
         let err = rejected.login_user(Persona::Jira).unwrap_err();
         assert_eq!(http_status_code(&err), Some(StatusCode::UNAUTHORIZED));
         assert_eq!(rejected.status_labels(), ("unauthorized", "anonymous"));
-        assert!(is_anonymous_error(&rejected.login_user(Persona::Confluence).unwrap_err()));
+        assert!(is_anonymous_error(
+            &rejected.login_user(Persona::Confluence).unwrap_err()
+        ));
     }
 
     #[tokio::test]
@@ -2389,7 +2471,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(page.issues.len(), 1);
-        assert_eq!(page.issues[0].web_url, "https://acme.atlassian.net/browse/ENG-42");
+        assert_eq!(
+            page.issues[0].web_url,
+            "https://acme.atlassian.net/browse/ENG-42"
+        );
 
         // Verify Confluence spaces hit gateway while preserving human-facing web_url
         let spaces = client.list_spaces(10).await.unwrap();
@@ -2673,9 +2758,15 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
         assert_eq!(certs.len(), 6);
         assert_eq!(
             sources.iter().map(|s| s.env).collect::<Vec<_>>(),
-            vec!["ATLASSIAN_EXTRA_CA_PEM", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"]
+            vec![
+                "ATLASSIAN_EXTRA_CA_PEM",
+                "SSL_CERT_FILE",
+                "NODE_EXTRA_CA_CERTS"
+            ]
         );
-        assert!(sources.iter().all(|s| s.certificates == 2 && s.error.is_none() && s.path == path));
+        assert!(sources
+            .iter()
+            .all(|s| s.certificates == 2 && s.error.is_none() && s.path == path));
 
         // The loaded roots are accepted by the TLS backend.
         let mut builder = base_http_client_builder();
@@ -2711,7 +2802,10 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
         let (certs, warnings) = extra_ca_certificates_with(env_lookup(&pairs));
         assert!(certs.is_empty());
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].contains("ATLASSIAN_EXTRA_CA_PEM"), "{warnings:?}");
+        assert!(
+            warnings[0].contains("ATLASSIAN_EXTRA_CA_PEM"),
+            "{warnings:?}"
+        );
         assert!(warnings[0].contains(&missing), "{warnings:?}");
 
         let pairs = [("NODE_EXTRA_CA_CERTS", garbage.display().to_string())];
@@ -2801,8 +2895,13 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
 
     #[test]
     fn auth_for_url_routes_confluence_root_to_confluence_auth() {
-        let site = dc_site("corp", "https://jira.corp.example", "https://wiki.corp.example/confluence");
-        let jira_auth = AuthManager::with_credentials("corp", pat("PAT-J", "https://jira.corp.example"));
+        let site = dc_site(
+            "corp",
+            "https://jira.corp.example",
+            "https://wiki.corp.example/confluence",
+        );
+        let jira_auth =
+            AuthManager::with_credentials("corp", pat("PAT-J", "https://jira.corp.example"));
         let conf_auth = AuthManager::with_credentials(
             "corp-confluence",
             pat("PAT-C", "https://wiki.corp.example/confluence"),
@@ -2819,13 +2918,20 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
         assert_eq!(plain.confluence_credential_account(), None);
 
         let split = plain.clone().with_confluence_auth(conf_auth);
-        assert_eq!(split.confluence_credential_account(), Some("corp-confluence"));
+        assert_eq!(
+            split.confluence_credential_account(),
+            Some("corp-confluence")
+        );
         for url in [
             "https://wiki.corp.example/confluence",
             "https://wiki.corp.example/confluence/rest/api/space?limit=250",
             "https://wiki.corp.example/confluence?x=1",
         ] {
-            assert_eq!(split.auth_for_url(url).account_id(), "corp-confluence", "{url}");
+            assert_eq!(
+                split.auth_for_url(url).account_id(),
+                "corp-confluence",
+                "{url}"
+            );
         }
         for url in [
             "https://jira.corp.example/rest/api/2/myself",
@@ -2835,7 +2941,10 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
             assert_eq!(split.auth_for_url(url).account_id(), "corp", "{url}");
         }
         assert_eq!(
-            split.auth_for_url("https://jira.corp.example/rest/api/2/myself").authorization_header().unwrap(),
+            split
+                .auth_for_url("https://jira.corp.example/rest/api/2/myself")
+                .authorization_header()
+                .unwrap(),
             "Bearer PAT-J"
         );
         assert_eq!(
@@ -2849,7 +2958,11 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
 
     #[test]
     fn auth_for_url_requires_segment_boundary() {
-        let site = dc_site("corp", "https://corp.example/jira", "https://wiki.corp/confluence");
+        let site = dc_site(
+            "corp",
+            "https://corp.example/jira",
+            "https://wiki.corp/confluence",
+        );
         let client = AtlassianClient::for_site(
             &site,
             AuthManager::with_credentials("corp", pat("PAT-J", "https://corp.example/jira")),
@@ -2861,15 +2974,21 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
             pat("PAT-C", "https://wiki.corp/confluence"),
         ));
         assert_eq!(
-            client.auth_for_url("https://wiki.corp/confluence2/rest/api/space").account_id(),
+            client
+                .auth_for_url("https://wiki.corp/confluence2/rest/api/space")
+                .account_id(),
             "corp"
         );
         assert_eq!(
-            client.auth_for_url("https://wiki.corp/confluence.evil/rest/api/space").account_id(),
+            client
+                .auth_for_url("https://wiki.corp/confluence.evil/rest/api/space")
+                .account_id(),
             "corp"
         );
         assert_eq!(
-            client.auth_for_url("https://wiki.corp/confluence/rest/api/space").account_id(),
+            client
+                .auth_for_url("https://wiki.corp/confluence/rest/api/space")
+                .account_id(),
             "corp-confluence"
         );
 
@@ -2887,7 +3006,9 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
             pat("PAT-C", "https://corp.example"),
         ));
         assert_eq!(
-            client.auth_for_url("https://corp.example/rest/api/space").account_id(),
+            client
+                .auth_for_url("https://corp.example/rest/api/space")
+                .account_id(),
             "one"
         );
     }
@@ -2916,7 +3037,10 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
         let b = pool.client_for("b").unwrap();
         assert_eq!(a.auth().env_policy(), EnvCredentialPolicy::FallbackOnly);
         assert_eq!(b.auth().env_policy(), EnvCredentialPolicy::Primary);
-        assert_eq!(env.credentials_site_id(&cfg.effective_sites()).as_deref(), Some("b"));
+        assert_eq!(
+            env.credentials_site_id(&cfg.effective_sites()).as_deref(),
+            Some("b")
+        );
         // The Confluence PAT follows the same scoping and is only ever built for site b.
         assert_eq!(a.confluence_credential_account(), None);
         assert_eq!(b.confluence_credential_account(), Some("b#confluence"));
@@ -2929,12 +3053,21 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
 
         // A single-site configuration keeps today's behaviour: environment first.
         let single = AppConfig {
-            sites: vec![dc_site("a", "https://jira.a.example", "https://wiki.a.example")],
+            sites: vec![dc_site(
+                "a",
+                "https://jira.a.example",
+                "https://wiki.a.example",
+            )],
             ..AppConfig::default()
         };
-        let pool =
-            SiteClientPool::from_config_with_env(&single, Some(cred_path.clone()), None, None, &env)
-                .unwrap();
+        let pool = SiteClientPool::from_config_with_env(
+            &single,
+            Some(cred_path.clone()),
+            None,
+            None,
+            &env,
+        )
+        .unwrap();
         let only = pool.client_for("a").unwrap();
         assert_eq!(only.auth().env_policy(), EnvCredentialPolicy::Primary);
         assert_eq!(only.confluence_credential_account(), Some("a#confluence"));
@@ -2944,9 +3077,14 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
         for site in &mut shared.sites {
             site.account_id = "shared".into();
         }
-        let pool =
-            SiteClientPool::from_config_with_env(&shared, Some(cred_path.clone()), None, None, &env)
-                .unwrap();
+        let pool = SiteClientPool::from_config_with_env(
+            &shared,
+            Some(cred_path.clone()),
+            None,
+            None,
+            &env,
+        )
+        .unwrap();
         assert_eq!(
             pool.client_for("a").unwrap().auth().env_policy(),
             EnvCredentialPolicy::Primary
@@ -2966,8 +3104,16 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
             &PoolEnv::default(),
         )
         .unwrap();
-        assert_eq!(PoolEnv::default().credentials_site_id(&mixed.effective_sites()), None);
-        assert_eq!(pool.client_for("a").unwrap().confluence_credential_account(), None);
+        assert_eq!(
+            PoolEnv::default().credentials_site_id(&mixed.effective_sites()),
+            None
+        );
+        assert_eq!(
+            pool.client_for("a")
+                .unwrap()
+                .confluence_credential_account(),
+            None
+        );
         let b = pool.client_for("b").unwrap();
         assert_eq!(b.confluence_credential_account(), Some("b-wiki"));
         // The stored Confluence account can never pick up a stray ATLASSIAN_PAT.
@@ -3036,8 +3182,8 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
 
     #[tokio::test]
     async fn get_myself_cached_reuses_verified_identity_across_calls() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use axum::{routing::get, Json, Router};
+        use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::net::TcpListener;
 
         let hits = Arc::new(AtomicUsize::new(0));

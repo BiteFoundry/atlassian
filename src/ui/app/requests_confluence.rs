@@ -151,7 +151,12 @@ impl AppState {
     /// Expands the active space's homepage root (else its sole root page) when its roots arrive,
     /// and loads its first-level children, as Confluence web does. A page the user collapsed in
     /// this session and a confirmed leaf stay collapsed; other spaces are left alone.
-    pub(super) fn auto_expand_space_home(&mut self, ui: &mut UiState, site_id: &str, space_key: &str) {
+    pub(super) fn auto_expand_space_home(
+        &mut self,
+        ui: &mut UiState,
+        site_id: &str,
+        space_key: &str,
+    ) {
         let Some(space) = self.active_space(ui).filter(|sp| sp.key == space_key) else {
             return;
         };
@@ -167,7 +172,10 @@ impl AppState {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let Some(roots) = self.root_pages_by_space.get(&SiteKey::new(site_id, space_key)) else {
+        let Some(roots) = self
+            .root_pages_by_space
+            .get(&SiteKey::new(site_id, space_key))
+        else {
             return;
         };
         let target = homepage_id
@@ -500,7 +508,8 @@ impl AppState {
                 tokio::spawn(async move {
                     let res = match client.list_page_comments(&page_id).await {
                         Ok(comments) => {
-                            let _ = storage.update_page_comments_for_site(&sid, &page_id, &comments);
+                            let _ =
+                                storage.update_page_comments_for_site(&sid, &page_id, &comments);
                             Ok(comments)
                         }
                         Err(e) => Err(e.to_string()),

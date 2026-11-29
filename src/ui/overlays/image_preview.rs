@@ -297,7 +297,12 @@ impl ImagePreviewOverlay {
 
     /// Cache identity of `att`: the attachment id, qualified by site when the owner's site is known.
     pub fn cache_id(&self, att: &AttachmentItem) -> String {
-        match self.site_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        match self
+            .site_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             Some(site) => format!("{}/{}", site.to_ascii_lowercase(), att.id),
             None => att.id.clone(),
         }
@@ -335,14 +340,13 @@ impl ImagePreviewOverlay {
             rendered.lines.len() as u16
         };
         let total_cols = rendered.cols;
-        let avail_h = if is_pixel
-            && !self.cell_px_exact
-            && rendered.protocol == TerminalImageProtocol::Sixel
-        {
-            img_area.height.saturating_sub(1).max(1)
-        } else {
-            img_area.height
-        };
+        let avail_h =
+            if is_pixel && !self.cell_px_exact && rendered.protocol == TerminalImageProtocol::Sixel
+            {
+                img_area.height.saturating_sub(1).max(1)
+            } else {
+                img_area.height
+            };
         let show_scrollbar = total_rows > avail_h && img_area.width > 2;
         let avail_w = if show_scrollbar {
             img_area.width.saturating_sub(1)
@@ -355,11 +359,7 @@ impl ImagePreviewOverlay {
     }
 
     /// Computes the synchronized pixel placement descriptor if the active protocol is pixel-based and cached.
-    pub fn pending_pixel_graphic(
-        &self,
-        area: Rect,
-        app: &AppState,
-    ) -> Option<PendingPixelGraphic> {
+    pub fn pending_pixel_graphic(&self, area: Rect, app: &AppState) -> Option<PendingPixelGraphic> {
         if !self.protocol.is_pixel() {
             return None;
         }
@@ -388,8 +388,7 @@ impl ImagePreviewOverlay {
             draw_w,
             draw_h,
         );
-        let needs_crop =
-            sx > 0 || sy > 0 || rendered.cols > avail_w || rendered.rows > avail_h;
+        let needs_crop = sx > 0 || sy > 0 || rendered.cols > avail_w || rendered.rows > avail_h;
         let effective_key = if needs_crop {
             format!("{cache_key}#crop:{sx},{sy},{avail_w},{avail_h}")
         } else {
@@ -536,7 +535,10 @@ impl ImagePreviewOverlay {
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .style(modal_style)
-                .title(Line::from(Span::styled(" Image Preview ", theme.title(true))))
+                .title(Line::from(Span::styled(
+                    " Image Preview ",
+                    theme.title(true),
+                )))
                 .border_style(theme.border_style(true));
             frame.render_widget(
                 Paragraph::new("No image attachments to display").block(block),
@@ -590,11 +592,12 @@ impl ImagePreviewOverlay {
         if let Some(hdr) = header_area {
             let mut spans = Vec::new();
             let mut cx = hdr.x;
-            let push_span = |spans: &mut Vec<Span<'static>>, cx: &mut u16, text: String, style: Style| {
-                let w = text.width() as u16;
-                spans.push(Span::styled(text, style));
-                *cx = cx.saturating_add(w);
-            };
+            let push_span =
+                |spans: &mut Vec<Span<'static>>, cx: &mut u16, text: String, style: Style| {
+                    let w = text.width() as u16;
+                    spans.push(Span::styled(text, style));
+                    *cx = cx.saturating_add(w);
+                };
 
             push_span(
                 &mut spans,
@@ -654,10 +657,7 @@ impl ImagePreviewOverlay {
                     .fg(theme.chip_fg)
                     .add_modifier(Modifier::BOLD),
             );
-            frame.render_widget(
-                Paragraph::new(Line::from(spans)).style(modal_style),
-                hdr,
-            );
+            frame.render_widget(Paragraph::new(Line::from(spans)).style(modal_style), hdr);
         }
 
         let mut pending = None;
@@ -721,10 +721,7 @@ impl ImagePreviewOverlay {
                     .saturating_add(target_rect.height as usize)
                     .min(rendered.lines.len());
                 let visible_lines = rendered.lines[start..end].to_vec();
-                frame.render_widget(
-                    Paragraph::new(visible_lines).scroll((0, sx)),
-                    target_rect,
-                );
+                frame.render_widget(Paragraph::new(visible_lines).scroll((0, sx)), target_rect);
             }
 
             if show_scrollbar {
@@ -847,7 +844,8 @@ mod tests {
         let client = AtlassianClient::new(cfg.clone(), auth.clone()).unwrap();
         let storage = Storage::open_in_memory().unwrap();
         let (core_tx, _) = mpsc::unbounded_channel();
-        let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
+        let sync_ctrl =
+            sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
         let (ui_tx, _) = mpsc::unbounded_channel();
         let app = AppState::new_with_persona(
             cfg.clone(),
@@ -1023,12 +1021,8 @@ mod tests {
                 })
                 .unwrap();
             let buf = terminal.backend().buffer();
-            let top_row: String = (0..area.width)
-                .map(|x| buf[(x, 1)].symbol())
-                .collect();
-            let header_row: String = (0..area.width)
-                .map(|x| buf[(x, 2)].symbol())
-                .collect();
+            let top_row: String = (0..area.width).map(|x| buf[(x, 1)].symbol()).collect();
+            let header_row: String = (0..area.width).map(|x| buf[(x, 2)].symbol()).collect();
             assert!(
                 top_row.contains(badge),
                 "expected {badge} in modal title row: {top_row}"
@@ -1108,12 +1102,7 @@ mod tests {
         use std::io::Cursor;
 
         let img: RgbaImage = ImageBuffer::from_fn(400, 2000, |x, y| {
-            Rgba([
-                ((x * 255) / 400) as u8,
-                ((y * 255) / 2000) as u8,
-                160,
-                255,
-            ])
+            Rgba([((x * 255) / 400) as u8, ((y * 255) / 2000) as u8, 160, 255])
         });
         let mut buf = Cursor::new(Vec::new());
         DynamicImage::ImageRgba8(img)
@@ -1124,7 +1113,10 @@ mod tests {
         let area = Rect::new(0, 0, 100, 30);
         let atts = sample_attachments();
 
-        for proto in [TerminalImageProtocol::Halfblock, TerminalImageProtocol::Sixel] {
+        for proto in [
+            TerminalImageProtocol::Halfblock,
+            TerminalImageProtocol::Sixel,
+        ] {
             let (mut app, ui) = make_test_app_and_ui();
             let caps = TerminalGraphicsCaps {
                 protocol: proto,
@@ -1136,8 +1128,7 @@ mod tests {
                 .with_graphics_caps(caps);
             let fit = overlay.fit_box(area.width, area.height);
             let rendered =
-                img_preview::decode_and_render_for_protocol(&png, fit, (25, 25, 25), caps)
-                    .unwrap();
+                img_preview::decode_and_render_for_protocol(&png, fit, (25, 25, 25), caps).unwrap();
             let cur = overlay.current().unwrap();
             let base_key = overlay.preview_image_cache_key(cur, area.width, area.height);
             let total_rows = if proto == TerminalImageProtocol::Halfblock {
@@ -1147,7 +1138,10 @@ mod tests {
             };
             let (_, img_area, _) = ImagePreviewOverlay::content_areas(area);
             let expected_max_scroll = total_rows.saturating_sub(img_area.height);
-            assert!(expected_max_scroll > 0, "expected scrollable tall image for {proto:?}");
+            assert!(
+                expected_max_scroll > 0,
+                "expected scrollable tall image for {proto:?}"
+            );
 
             if proto.is_pixel() {
                 app.pixel_image_cache.insert(base_key.clone(), rendered);

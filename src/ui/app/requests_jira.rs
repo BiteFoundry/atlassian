@@ -6,8 +6,8 @@ use crate::{
     adf,
     atlassian::{client::is_not_found_error, AtlassianClient},
     models::{
-        ConfluenceComment, IssueComment, IssueStatus, IssueSummary, IssueTransition,
-        OutgoingIssue, UserSummary,
+        ConfluenceComment, IssueComment, IssueStatus, IssueSummary, IssueTransition, OutgoingIssue,
+        UserSummary,
     },
     sync,
     ui::overlays::{
@@ -343,7 +343,10 @@ impl AppState {
         let tx = self.ui_tx.clone();
         let key = issue_key.to_string();
         tokio::spawn(async move {
-            let res = client.list_transitions(&key).await.map_err(|e| e.to_string());
+            let res = client
+                .list_transitions(&key)
+                .await
+                .map_err(|e| e.to_string());
             let _ = tx.send(UiMsg::TransitionsLoaded {
                 seq,
                 site_id: resolved_site,
@@ -353,12 +356,7 @@ impl AppState {
         });
     }
 
-    pub fn request_transition_issue(
-        &mut self,
-        ui: &mut UiState,
-        key: &str,
-        tr: IssueTransition,
-    ) {
+    pub fn request_transition_issue(&mut self, ui: &mut UiState, key: &str, tr: IssueTransition) {
         self.request_transition_issue_for_site(ui, None, key, tr);
     }
 
@@ -387,11 +385,8 @@ impl AppState {
         tokio::spawn(async move {
             match client.transition_issue(&key_owned, &tr.id, None).await {
                 Ok(_) => {
-                    let _ = storage.update_issue_status_for_site(
-                        &site_id,
-                        &key_owned,
-                        &tr.to_status,
-                    );
+                    let _ =
+                        storage.update_issue_status_for_site(&site_id, &key_owned, &tr.to_status);
                     let _ = tx.send(UiMsg::IssueTransitioned {
                         site_id: site_id.clone(),
                         key: key_owned.clone(),
@@ -434,7 +429,11 @@ impl AppState {
     }
 
     /// Finds the locally listed issue `key` on `site_id` (`None` = any site).
-    pub(super) fn find_local_issue(&self, site_id: Option<&str>, key: &str) -> Option<&IssueSummary> {
+    pub(super) fn find_local_issue(
+        &self,
+        site_id: Option<&str>,
+        key: &str,
+    ) -> Option<&IssueSummary> {
         if let Some(d) = self.active_issue.as_ref() {
             if d.summary.key == key && site_matches(self.active_issue_site_id.as_deref(), site_id) {
                 return Some(&d.summary);
@@ -493,8 +492,13 @@ impl AppState {
         }
     }
 
-    pub(super) fn current_issue_status(&self, site_id: Option<&str>, key: &str) -> Option<IssueStatus> {
-        self.find_local_issue(site_id, key).map(|i| i.status.clone())
+    pub(super) fn current_issue_status(
+        &self,
+        site_id: Option<&str>,
+        key: &str,
+    ) -> Option<IssueStatus> {
+        self.find_local_issue(site_id, key)
+            .map(|i| i.status.clone())
     }
 
     pub(super) fn current_issue_assignee(
@@ -502,10 +506,16 @@ impl AppState {
         site_id: Option<&str>,
         key: &str,
     ) -> Option<Option<UserSummary>> {
-        self.find_local_issue(site_id, key).map(|i| i.assignee.clone())
+        self.find_local_issue(site_id, key)
+            .map(|i| i.assignee.clone())
     }
 
-    pub(super) fn apply_local_status_update(&mut self, site_id: Option<&str>, key: &str, to_status: &IssueStatus) {
+    pub(super) fn apply_local_status_update(
+        &mut self,
+        site_id: Option<&str>,
+        key: &str,
+        to_status: &IssueStatus,
+    ) {
         self.for_each_local_issue_mut(site_id, key, |it| it.status = to_status.clone());
     }
 
@@ -518,7 +528,12 @@ impl AppState {
         self.for_each_local_issue_mut(site_id, key, |it| it.assignee = assignee.clone());
     }
 
-    pub(super) fn bump_local_comment_count(&mut self, site_id: Option<&str>, key: &str, delta: isize) {
+    pub(super) fn bump_local_comment_count(
+        &mut self,
+        site_id: Option<&str>,
+        key: &str,
+        delta: isize,
+    ) {
         self.for_each_local_issue_mut(site_id, key, |it| {
             if delta >= 0 {
                 it.comment_count = it.comment_count.saturating_add(delta as usize);
@@ -536,7 +551,11 @@ impl AppState {
     /// cached profile, the primary profile when the target *is* the primary site,
     /// or the persisted identity stored in SQLite for `site_id`. Account ids
     /// differ per site (ATL-25), so another site's "me" is never sent.
-    pub(super) fn known_me_for_site(&self, site_id: &str, client: &AtlassianClient) -> Option<UserSummary> {
+    pub(super) fn known_me_for_site(
+        &self,
+        site_id: &str,
+        client: &AtlassianClient,
+    ) -> Option<UserSummary> {
         client
             .cached_me()
             .or_else(|| {
@@ -712,11 +731,8 @@ impl AppState {
             let id_ref = user.as_ref().map(|u| u.id.as_str());
             match client.assign_issue(&key_owned, id_ref).await {
                 Ok(()) => {
-                    let _ = storage.update_issue_assignee_for_site(
-                        &site_id,
-                        &key_owned,
-                        user.as_ref(),
-                    );
+                    let _ =
+                        storage.update_issue_assignee_for_site(&site_id, &key_owned, user.as_ref());
                     match client.get_issue_with_meta(&key_owned).await {
                         Ok((mut detail, meta)) => {
                             let _ = storage.upsert_issue_detail_for_site_merging(
@@ -737,7 +753,9 @@ impl AppState {
                                 key: key_owned,
                                 previous_assignee: None,
                                 task_label,
-                                error: format!("Updated assignee, but failed to reload detail: {e}"),
+                                error: format!(
+                                    "Updated assignee, but failed to reload detail: {e}"
+                                ),
                             });
                         }
                     }
@@ -856,12 +874,7 @@ impl AppState {
         );
     }
 
-    pub fn request_add_comment(
-        &mut self,
-        ui: &mut UiState,
-        target: CommentTarget,
-        body: String,
-    ) {
+    pub fn request_add_comment(&mut self, ui: &mut UiState, target: CommentTarget, body: String) {
         self.request_add_comment_with_draft(ui, None, target, body, None);
     }
 
@@ -986,5 +999,4 @@ impl AppState {
             }
         }
     }
-
 }

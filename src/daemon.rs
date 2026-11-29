@@ -225,9 +225,7 @@ impl From<CoreEvent> for WireCoreEvent {
                 sprint,
                 issues,
             },
-            CoreEvent::IssuesUpdated { site_id, issues } => {
-                Self::IssuesUpdated { site_id, issues }
-            }
+            CoreEvent::IssuesUpdated { site_id, issues } => Self::IssuesUpdated { site_id, issues },
             CoreEvent::SpacesUpdated { site_id, items } => {
                 Self::SpacesUpdated(WireSiteList::scoped(site_id, items))
             }
@@ -877,7 +875,9 @@ fn select_unix_socket_path_with_xdg(data_dir: &Path, xdg_runtime_dir: Option<&st
         }
     }
 
-    PathBuf::from(format!("/tmp/atlassian-cli-{short_hash}/atlassian-daemon.sock"))
+    PathBuf::from(format!(
+        "/tmp/atlassian-cli-{short_hash}/atlassian-daemon.sock"
+    ))
 }
 
 #[cfg(unix)]
@@ -956,7 +956,12 @@ async fn bind_ipc_listener(
         .local_addr()
         .context("Failed to get local IPC TCP address")?
         .to_string();
-    Ok((IpcListener::Tcp(listener), "tcp".to_string(), endpoint, None))
+    Ok((
+        IpcListener::Tcp(listener),
+        "tcp".to_string(),
+        endpoint,
+        None,
+    ))
 }
 
 async fn connect_ipc(transport: &str, endpoint: &str, timeout: Duration) -> Result<IpcStream> {
@@ -1125,7 +1130,11 @@ fn is_daemon_alive_fast_at(paths: &DaemonPaths, expected_profile: &str) -> bool 
                 cleanup_stale_files(paths, Some(&info));
                 return false;
             }
-            match OpenOptions::new().read(true).write(true).open(&info.endpoint) {
+            match OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&info.endpoint)
+            {
                 Ok(_) => true,
                 Err(err) if err.raw_os_error() == Some(231) => true,
                 Err(_) => {
@@ -1534,9 +1543,10 @@ async fn run_initial_bootstrap(
             }
             let st_boards = storage.clone();
             let sid_boards = site_id.clone();
-            if let Ok(Ok(boards)) =
-                tokio::task::spawn_blocking(move || st_boards.list_boards_for_site(&sid_boards, None))
-                    .await
+            if let Ok(Ok(boards)) = tokio::task::spawn_blocking(move || {
+                st_boards.list_boards_for_site(&sid_boards, None)
+            })
+            .await
             {
                 let _ = event_tx.send(CoreEvent::BoardsUpdated {
                     site_id: site_id.clone(),
@@ -1546,7 +1556,8 @@ async fn run_initial_bootstrap(
             let st_spaces = storage.clone();
             let sid_spaces = site_id.clone();
             if let Ok(Ok(spaces)) =
-                tokio::task::spawn_blocking(move || st_spaces.list_spaces_for_site(&sid_spaces)).await
+                tokio::task::spawn_blocking(move || st_spaces.list_spaces_for_site(&sid_spaces))
+                    .await
             {
                 let _ = event_tx.send(CoreEvent::SpacesUpdated {
                     site_id: site_id.clone(),
@@ -1595,8 +1606,7 @@ async fn run_daemon_multi_site_inner(
         .collect();
 
     let (engine_event_tx, engine_event_rx) = mpsc::unbounded_channel::<CoreEvent>();
-    let (site_results_tx, site_results_rx) =
-        mpsc::unbounded_channel::<Vec<sync::SiteSyncResult>>();
+    let (site_results_tx, site_results_rx) = mpsc::unbounded_channel::<Vec<sync::SiteSyncResult>>();
     let sync_ctrl = sync::spawn_multi_site_sync_engine_with_status(
         cfg.clone(),
         targets,
@@ -2071,7 +2081,10 @@ mod tests {
         }
     }
 
-    fn daemon_test_pool(sites: Vec<crate::config::SiteProfile>, logged_in: &[&str]) -> (tempfile::TempDir, SiteClientPool) {
+    fn daemon_test_pool(
+        sites: Vec<crate::config::SiteProfile>,
+        logged_in: &[&str],
+    ) -> (tempfile::TempDir, SiteClientPool) {
         use crate::auth::StoredCredentials;
         let dir = tempfile::tempdir().unwrap();
         let cred_path = dir.path().join("credentials.json");
@@ -2092,7 +2105,8 @@ mod tests {
             sites,
             ..AppConfig::default()
         };
-        let pool = SiteClientPool::from_config_with_options(&cfg, Some(cred_path), None, None).unwrap();
+        let pool =
+            SiteClientPool::from_config_with_options(&cfg, Some(cred_path), None, None).unwrap();
         (dir, pool)
     }
 
@@ -2110,7 +2124,10 @@ mod tests {
     #[test]
     fn daemon_mode_is_multi_for_two_logged_in_sites() {
         let (_dir, pool) = daemon_test_pool(
-            vec![daemon_test_site("acme", None), daemon_test_site("beta", None)],
+            vec![
+                daemon_test_site("acme", None),
+                daemon_test_site("beta", None),
+            ],
             &["acme", "beta"],
         );
         match plan_daemon_mode(&pool) {
@@ -2126,7 +2143,10 @@ mod tests {
     fn daemon_mode_single_uses_pool_client_with_cloud_id() {
         // "beta" has no credential, so only "acme" is served, by its own pool client.
         let (_dir, pool) = daemon_test_pool(
-            vec![daemon_test_site("acme", Some("cloud-123")), daemon_test_site("beta", None)],
+            vec![
+                daemon_test_site("acme", Some("cloud-123")),
+                daemon_test_site("beta", None),
+            ],
             &["acme"],
         );
         match plan_daemon_mode(&pool) {
@@ -2141,7 +2161,10 @@ mod tests {
     #[test]
     fn daemon_mode_not_logged_in_when_no_site_has_credentials() {
         let (_dir, pool) = daemon_test_pool(
-            vec![daemon_test_site("acme", None), daemon_test_site("beta", None)],
+            vec![
+                daemon_test_site("acme", None),
+                daemon_test_site("beta", None),
+            ],
             &[],
         );
         assert!(matches!(plan_daemon_mode(&pool), DaemonMode::NotLoggedIn));
@@ -2310,7 +2333,8 @@ mod tests {
             let raw = serde_json::to_string(&WireCoreEvent::from(ev)).unwrap();
             let back: CoreEvent = serde_json::from_str::<WireCoreEvent>(&raw).unwrap().into();
             match back {
-                CoreEvent::ProjectsUpdated { site_id, .. } | CoreEvent::SpacesUpdated { site_id, .. } => {
+                CoreEvent::ProjectsUpdated { site_id, .. }
+                | CoreEvent::SpacesUpdated { site_id, .. } => {
                     assert_eq!(site_id, "site-a")
                 }
                 other => panic!("unexpected event: {other:?}"),
@@ -2471,7 +2495,10 @@ mod tests {
         );
 
         // Broadcast CoreEvents from daemon -> attached TUI + status snapshot updates.
-        harness.engine_event_tx.send(CoreEvent::SyncStarted).unwrap();
+        harness
+            .engine_event_tx
+            .send(CoreEvent::SyncStarted)
+            .unwrap();
         harness
             .engine_event_tx
             .send(CoreEvent::SyncFinished {
@@ -2514,7 +2541,10 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert!(detached, "attached_clients should return to 0 after disconnect");
+        assert!(
+            detached,
+            "attached_clients should return to 0 after disconnect"
+        );
 
         assert!(stop_daemon_at(&harness.paths).await.unwrap());
         harness.wait_exit().await.unwrap();
@@ -2721,28 +2751,24 @@ mod tests {
         }
 
         // Empty site_id is rejected cleanly without crashing daemon.
-        assert!(
-            !nudge_daemon_at(
-                &paths,
-                Some(SyncCommand::RefreshSite {
-                    site_id: "   ".into(),
-                }),
-            )
-            .await
-            .unwrap()
-        );
+        assert!(!nudge_daemon_at(
+            &paths,
+            Some(SyncCommand::RefreshSite {
+                site_id: "   ".into(),
+            }),
+        )
+        .await
+        .unwrap());
 
         // Nudge with RefreshSite forwards cleanly over authenticated IPC.
-        assert!(
-            nudge_daemon_at(
-                &paths,
-                Some(SyncCommand::RefreshSite {
-                    site_id: "acme-cloud".into(),
-                }),
-            )
-            .await
-            .unwrap()
-        );
+        assert!(nudge_daemon_at(
+            &paths,
+            Some(SyncCommand::RefreshSite {
+                site_id: "acme-cloud".into(),
+            }),
+        )
+        .await
+        .unwrap());
         let forwarded = tokio::time::timeout(Duration::from_secs(1), cmd_rx.recv())
             .await
             .unwrap()
@@ -2864,7 +2890,10 @@ mod tests {
         let sock_a = select_unix_socket_path_with_xdg(&profile_a, Some("/run/user/1000"));
         let sock_b = select_unix_socket_path_with_xdg(&profile_b, Some("/run/user/1000"));
 
-        assert_ne!(sock_a, sock_b, "distinct profiles must not collide in XDG_RUNTIME_DIR");
+        assert_ne!(
+            sock_a, sock_b,
+            "distinct profiles must not collide in XDG_RUNTIME_DIR"
+        );
         let hash_a = data_dir_short_hash(&profile_a);
         let hash_b = data_dir_short_hash(&profile_b);
         assert!(

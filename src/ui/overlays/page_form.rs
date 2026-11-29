@@ -21,9 +21,9 @@ use crate::{
         hitmap::{ButtonId, HitMap, HitTarget},
         keymap::Action,
         overlays::{
-            centered_rect, modal_block, modal_pill_muted, modal_pill_primary,
-            modal_pill_secondary, read_clipboard_text, register_modal_chrome, render_button_bar,
-            sanitize_single_line, wrap_text_with_cursor_line, OverlayOutcome,
+            centered_rect, modal_block, modal_pill_muted, modal_pill_primary, modal_pill_secondary,
+            read_clipboard_text, register_modal_chrome, render_button_bar, sanitize_single_line,
+            wrap_text_with_cursor_line, OverlayOutcome,
         },
         text_edit::TextBuffer,
         theme::Theme,
@@ -516,7 +516,12 @@ impl PageFormOverlay {
             ]),
             chunks[0],
         );
-        hitmap.add_line(chunks[0].x, chunks[0].y, chunks[0].width, HitTarget::OverlayField(0));
+        hitmap.add_line(
+            chunks[0].x,
+            chunks[0].y,
+            chunks[0].width,
+            HitTarget::OverlayField(0),
+        );
 
         let body_active = self.field == PageFormField::Body;
         let body_block = Block::default()
@@ -552,7 +557,9 @@ impl PageFormOverlay {
             if body_active && self.follow_cursor {
                 if cursor_line < self.body_scroll {
                     self.body_scroll = cursor_line;
-                } else if view_h > 0 && cursor_line >= self.body_scroll.saturating_add(view_h as u16) {
+                } else if view_h > 0
+                    && cursor_line >= self.body_scroll.saturating_add(view_h as u16)
+                {
                     self.body_scroll = cursor_line.saturating_sub(view_h as u16 - 1);
                 }
                 self.follow_cursor = false;
@@ -622,9 +629,21 @@ impl PageFormOverlay {
             frame,
             btn_area,
             &[
-                ("[Ctrl+S] Submit", ButtonId::OverlaySubmit, modal_pill_primary(theme)),
-                ("[Ctrl+E] $EDITOR", ButtonId::OverlayExternalEditor, modal_pill_secondary(theme)),
-                ("[Esc] Cancel", ButtonId::OverlayCancel, modal_pill_muted(theme)),
+                (
+                    "[Ctrl+S] Submit",
+                    ButtonId::OverlaySubmit,
+                    modal_pill_primary(theme),
+                ),
+                (
+                    "[Ctrl+E] $EDITOR",
+                    ButtonId::OverlayExternalEditor,
+                    modal_pill_secondary(theme),
+                ),
+                (
+                    "[Esc] Cancel",
+                    ButtonId::OverlayCancel,
+                    modal_pill_muted(theme),
+                ),
             ],
             Some("· Tab title/body · Ctrl+V paste"),
             theme,

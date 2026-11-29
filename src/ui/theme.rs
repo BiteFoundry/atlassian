@@ -647,7 +647,11 @@ impl Theme {
         }
     }
 
-    pub fn status_lozenge_span(&self, status_name: &str, category: StatusCategory) -> Span<'static> {
+    pub fn status_lozenge_span(
+        &self,
+        status_name: &str,
+        category: StatusCategory,
+    ) -> Span<'static> {
         let label = if status_name.trim().is_empty() {
             category.badge_label().to_string()
         } else {
@@ -679,20 +683,19 @@ impl Theme {
             return ("=", self.fg_muted);
         };
         let lower = p.name.trim().to_ascii_lowercase();
-        let (icon, color) = if lower.contains("highest")
-            || lower.contains("blocker")
-            || lower.contains("critical")
-        {
-            ("⇈", self.error)
-        } else if lower.contains("high") || lower.contains("major") {
-            ("↑", self.orange)
-        } else if lower.contains("lowest") || lower.contains("trivial") {
-            ("⇊", self.slate)
-        } else if lower.contains("low") || lower.contains("minor") {
-            ("↓", self.accent)
-        } else {
-            ("=", self.amber)
-        };
+        let (icon, color) =
+            if lower.contains("highest") || lower.contains("blocker") || lower.contains("critical")
+            {
+                ("⇈", self.error)
+            } else if lower.contains("high") || lower.contains("major") {
+                ("↑", self.orange)
+            } else if lower.contains("lowest") || lower.contains("trivial") {
+                ("⇊", self.slate)
+            } else if lower.contains("low") || lower.contains("minor") {
+                ("↓", self.accent)
+            } else {
+                ("=", self.amber)
+            };
         (icon, if self.no_color { Color::Reset } else { color })
     }
 
@@ -747,7 +750,10 @@ mod tests {
             ThemePreset::NoColor,
         ] {
             let theme = Theme::detect(preset);
-            assert_eq!(theme.persona_badge(Persona::Jira).content.as_ref(), " JIRA ");
+            assert_eq!(
+                theme.persona_badge(Persona::Jira).content.as_ref(),
+                " JIRA "
+            );
             assert_eq!(
                 theme.persona_badge(Persona::Confluence).content.as_ref(),
                 " CONFLUENCE "

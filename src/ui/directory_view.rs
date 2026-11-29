@@ -210,12 +210,7 @@ fn draw_connected_sites(
         return;
     }
 
-    let content_rect = Rect::new(
-        area.x,
-        area.y,
-        area.width,
-        area.height.saturating_sub(1),
-    );
+    let content_rect = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
     draw_horizontal_hairline(
         frame,
         area.x,
@@ -246,7 +241,10 @@ fn draw_connected_sites(
     let mut lines = Vec::new();
 
     // Section title + scroll hint + clickable active scope badge
-    let mut title = format!(" Connected Sites & Accounts ({enabled_count}/{})", sites.len());
+    let mut title = format!(
+        " Connected Sites & Accounts ({enabled_count}/{})",
+        sites.len()
+    );
     if max_site_rows > 0 && (window.start > 0 || window.end < sites.len()) {
         let up = if window.start > 0 { "▲" } else { "" };
         let down = if window.end < sites.len() { "▼" } else { "" };
@@ -322,7 +320,8 @@ fn draw_connected_sites(
     let switch_lbl = "Ctrl+S switch site";
     let switch_x = content_rect.x.saturating_add(1);
     if switch_x < content_rect.right() {
-        let switch_w = (switch_lbl.width() as u16).min(content_rect.right().saturating_sub(switch_x));
+        let switch_w =
+            (switch_lbl.width() as u16).min(content_rect.right().saturating_sub(switch_x));
         ui.hitmap.add_line(
             switch_x,
             hint_y,
@@ -368,7 +367,9 @@ impl ConnectedSitesColumns {
                 sync_w: sync_w.max(10),
             }
         } else if total_w >= 76 {
-            let url_w = total_w.saturating_sub(3 + 12 + 1 + 11 + 1 + 12 + 1 + 6 + 1 + 12).max(12);
+            let url_w = total_w
+                .saturating_sub(3 + 12 + 1 + 11 + 1 + 12 + 1 + 6 + 1 + 12)
+                .max(12);
             Self {
                 name_w: 12,
                 url_w,
@@ -378,7 +379,9 @@ impl ConnectedSitesColumns {
                 sync_w: 12,
             }
         } else {
-            let sync_w = total_w.saturating_sub(3 + 12 + 1 + 11 + 1 + 12 + 1 + 6 + 1).max(6);
+            let sync_w = total_w
+                .saturating_sub(3 + 12 + 1 + 11 + 1 + 12 + 1 + 6 + 1)
+                .max(6);
             Self {
                 name_w: 12,
                 url_w: 0,
@@ -516,12 +519,7 @@ fn draw_stats_and_controls(
 ) {
     let theme = &ui.theme;
     let card_style = theme.surface_style(theme.bg_card);
-    let content_rect = Rect::new(
-        area.x,
-        area.y,
-        area.width,
-        area.height.saturating_sub(1),
-    );
+    let content_rect = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
     fill_surface(frame, content_rect, card_style);
     draw_horizontal_hairline(
         frame,
@@ -538,7 +536,10 @@ fn draw_stats_and_controls(
     let c = &app.cache_counts;
     let (site_label, deploy_label, auth_status) = match &app.site_scope {
         SiteScope::Only(site_id) => {
-            if let Some(row) = sites.iter().find(|s| s.site_id.eq_ignore_ascii_case(site_id)) {
+            if let Some(row) = sites
+                .iter()
+                .find(|s| s.site_id.eq_ignore_ascii_case(site_id))
+            {
                 let url = row.display_url();
                 let lbl = if url.is_empty() || url.eq_ignore_ascii_case(&row.name) {
                     row.name.clone()
@@ -660,7 +661,10 @@ fn draw_stats_and_controls(
     let theme_pill = format!("Theme: {}", app.config.theme.label());
     let density_pill = format!("Density: {}", app.config.density.label());
     let images_pill = format!("Images: {}", if ui.inline_images { "ON" } else { "OFF" });
-    let drawer_pill = format!("Drawer: {}", if ui.auto_detail_drawer { "ON" } else { "OFF" });
+    let drawer_pill = format!(
+        "Drawer: {}",
+        if ui.auto_detail_drawer { "ON" } else { "OFF" }
+    );
     let status_sep = "  ";
     let status_row_y = content_rect.y + 3;
 
@@ -681,7 +685,9 @@ fn draw_stats_and_controls(
             HitTarget::Button(ButtonId::CycleTheme),
         );
     }
-    cx = cx.saturating_add(theme_w).saturating_add(status_sep.width() as u16);
+    cx = cx
+        .saturating_add(theme_w)
+        .saturating_add(status_sep.width() as u16);
 
     let density_w = density_pill.width() as u16;
     if cx < content_rect.right() {
@@ -693,7 +699,9 @@ fn draw_stats_and_controls(
             HitTarget::Button(ButtonId::ToggleDensity),
         );
     }
-    cx = cx.saturating_add(density_w).saturating_add(status_sep.width() as u16);
+    cx = cx
+        .saturating_add(density_w)
+        .saturating_add(status_sep.width() as u16);
 
     let img_w = images_pill.width() as u16;
     if cx < content_rect.right() {
@@ -705,7 +713,9 @@ fn draw_stats_and_controls(
             HitTarget::Button(ButtonId::ToggleInlineImages),
         );
     }
-    cx = cx.saturating_add(img_w).saturating_add(status_sep.width() as u16);
+    cx = cx
+        .saturating_add(img_w)
+        .saturating_add(status_sep.width() as u16);
 
     let drawer_w = drawer_pill.width() as u16;
     if cx < content_rect.right() {
@@ -792,12 +802,8 @@ fn draw_stats_and_controls(
         }
         if pin_x < content_rect.right() {
             let clipped = pin_w.min(content_rect.right().saturating_sub(pin_x));
-            ui.hitmap.add_line(
-                pin_x,
-                row,
-                clipped,
-                HitTarget::Button(ButtonId::TogglePin),
-            );
+            ui.hitmap
+                .add_line(pin_x, row, clipped, HitTarget::Button(ButtonId::TogglePin));
         }
     }
 }
@@ -885,7 +891,12 @@ fn draw_projects(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState
         if row_lines == 2 && cursor_y + 1 < inner.bottom() {
             lines.push(Line::from(Span::styled(
                 truncate_width(
-                    &format!("{}{pin}[{}] {}", if is_sel { "▸ " } else { "  " }, proj.key, proj.name),
+                    &format!(
+                        "{}{pin}[{}] {}",
+                        if is_sel { "▸ " } else { "  " },
+                        proj.key,
+                        proj.name
+                    ),
                     w,
                 ),
                 style,
@@ -1016,7 +1027,12 @@ fn draw_spaces(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState) 
         if row_lines == 2 && cursor_y + 1 < inner.bottom() {
             lines.push(Line::from(Span::styled(
                 truncate_width(
-                    &format!("{}{pin}[{}] {}", if is_sel { "▸ " } else { "  " }, sp.key, sp.name),
+                    &format!(
+                        "{}{pin}[{}] {}",
+                        if is_sel { "▸ " } else { "  " },
+                        sp.key,
+                        sp.name
+                    ),
                     w,
                 ),
                 style,
@@ -1172,18 +1188,33 @@ mod tests {
             text.contains("Connected Sites & Accounts (1/2)"),
             "missing section header:\n{text}"
         );
-        assert!(text.contains("acme.atlassian.net"), "missing URL column:\n{text}");
+        assert!(
+            text.contains("acme.atlassian.net"),
+            "missing URL column:\n{text}"
+        );
         assert!(text.contains("Cloud OAuth"), "missing Auth column:\n{text}");
-        assert!(text.contains("Data Center"), "missing Deployment column:\n{text}");
+        assert!(
+            text.contains("Data Center"),
+            "missing Deployment column:\n{text}"
+        );
         assert!(text.contains("● On"), "missing enabled state:\n{text}");
         assert!(text.contains("○ Off"), "missing disabled state:\n{text}");
-        assert!(text.contains("Synced 2m ago"), "missing sync status:\n{text}");
+        assert!(
+            text.contains("Synced 2m ago"),
+            "missing sync status:\n{text}"
+        );
         assert!(
             text.contains("Ctrl+S switch site") && text.contains("atlassian login --oauth"),
             "missing site management hint:\n{text}"
         );
-        assert!(text.contains("Jira Projects (1)"), "missing projects:\n{text}");
-        assert!(text.contains("Confluence Spaces (1)"), "missing spaces:\n{text}");
+        assert!(
+            text.contains("Jira Projects (1)"),
+            "missing projects:\n{text}"
+        );
+        assert!(
+            text.contains("Confluence Spaces (1)"),
+            "missing spaces:\n{text}"
+        );
 
         // Narrow viewport + NoColor preset renders cleanly without panic
         ui.theme = Theme::detect(ThemePreset::NoColor);

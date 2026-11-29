@@ -260,8 +260,7 @@ pub fn open_file(path: &Path) -> Result<Storage> {
 }
 
 pub fn open_memory() -> Result<Storage> {
-    let conn =
-        Connection::open_in_memory().context("Failed to open in-memory SQLite database")?;
+    let conn = Connection::open_in_memory().context("Failed to open in-memory SQLite database")?;
     init_connection(&conn, true)?;
     Ok(Storage {
         conn: Arc::new(Mutex::new(conn)),
@@ -404,9 +403,9 @@ fn ensure_fts_rowid_aligned(conn: &Connection) -> Result<()> {
 
     if has_issues {
         let mut preserved: HashMap<(String, String), (String, String)> = HashMap::new();
-        if let Ok(mut stmt) = tx.prepare(
-            "SELECT site_id, issue_key, description_text, labels_text FROM issues_fts",
-        ) {
+        if let Ok(mut stmt) =
+            tx.prepare("SELECT site_id, issue_key, description_text, labels_text FROM issues_fts")
+        {
             if let Ok(rows) = stmt.query_map([], |row| {
                 Ok((
                     (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
@@ -492,9 +491,8 @@ fn ensure_fts_rowid_aligned(conn: &Connection) -> Result<()> {
         tx.execute("DELETE FROM pages_fts", [])
             .context("Failed to clear pages_fts for rowid alignment")?;
         let page_rows: Vec<(i64, String, String, String, String, String)> = {
-            let mut stmt = tx.prepare(
-                "SELECT rowid, site_id, id, space_key, title, body_markdown FROM pages",
-            )?;
+            let mut stmt = tx
+                .prepare("SELECT rowid, site_id, id, space_key, title, body_markdown FROM pages")?;
             let mapped = stmt.query_map([], |row| {
                 Ok((
                     row.get(0)?,
@@ -518,12 +516,7 @@ fn ensure_fts_rowid_aligned(conn: &Connection) -> Result<()> {
                 .cloned()
                 .unwrap_or(body_md);
             insert_stmt.execute(params![
-                rowid,
-                site_id,
-                page_id,
-                space_key,
-                title,
-                body_text,
+                rowid, site_id, page_id, space_key, title, body_text,
             ])?;
         }
     }
@@ -904,7 +897,9 @@ fn migrate_pages_fts_if_v1(conn: &Connection) -> Result<()> {
         } else {
             body_md
         };
-        insert_stmt.execute(params![rowid, site_id, page_id, space_key, title, body_text])?;
+        insert_stmt.execute(params![
+            rowid, site_id, page_id, space_key, title, body_text
+        ])?;
     }
 
     Ok(())
@@ -1313,7 +1308,9 @@ mod tests {
         assert_eq!(projects[0].key, "ENG");
         assert!(projects[0].pinned);
 
-        let boards = storage.list_boards_for_site(DEFAULT_SITE_ID, Some("ENG")).unwrap();
+        let boards = storage
+            .list_boards_for_site(DEFAULT_SITE_ID, Some("ENG"))
+            .unwrap();
         assert_eq!(boards.len(), 1);
         assert_eq!(boards[0].id, 1);
 
@@ -1328,7 +1325,9 @@ mod tests {
         assert_eq!(issues[0].key, "ENG-1");
         assert_eq!(issues[0].summary, "Legacy v1 issue");
 
-        let filters = storage.list_saved_filters_for_site(DEFAULT_SITE_ID).unwrap();
+        let filters = storage
+            .list_saved_filters_for_site(DEFAULT_SITE_ID)
+            .unwrap();
         assert!(filters.iter().any(|f| f.id == "custom_1" && !f.builtin));
         assert!(filters.iter().any(|f| f.id == "my_open" && f.builtin));
 

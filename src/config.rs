@@ -443,8 +443,7 @@ impl AppConfig {
             Self::default()
         };
 
-        if let Ok(url) = std::env::var("ATLASSIAN_SITE_URL")
-            .or_else(|_| std::env::var("JIRA_URL"))
+        if let Ok(url) = std::env::var("ATLASSIAN_SITE_URL").or_else(|_| std::env::var("JIRA_URL"))
         {
             if !url.trim().is_empty() {
                 cfg.site_url = normalize_base_url(&url);
@@ -453,8 +452,8 @@ impl AppConfig {
                 }
             }
         }
-        if let Ok(conf_url) = std::env::var("ATLASSIAN_CONFLUENCE_URL")
-            .or_else(|_| std::env::var("CONFLUENCE_URL"))
+        if let Ok(conf_url) =
+            std::env::var("ATLASSIAN_CONFLUENCE_URL").or_else(|_| std::env::var("CONFLUENCE_URL"))
         {
             if !conf_url.trim().is_empty() {
                 cfg.confluence_url = normalize_base_url(&conf_url);
@@ -692,7 +691,11 @@ impl AppConfig {
                     .is_none_or(|site| !site.id.eq_ignore_ascii_case(&found.id))
             })
             .unwrap_or(false);
-        Ok(if shadows { self.active_site.take() } else { None })
+        Ok(if shadows {
+            self.active_site.take()
+        } else {
+            None
+        })
     }
 
     /// The site scope of one request (MCP tool call, HTTP request). A per-call "site" wins:
@@ -726,26 +729,44 @@ impl AppConfig {
         if q.eq_ignore_ascii_case(current_site_id) {
             return Some(current_site_id.to_string());
         }
-        q.eq_ignore_ascii_case("default").then(|| "default".to_string())
+        q.eq_ignore_ascii_case("default")
+            .then(|| "default".to_string())
     }
 
     /// "unknown site 'x'; configured sites: a, b" (the error of a mistyped per-call site).
     pub fn unknown_site_message(&self, raw_site: &str) -> String {
         let ids: Vec<String> = self.effective_sites().into_iter().map(|s| s.id).collect();
         if ids.is_empty() {
-            format!("unknown site '{}'; no sites are configured", raw_site.trim())
+            format!(
+                "unknown site '{}'; no sites are configured",
+                raw_site.trim()
+            )
         } else {
-            format!("unknown site '{}'; configured sites: {}", raw_site.trim(), ids.join(", "))
+            format!(
+                "unknown site '{}'; configured sites: {}",
+                raw_site.trim(),
+                ids.join(", ")
+            )
         }
     }
 
     /// A write goes to exactly one site, so "site=all" is refused with the configured sites.
-    pub fn reject_all_sites_for_write(&self, raw_site: Option<&str>) -> std::result::Result<(), String> {
-        if raw_site.map(str::trim).is_some_and(|s| s.eq_ignore_ascii_case("all")) {
+    pub fn reject_all_sites_for_write(
+        &self,
+        raw_site: Option<&str>,
+    ) -> std::result::Result<(), String> {
+        if raw_site
+            .map(str::trim)
+            .is_some_and(|s| s.eq_ignore_ascii_case("all"))
+        {
             let ids: Vec<String> = self.effective_sites().into_iter().map(|s| s.id).collect();
             return Err(format!(
                 "site 'all' cannot be used for a write; name one site ({})",
-                if ids.is_empty() { "none configured".to_string() } else { ids.join(", ") }
+                if ids.is_empty() {
+                    "none configured".to_string()
+                } else {
+                    ids.join(", ")
+                }
             ));
         }
         Ok(())
@@ -843,10 +864,7 @@ impl AppConfig {
         if let Some(s) = sites.iter().find(|s| s.id.eq_ignore_ascii_case(q)) {
             return Some(s.clone());
         }
-        if let Some(s) = sites
-            .iter()
-            .find(|s| s.name.trim().eq_ignore_ascii_case(q))
-        {
+        if let Some(s) = sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(q)) {
             return Some(s.clone());
         }
         let norm_q = normalize_url_for_match(q);
@@ -856,14 +874,12 @@ impl AppConfig {
         }) {
             return Some(s.clone());
         }
-        sites
-            .into_iter()
-            .find(|s| {
-                s.cloud_id
-                    .as_deref()
-                    .map(str::trim)
-                    .is_some_and(|cid| cid.eq_ignore_ascii_case(q))
-            })
+        sites.into_iter().find(|s| {
+            s.cloud_id
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|cid| cid.eq_ignore_ascii_case(q))
+        })
     }
 
     /// Returns all enabled sites from [`Self::effective_sites`].
@@ -1007,8 +1023,8 @@ impl DraftStore {
     }
 
     pub fn save_to(&self, path: &Path) -> Result<()> {
-        let bytes = serde_json::to_vec_pretty(&self.drafts)
-            .context("Failed to serialize drafts")?;
+        let bytes =
+            serde_json::to_vec_pretty(&self.drafts).context("Failed to serialize drafts")?;
         write_atomic_0600(path, &bytes)
             .with_context(|| format!("Failed to save drafts file: {}", path.display()))
     }
@@ -1375,7 +1391,11 @@ mod tests {
         AppConfig {
             sites: vec![
                 lifecycle_site("acme", "https://acme.atlassian.net", DeploymentKind::Cloud),
-                lifecycle_site("corp", "https://jira.corp.example", DeploymentKind::DataCenter),
+                lifecycle_site(
+                    "corp",
+                    "https://jira.corp.example",
+                    DeploymentKind::DataCenter,
+                ),
             ],
             default_site: Some("acme".into()),
             site_url: "https://acme.atlassian.net".into(),
@@ -1420,8 +1440,16 @@ mod tests {
             ..AppConfig::default()
         };
         cfg.materialize_legacy_site();
-        cfg.upsert_site(lifecycle_site("acme", "https://acme.atlassian.net", DeploymentKind::Cloud));
-        let urls: Vec<String> = cfg.effective_sites().into_iter().map(|s| s.site_url).collect();
+        cfg.upsert_site(lifecycle_site(
+            "acme",
+            "https://acme.atlassian.net",
+            DeploymentKind::Cloud,
+        ));
+        let urls: Vec<String> = cfg
+            .effective_sites()
+            .into_iter()
+            .map(|s| s.site_url)
+            .collect();
         assert_eq!(urls.len(), 2, "{urls:?}");
         assert!(urls.contains(&"https://jira.corp.example".to_string()));
         assert!(urls.contains(&"https://acme.atlassian.net".to_string()));
@@ -1431,14 +1459,20 @@ mod tests {
             site_url: "https://jira.corp.example".into(),
             ..AppConfig::default()
         };
-        plain.upsert_site(lifecycle_site("acme", "https://acme.atlassian.net", DeploymentKind::Cloud));
+        plain.upsert_site(lifecycle_site(
+            "acme",
+            "https://acme.atlassian.net",
+            DeploymentKind::Cloud,
+        ));
         assert_eq!(plain.effective_sites().len(), 1);
     }
 
     #[test]
     fn sites_remove_uses_canonical_id_for_cache_delete() {
         let mut cfg = two_site_config();
-        let removed = cfg.remove_effective_site("ACME").expect("found case-insensitively");
+        let removed = cfg
+            .remove_effective_site("ACME")
+            .expect("found case-insensitively");
         assert_eq!(removed.id, "acme", "the cache is keyed by the canonical id");
         assert!(cfg.default_site.is_none());
         // The legacy mirror no longer names the removed site.
@@ -1449,7 +1483,11 @@ mod tests {
     #[test]
     fn removing_last_site_clears_legacy_urls() {
         let mut cfg = AppConfig {
-            sites: vec![lifecycle_site("corp", "https://jira.corp.example", DeploymentKind::DataCenter)],
+            sites: vec![lifecycle_site(
+                "corp",
+                "https://jira.corp.example",
+                DeploymentKind::DataCenter,
+            )],
             site_url: "https://jira.corp.example".into(),
             confluence_url: "https://wiki.corp.example".into(),
             default_site: Some("corp".into()),
@@ -1458,10 +1496,12 @@ mod tests {
         };
         cfg.remove_effective_site("corp").unwrap();
         assert!(cfg.site_url.is_empty() && cfg.confluence_url.is_empty());
-        assert!(cfg.effective_sites().is_empty(), "no implicit 'default' site comes back");
+        assert!(
+            cfg.effective_sites().is_empty(),
+            "no implicit 'default' site comes back"
+        );
         assert!(cfg.default_site.is_none() && cfg.active_site.is_none());
     }
-
 
     #[test]
     fn density_mode_toggle_and_labels() {
@@ -1550,7 +1590,11 @@ mod tests {
 
         // Partial legacy TOML without new fields falls back to defaults cleanly
         let legacy_path = dir.path().join("legacy.toml");
-        fs::write(&legacy_path, "site_url = \"https://example.atlassian.net\"\n").unwrap();
+        fs::write(
+            &legacy_path,
+            "site_url = \"https://example.atlassian.net\"\n",
+        )
+        .unwrap();
         let legacy = AppConfig::load_from(&legacy_path).unwrap();
         assert_eq!(legacy.theme, ThemePreset::Auto);
         assert_eq!(legacy.density, DensityMode::Cozy);
@@ -1607,7 +1651,10 @@ mod tests {
             "jira-company-com-8443"
         );
         assert_eq!(slugify_site_id("Acme Corp (Prod)"), "acme-corp-prod");
-        assert_eq!(slugify_site_id("side-project.atlassian.net"), "side-project");
+        assert_eq!(
+            slugify_site_id("side-project.atlassian.net"),
+            "side-project"
+        );
         assert_eq!(slugify_site_id("   "), "site");
     }
 
@@ -1830,7 +1877,11 @@ scopes = []
                 .join("profile")
         );
 
-        let via_dotdot = real_sub.join("..").join("real").join("deep").join("nonexistent");
+        let via_dotdot = real_sub
+            .join("..")
+            .join("real")
+            .join("deep")
+            .join("nonexistent");
         assert_eq!(
             canonicalize_existing_ancestor(&via_dotdot),
             fs::canonicalize(&real_sub)
@@ -1930,8 +1981,7 @@ scopes = []
                 match std::os::windows::fs::symlink_file(&real_cfg, &linked_cfg) {
                     Ok(()) => {
                         std::os::windows::fs::symlink_file(&real_creds, &linked_creds).unwrap();
-                        std::os::windows::fs::symlink_file(&missing_target, &dangling_cfg)
-                            .unwrap();
+                        std::os::windows::fs::symlink_file(&missing_target, &dangling_cfg).unwrap();
                         true
                     }
                     Err(e) if e.raw_os_error() == Some(1314) => false,
@@ -1970,7 +2020,8 @@ scopes = []
         // `write_atomic` also classifies `credentials.json` as 0600 secret and refuses symlink.
         let auto_secret_err = write_atomic(&linked_creds, b"{\"secret\":2}").unwrap_err();
         assert!(
-            format!("{auto_secret_err:#}").contains("Refusing to write secret file through symlink"),
+            format!("{auto_secret_err:#}")
+                .contains("Refusing to write secret file through symlink"),
             "unexpected error: {auto_secret_err:#}"
         );
     }

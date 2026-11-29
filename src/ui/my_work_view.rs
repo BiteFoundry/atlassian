@@ -215,13 +215,7 @@ fn draw_my_issues(
 
     let mut lines = Vec::new();
     let mut cursor_y = inner.y;
-    for (vis_idx, issue) in app
-        .my_issues
-        .iter()
-        .skip(start)
-        .take(max_items)
-        .enumerate()
-    {
+    for (vis_idx, issue) in app.my_issues.iter().skip(start).take(max_items).enumerate() {
         let abs_idx = start + vis_idx;
         let is_sel = abs_idx == sel;
         let row_style = if active && is_sel {
@@ -263,8 +257,12 @@ fn draw_my_issues(
                 truncate_width(&format!("    {}", issue.summary), w),
                 row_style,
             )));
-            ui.hitmap
-                .add_line(inner.x, cursor_y, inner.width, HitTarget::MyWorkIssue(abs_idx));
+            ui.hitmap.add_line(
+                inner.x,
+                cursor_y,
+                inner.width,
+                HitTarget::MyWorkIssue(abs_idx),
+            );
             ui.hitmap.add_line(
                 inner.x,
                 cursor_y + 1,
@@ -293,8 +291,12 @@ fn draw_my_issues(
                 row_style,
             ));
             lines.push(Line::from(row_spans));
-            ui.hitmap
-                .add_line(inner.x, cursor_y, inner.width, HitTarget::MyWorkIssue(abs_idx));
+            ui.hitmap.add_line(
+                inner.x,
+                cursor_y,
+                inner.width,
+                HitTarget::MyWorkIssue(abs_idx),
+            );
             cursor_y += 1;
         }
     }
@@ -423,10 +425,7 @@ fn draw_recent_pages(
                 top_spans.push(pill);
                 top_spans.push(Span::styled(" ", row_style));
             }
-            top_spans.push(Span::styled(
-                format!("{meta} "),
-                teal_bold.patch(row_style),
-            ));
+            top_spans.push(Span::styled(format!("{meta} "), teal_bold.patch(row_style)));
             top_spans.push(Span::styled(
                 truncate_width(&page.updated_at, w.saturating_sub(meta.len() + pill_w + 4)),
                 theme.muted_style().patch(row_style),
@@ -436,8 +435,12 @@ fn draw_recent_pages(
                 truncate_width(&format!("    {}", page.title), w),
                 row_style,
             )));
-            ui.hitmap
-                .add_line(inner.x, cursor_y, inner.width, HitTarget::MyWorkPage(abs_idx));
+            ui.hitmap.add_line(
+                inner.x,
+                cursor_y,
+                inner.width,
+                HitTarget::MyWorkPage(abs_idx),
+            );
             ui.hitmap.add_line(
                 inner.x,
                 cursor_y + 1,
@@ -452,17 +455,18 @@ fn draw_recent_pages(
                 row_spans.push(pill);
                 row_spans.push(Span::styled(" ", row_style));
             }
-            row_spans.push(Span::styled(
-                format!("{meta} "),
-                teal_bold.patch(row_style),
-            ));
+            row_spans.push(Span::styled(format!("{meta} "), teal_bold.patch(row_style)));
             row_spans.push(Span::styled(
                 truncate_width(&page.title, title_budget),
                 row_style,
             ));
             lines.push(Line::from(row_spans));
-            ui.hitmap
-                .add_line(inner.x, cursor_y, inner.width, HitTarget::MyWorkPage(abs_idx));
+            ui.hitmap.add_line(
+                inner.x,
+                cursor_y,
+                inner.width,
+                HitTarget::MyWorkPage(abs_idx),
+            );
             cursor_y += 1;
         }
     }
@@ -557,7 +561,10 @@ mod tests {
     #[test]
     fn format_scope_badge_defaults_to_all_sites_or_single_site() {
         let theme = Theme::midnight_dark();
-        assert_eq!(format_scope_badge(None, &theme).content.as_ref(), " All Sites ");
+        assert_eq!(
+            format_scope_badge(None, &theme).content.as_ref(),
+            " All Sites "
+        );
         assert_eq!(
             format_scope_badge(Some("  "), &theme).content.as_ref(),
             " All Sites "
@@ -591,9 +598,15 @@ mod tests {
             .iter()
             .map(|c| c.symbol())
             .collect();
-        assert!(text.contains("All Sites"), "missing All Sites header badge:\n{text}");
+        assert!(
+            text.contains("All Sites"),
+            "missing All Sites header badge:\n{text}"
+        );
         assert!(text.contains("[acme]"), "missing [acme] pill:\n{text}");
-        assert!(text.contains("[corp-dc]"), "missing [corp-dc] pill:\n{text}");
+        assert!(
+            text.contains("[corp-dc]"),
+            "missing [corp-dc] pill:\n{text}"
+        );
         assert!(text.contains("ENG-101"));
         assert!(text.contains("Federation Runbook"));
 

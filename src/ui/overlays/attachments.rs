@@ -87,7 +87,13 @@ impl AttachmentRow {
             .filter(|a| !a.trim().is_empty())
             .map(|a| format!(" · {a}"))
             .unwrap_or_default();
-        format!("{} {}{}{}", self.icon(), self.filename, size_suffix, author_suffix)
+        format!(
+            "{} {}{}{}",
+            self.icon(),
+            self.filename,
+            size_suffix,
+            author_suffix
+        )
     }
 }
 
@@ -383,8 +389,8 @@ impl AttachmentsOverlay {
                     _ => String::new(),
                 };
                 let icon = row.icon();
-                let name_budget = (inner.width as usize)
-                    .saturating_sub(prefix.len() + icon.len() + 2);
+                let name_budget =
+                    (inner.width as usize).saturating_sub(prefix.len() + icon.len() + 2);
                 let body = truncate_width(&format!("{}{}", row.filename, meta), name_budget);
 
                 let line = Line::from(vec![
@@ -392,10 +398,7 @@ impl AttachmentsOverlay {
                     Span::styled(icon, badge_style),
                     Span::styled(format!(" {body}"), row_style),
                 ]);
-                frame.render_widget(
-                    Paragraph::new(line),
-                    Rect::new(inner.x, y, inner.width, 1),
-                );
+                frame.render_widget(Paragraph::new(line), Rect::new(inner.x, y, inner.width, 1));
                 hitmap.add_line(inner.x, y, inner.width, HitTarget::OverlayItem(index));
             }
         }
@@ -409,7 +412,10 @@ impl AttachmentsOverlay {
             } else {
                 Span::styled(
                     truncate_width(
-                        &format!(" Downloads: {}", app.config.resolved_download_dir().display()),
+                        &format!(
+                            " Downloads: {}",
+                            app.config.resolved_download_dir().display()
+                        ),
                         inner.width as usize,
                     ),
                     theme.muted_style(),
@@ -426,9 +432,21 @@ impl AttachmentsOverlay {
             frame,
             Rect::new(inner.x, hint_y, inner.width, 1),
             &[
-                ("[d] Download", ButtonId::DownloadAttachment, modal_pill_primary(theme)),
-                ("[u] Upload", ButtonId::UploadAttachment, modal_pill_secondary(theme)),
-                ("[o] Browser", ButtonId::OpenBrowser, modal_pill_secondary(theme)),
+                (
+                    "[d] Download",
+                    ButtonId::DownloadAttachment,
+                    modal_pill_primary(theme),
+                ),
+                (
+                    "[u] Upload",
+                    ButtonId::UploadAttachment,
+                    modal_pill_secondary(theme),
+                ),
+                (
+                    "[o] Browser",
+                    ButtonId::OpenBrowser,
+                    modal_pill_secondary(theme),
+                ),
             ],
             Some("· Enter/v preview · Esc close"),
             theme,

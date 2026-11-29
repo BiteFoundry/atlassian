@@ -239,7 +239,11 @@ impl CommentOverlay {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints(if has_err {
-                vec![Constraint::Min(1), Constraint::Length(1), Constraint::Length(1)]
+                vec![
+                    Constraint::Min(1),
+                    Constraint::Length(1),
+                    Constraint::Length(1),
+                ]
             } else {
                 vec![Constraint::Min(1), Constraint::Length(1)]
             })
@@ -251,14 +255,16 @@ impl CommentOverlay {
 
         let view_h = body_area.height as usize;
         let initial_w = body_area.width.max(4) as usize;
-        let (wrapped_check, _) = wrap_text_with_cursor_line(&self.body.text, self.body.cursor, initial_w);
+        let (wrapped_check, _) =
+            wrap_text_with_cursor_line(&self.body.text, self.body.cursor, initial_w);
         let show_scrollbar = wrapped_check.len() > view_h && body_area.width > 2;
         let text_w = if show_scrollbar {
             body_area.width.saturating_sub(1).max(4) as usize
         } else {
             initial_w
         };
-        let (wrapped, cursor_line) = wrap_text_with_cursor_line(&self.body.text, self.body.cursor, text_w);
+        let (wrapped, cursor_line) =
+            wrap_text_with_cursor_line(&self.body.text, self.body.cursor, text_w);
         let total_lines = wrapped.len();
         let max_scroll = total_lines.saturating_sub(view_h) as u16;
         self.body_max_scroll = Some(max_scroll);
@@ -278,7 +284,12 @@ impl CommentOverlay {
             last.spans.push(Span::styled("▏", theme.accent_style()));
         }
         let text_area = if show_scrollbar {
-            Rect::new(body_area.x, body_area.y, body_area.width.saturating_sub(1), body_area.height)
+            Rect::new(
+                body_area.x,
+                body_area.y,
+                body_area.width.saturating_sub(1),
+                body_area.height,
+            )
         } else {
             body_area
         };
@@ -320,9 +331,21 @@ impl CommentOverlay {
             frame,
             btn_area,
             &[
-                ("[Ctrl+S] Submit", ButtonId::OverlaySubmit, modal_pill_primary(theme)),
-                ("[Ctrl+E] $EDITOR", ButtonId::OverlayExternalEditor, modal_pill_secondary(theme)),
-                ("[Esc] Cancel", ButtonId::OverlayCancel, modal_pill_muted(theme)),
+                (
+                    "[Ctrl+S] Submit",
+                    ButtonId::OverlaySubmit,
+                    modal_pill_primary(theme),
+                ),
+                (
+                    "[Ctrl+E] $EDITOR",
+                    ButtonId::OverlayExternalEditor,
+                    modal_pill_secondary(theme),
+                ),
+                (
+                    "[Esc] Cancel",
+                    ButtonId::OverlayCancel,
+                    modal_pill_muted(theme),
+                ),
             ],
             Some("· Shift+Enter newline · Ctrl+V paste"),
             theme,
@@ -341,7 +364,10 @@ mod tests {
         assert_eq!(issue_comment.draft_key(), "comment:issue:PROJ-9");
         assert!(!issue_comment.has_unsent_content());
 
-        assert_eq!(issue_comment.handle(&Action::Submit), OverlayOutcome::Handled);
+        assert_eq!(
+            issue_comment.handle(&Action::Submit),
+            OverlayOutcome::Handled
+        );
         assert!(issue_comment.error.is_some());
 
         issue_comment.handle(&Action::Paste("Looks good to me!".into()));

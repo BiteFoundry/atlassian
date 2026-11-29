@@ -62,7 +62,12 @@ pub struct ConfluenceCli {
 #[derive(clap::Args, Debug)]
 pub struct EditBodyArgs {
     /// Replace the entire body with Markdown
-    #[arg(short = 'b', long, allow_hyphen_values = true, conflicts_with = "body_file")]
+    #[arg(
+        short = 'b',
+        long,
+        allow_hyphen_values = true,
+        conflicts_with = "body_file"
+    )]
     pub(super) body: Option<String>,
     /// Replace the entire body from a Markdown file
     #[arg(long = "body-file")]
@@ -228,7 +233,6 @@ pub enum DaemonCommand {
     /// Run the background sync daemon in the foreground
     Run,
 }
-
 
 /// Commands shared identically across both `atlassian` (Jira-first) and `conf` (Confluence-first) personas.
 #[derive(Subcommand, Debug)]
@@ -651,7 +655,12 @@ pub enum JiraSubcommand {
         #[arg(short = 'f', long, requires = "json", conflicts_with = "compact")]
         full: bool,
         /// Comma-separated omitted standard fields, customfield_<id>, or custom field display names
-        #[arg(long = "fields", value_delimiter = ',', requires = "json", conflicts_with = "full")]
+        #[arg(
+            long = "fields",
+            value_delimiter = ',',
+            requires = "json",
+            conflicts_with = "full"
+        )]
         fields: Vec<String>,
     },
     /// Create a new Jira issue
@@ -885,4 +894,3 @@ pub enum ConfluenceWorkflow {
         json: bool,
     },
 }
-

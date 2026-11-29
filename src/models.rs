@@ -421,10 +421,12 @@ impl IssueDetail {
         let custom_field_summaries: Vec<serde_json::Value> = self
             .custom_fields
             .iter()
-            .map(|(id, cf)| match cf.name.as_deref().filter(|s| !s.trim().is_empty()) {
-                Some(name) => serde_json::json!({ "id": id, "name": name }),
-                None => serde_json::json!({ "id": id }),
-            })
+            .map(
+                |(id, cf)| match cf.name.as_deref().filter(|s| !s.trim().is_empty()) {
+                    Some(name) => serde_json::json!({ "id": id, "name": name }),
+                    None => serde_json::json!({ "id": id }),
+                },
+            )
             .collect();
         serde_json::json!({
             "key": self.summary.key,
@@ -455,8 +457,7 @@ impl IssueDetail {
         let mut incomplete_out: Vec<String> = Vec::new();
 
         let mut push_incomplete = |col: &str| {
-            if self.incomplete.iter().any(|n| n == col)
-                && !incomplete_out.iter().any(|n| n == col)
+            if self.incomplete.iter().any(|n| n == col) && !incomplete_out.iter().any(|n| n == col)
             {
                 incomplete_out.push(col.to_string());
             }
@@ -476,29 +477,68 @@ impl IssueDetail {
             let matched_standard = match stripped {
                 "id" => Some(("summary.id", serde_json::json!(self.summary.id))),
                 "key" => Some(("key", serde_json::json!(self.summary.key))),
-                "project_key" => Some(("summary.project_key", serde_json::json!(self.summary.project_key))),
+                "project_key" => Some((
+                    "summary.project_key",
+                    serde_json::json!(self.summary.project_key),
+                )),
                 "summary" => Some(("summary", serde_json::json!(self.summary.summary))),
                 "status" => Some(("status", serde_json::json!(self.summary.status))),
                 "priority" => Some(("summary.priority", serde_json::json!(self.summary.priority))),
-                "issue_type" => Some(("summary.issue_type", serde_json::json!(self.summary.issue_type))),
+                "issue_type" => Some((
+                    "summary.issue_type",
+                    serde_json::json!(self.summary.issue_type),
+                )),
                 "assignee" => Some(("summary.assignee", serde_json::json!(self.summary.assignee))),
                 "reporter" => Some(("summary.reporter", serde_json::json!(self.summary.reporter))),
-                "parent_key" => Some(("summary.parent_key", serde_json::json!(self.summary.parent_key))),
-                "parent_summary" => Some(("summary.parent_summary", serde_json::json!(self.summary.parent_summary))),
+                "parent_key" => Some((
+                    "summary.parent_key",
+                    serde_json::json!(self.summary.parent_key),
+                )),
+                "parent_summary" => Some((
+                    "summary.parent_summary",
+                    serde_json::json!(self.summary.parent_summary),
+                )),
                 "labels" => Some(("labels", serde_json::json!(self.summary.labels))),
-                "story_points" => Some(("summary.story_points", serde_json::json!(self.summary.story_points))),
-                "sprint_id" => Some(("summary.sprint_id", serde_json::json!(self.summary.sprint_id))),
-                "sprint_name" => Some(("summary.sprint_name", serde_json::json!(self.summary.sprint_name))),
-                "comment_count" => Some(("summary.comment_count", serde_json::json!(self.summary.comment_count))),
-                "attachment_count" => Some(("summary.attachment_count", serde_json::json!(self.summary.attachment_count))),
-                "created_at" => Some(("summary.created_at", serde_json::json!(self.summary.created_at))),
-                "updated_at" => Some(("summary.updated_at", serde_json::json!(self.summary.updated_at))),
+                "story_points" => Some((
+                    "summary.story_points",
+                    serde_json::json!(self.summary.story_points),
+                )),
+                "sprint_id" => Some((
+                    "summary.sprint_id",
+                    serde_json::json!(self.summary.sprint_id),
+                )),
+                "sprint_name" => Some((
+                    "summary.sprint_name",
+                    serde_json::json!(self.summary.sprint_name),
+                )),
+                "comment_count" => Some((
+                    "summary.comment_count",
+                    serde_json::json!(self.summary.comment_count),
+                )),
+                "attachment_count" => Some((
+                    "summary.attachment_count",
+                    serde_json::json!(self.summary.attachment_count),
+                )),
+                "created_at" => Some((
+                    "summary.created_at",
+                    serde_json::json!(self.summary.created_at),
+                )),
+                "updated_at" => Some((
+                    "summary.updated_at",
+                    serde_json::json!(self.summary.updated_at),
+                )),
                 "web_url" => Some(("summary.web_url", serde_json::json!(self.summary.web_url))),
-                "description_markdown" | "description" => {
-                    Some(("description_markdown", serde_json::json!(self.description_markdown)))
+                "description_markdown" | "description" => Some((
+                    "description_markdown",
+                    serde_json::json!(self.description_markdown),
+                )),
+                "description_raw" => {
+                    Some(("description_raw", serde_json::json!(self.description_raw)))
                 }
-                "description_raw" => Some(("description_raw", serde_json::json!(self.description_raw))),
-                "description_blocks" => Some(("description_blocks", serde_json::json!(self.description_blocks))),
+                "description_blocks" => Some((
+                    "description_blocks",
+                    serde_json::json!(self.description_blocks),
+                )),
                 "fix_versions" => Some(("fix_versions", serde_json::json!(self.fix_versions))),
                 "components" => Some(("components", serde_json::json!(self.components))),
                 "subtasks" => Some(("subtasks", serde_json::json!(self.subtasks))),
@@ -848,14 +888,8 @@ pub struct UpdateCheckResult {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OpenItemTarget {
-    JiraIssue {
-        site_id: String,
-        key: String,
-    },
-    ConfluencePage {
-        site_id: String,
-        page_id: String,
-    },
+    JiraIssue { site_id: String, key: String },
+    ConfluencePage { site_id: String, page_id: String },
 }
 
 impl OpenItemTarget {
@@ -1002,11 +1036,7 @@ pub struct FederatedBoard {
 }
 
 impl FederatedBoard {
-    pub fn new(
-        site_id: impl Into<String>,
-        site_name: Option<String>,
-        board: BoardSummary,
-    ) -> Self {
+    pub fn new(site_id: impl Into<String>, site_name: Option<String>, board: BoardSummary) -> Self {
         Self {
             site_id: site_id.into(),
             site_name,
@@ -1027,11 +1057,7 @@ pub struct FederatedIssue {
 }
 
 impl FederatedIssue {
-    pub fn new(
-        site_id: impl Into<String>,
-        site_name: Option<String>,
-        issue: IssueSummary,
-    ) -> Self {
+    pub fn new(site_id: impl Into<String>, site_name: Option<String>, issue: IssueSummary) -> Self {
         Self {
             site_id: site_id.into(),
             site_name,
@@ -1052,11 +1078,7 @@ pub struct FederatedSpace {
 }
 
 impl FederatedSpace {
-    pub fn new(
-        site_id: impl Into<String>,
-        site_name: Option<String>,
-        space: SpaceSummary,
-    ) -> Self {
+    pub fn new(site_id: impl Into<String>, site_name: Option<String>, space: SpaceSummary) -> Self {
         Self {
             site_id: site_id.into(),
             site_name,
@@ -1077,11 +1099,7 @@ pub struct FederatedPage {
 }
 
 impl FederatedPage {
-    pub fn new(
-        site_id: impl Into<String>,
-        site_name: Option<String>,
-        page: PageSummary,
-    ) -> Self {
+    pub fn new(site_id: impl Into<String>, site_name: Option<String>, page: PageSummary) -> Self {
         Self {
             site_id: site_id.into(),
             site_name,
@@ -1264,7 +1282,10 @@ mod tests {
             serde_json::json!(ISSUE_COMPACT_OMITTED_FIELDS)
         );
         let full = issue.output(false);
-        assert_eq!(full["incomplete"], serde_json::json!(["linked_pages", "comments"]));
+        assert_eq!(
+            full["incomplete"],
+            serde_json::json!(["linked_pages", "comments"])
+        );
 
         let clean_issue = IssueDetail {
             incomplete: Vec::new(),
@@ -1308,7 +1329,10 @@ mod tests {
             page_compact["omitted"]["fields"],
             serde_json::json!(PAGE_COMPACT_OMITTED_FIELDS)
         );
-        assert_eq!(page.output(false)["incomplete"], serde_json::json!(["labels"]));
+        assert_eq!(
+            page.output(false)["incomplete"],
+            serde_json::json!(["labels"])
+        );
 
         let clean_page = PageDetail {
             incomplete: Vec::new(),

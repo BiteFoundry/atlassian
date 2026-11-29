@@ -150,17 +150,52 @@ async fn regression_atlassian_bug_02_tree_preservation_and_controls() {
     let dc_profile = tempfile::tempdir().unwrap();
 
     // Detail -> Child listing -> CQL search -> Space root listing
-    let (ok, _, err) = run_cli(&bin, &dc_profile, &dc_url, false, &["wiki", "view", "101", "--json", "--full"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &dc_profile,
+        &dc_url,
+        false,
+        &["wiki", "view", "101", "--json", "--full"],
+    )
+    .await;
     assert!(ok, "DC view 101 failed: {err}");
-    let (ok, children_live, err) = run_cli(&bin, &dc_profile, &dc_url, false, &["wiki", "pages", "--parent", "100", "--json"]).await;
+    let (ok, children_live, err) = run_cli(
+        &bin,
+        &dc_profile,
+        &dc_url,
+        false,
+        &["wiki", "pages", "--parent", "100", "--json"],
+    )
+    .await;
     assert!(ok, "DC child list failed: {err}");
     assert_eq!(children_live["pages"][0]["parent_id"], "100");
-    let (ok, _, err) = run_cli(&bin, &dc_profile, &dc_url, false, &["wiki", "search", "DC Child", "--remote", "--json"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &dc_profile,
+        &dc_url,
+        false,
+        &["wiki", "search", "DC Child", "--remote", "--json"],
+    )
+    .await;
     assert!(ok, "DC search failed: {err}");
-    let (ok, _, err) = run_cli(&bin, &dc_profile, &dc_url, false, &["wiki", "pages", "ENG", "--json"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &dc_profile,
+        &dc_url,
+        false,
+        &["wiki", "pages", "ENG", "--json"],
+    )
+    .await;
     assert!(ok, "DC space pages failed: {err}");
 
-    let (ok, dc_children_off, err) = run_cli(&bin, &dc_profile, &dc_url, false, &["wiki", "pages", "--parent", "100", "--offline", "--json"]).await;
+    let (ok, dc_children_off, err) = run_cli(
+        &bin,
+        &dc_profile,
+        &dc_url,
+        false,
+        &["wiki", "pages", "--parent", "100", "--offline", "--json"],
+    )
+    .await;
     assert!(ok, "DC offline children failed: {err}");
     let dc_child_ids: Vec<&str> = dc_children_off["pages"]
         .as_array()
@@ -168,15 +203,24 @@ async fn regression_atlassian_bug_02_tree_preservation_and_controls() {
         .iter()
         .filter_map(|p| p["id"].as_str())
         .collect();
-    assert_eq!(dc_child_ids, vec!["101"], "DC child 101 must remain under parent 100 once");
-    let (ok, dc_view_off, err) = run_cli(&bin, &dc_profile, &dc_url, false, &["wiki", "view", "101", "--offline", "--json", "--full"]).await;
-    assert!(ok, "DC offline view 101 failed after space listing: {err}");
-    assert!(
-        dc_view_off["page"]["body_markdown"]
-            .as_str()
-            .unwrap()
-            .contains("DC v3 child body")
+    assert_eq!(
+        dc_child_ids,
+        vec!["101"],
+        "DC child 101 must remain under parent 100 once"
     );
+    let (ok, dc_view_off, err) = run_cli(
+        &bin,
+        &dc_profile,
+        &dc_url,
+        false,
+        &["wiki", "view", "101", "--offline", "--json", "--full"],
+    )
+    .await;
+    assert!(ok, "DC offline view 101 failed after space listing: {err}");
+    assert!(dc_view_off["page"]["body_markdown"]
+        .as_str()
+        .unwrap()
+        .contains("DC v3 child body"));
     dc_srv.abort();
 
     // ---------------- Case 2 & 3: Cloud v1, Uncached Cloud child, and Controls ----------------
@@ -318,39 +362,118 @@ async fn regression_atlassian_bug_02_tree_preservation_and_controls() {
     let cloud_profile = tempfile::tempdir().unwrap();
 
     // Cloud v1 (101) cached via detail; 102 stays uncached before child listing
-    let (ok, _, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "view", "101", "--json", "--full"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "view", "101", "--json", "--full"],
+    )
+    .await;
     assert!(ok, "Cloud view 101 failed: {err}");
-    let (ok, cloud_children_live, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "pages", "--parent", "100", "--json"]).await;
+    let (ok, cloud_children_live, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "pages", "--parent", "100", "--json"],
+    )
+    .await;
     assert!(ok, "Cloud child list failed: {err}");
     assert_eq!(cloud_children_live["pages"][0]["parent_id"], "100");
     assert_eq!(cloud_children_live["pages"][1]["parent_id"], "100");
-    let (ok, _, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "search", "Cloud Child", "--remote", "--json"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "search", "Cloud Child", "--remote", "--json"],
+    )
+    .await;
     assert!(ok, "Cloud search failed: {err}");
-    let (ok, _, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "pages", "ENG", "--json"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "pages", "ENG", "--json"],
+    )
+    .await;
     assert!(ok, "Cloud space pages failed: {err}");
 
-    let (ok, cloud_children_off, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "pages", "--parent", "100", "--offline", "--json"]).await;
+    let (ok, cloud_children_off, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "pages", "--parent", "100", "--offline", "--json"],
+    )
+    .await;
     assert!(ok, "Cloud offline children failed: {err}");
     let child_pages = cloud_children_off["pages"].as_array().unwrap();
-    let child_ids: Vec<&str> = child_pages.iter().filter_map(|p| p["id"].as_str()).collect();
-    assert_eq!(child_ids, vec!["101", "102"], "both cached v1 (101) and uncached (102) must remain once under 100");
-    assert!(child_pages.iter().all(|p| p["space_key"] == "ENG"), "space_key preserved/filled: {child_pages:?}");
+    let child_ids: Vec<&str> = child_pages
+        .iter()
+        .filter_map(|p| p["id"].as_str())
+        .collect();
+    assert_eq!(
+        child_ids,
+        vec!["101", "102"],
+        "both cached v1 (101) and uncached (102) must remain once under 100"
+    );
+    assert!(
+        child_pages.iter().all(|p| p["space_key"] == "ENG"),
+        "space_key preserved/filled: {child_pages:?}"
+    );
 
-    let (ok, cloud_view_off, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "view", "101", "--offline", "--json", "--full"]).await;
+    let (ok, cloud_view_off, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "view", "101", "--offline", "--json", "--full"],
+    )
+    .await;
     assert!(ok, "Cloud offline view 101 failed: {err}");
-    assert!(cloud_view_off["page"]["body_markdown"].as_str().unwrap().contains("Cloud v1 child body"));
+    assert!(cloud_view_off["page"]["body_markdown"]
+        .as_str()
+        .unwrap()
+        .contains("Cloud v1 child body"));
 
     // Control 1: Cloud v3 latest body is not replaced or downgraded by stale v1 summary
-    let (ok, _, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "view", "103", "--json", "--full"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "view", "103", "--json", "--full"],
+    )
+    .await;
     assert!(ok, "Cloud view 103 failed: {err}");
     cloud_state.lock().unwrap().cloud_stale_103_summary = true;
-    let (ok, _, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "search", "Cloud Child", "--remote", "--json"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "search", "Cloud Child", "--remote", "--json"],
+    )
+    .await;
     assert!(ok, "Cloud search with stale 103 failed: {err}");
-    let (ok, v3_off, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "view", "103", "--offline", "--json", "--full"]).await;
+    let (ok, v3_off, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "view", "103", "--offline", "--json", "--full"],
+    )
+    .await;
     assert!(ok, "Cloud offline view 103 failed: {err}");
     assert_eq!(v3_off["page"]["summary"]["version_number"], 3);
     assert_eq!(v3_off["page"]["summary"]["title"], "Cloud Child v3");
-    assert!(v3_off["page"]["body_markdown"].as_str().unwrap().contains("Cloud v3 latest body"));
+    assert!(v3_off["page"]["body_markdown"]
+        .as_str()
+        .unwrap()
+        .contains("Cloud v3 latest body"));
 
     // Control 2: Real detail updates hierarchy when page moves to another parent and then to root
     {
@@ -358,9 +481,23 @@ async fn regression_atlassian_bug_02_tree_preservation_and_controls() {
         g.cloud_page_101_parent = Some("200".to_string());
         g.cloud_page_101_version = 2;
     }
-    let (ok, _, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "view", "101", "--json", "--full"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "view", "101", "--json", "--full"],
+    )
+    .await;
     assert!(ok, "Cloud view 101 after parent change failed: {err}");
-    let (ok, under_200, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "pages", "--parent", "200", "--offline", "--json"]).await;
+    let (ok, under_200, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "pages", "--parent", "200", "--offline", "--json"],
+    )
+    .await;
     assert!(ok, "offline children under 200 failed: {err}");
     assert_eq!(under_200["pages"].as_array().unwrap().len(), 1);
     assert_eq!(under_200["pages"][0]["id"], "101");
@@ -372,16 +509,47 @@ async fn regression_atlassian_bug_02_tree_preservation_and_controls() {
         // Also remove root 105 from space roots to verify complete-scope pruning still deletes removed roots
         g.cloud_roots = vec!["100".to_string(), "101".to_string()];
     }
-    let (ok, _, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "view", "101", "--json", "--full"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "view", "101", "--json", "--full"],
+    )
+    .await;
     assert!(ok, "Cloud view 101 after move to root failed: {err}");
-    let (ok, under_200_after, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "pages", "--parent", "200", "--offline", "--json"]).await;
-    assert!(ok, "offline children under 200 after move to root failed: {err}");
+    let (ok, under_200_after, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "pages", "--parent", "200", "--offline", "--json"],
+    )
+    .await;
+    assert!(
+        ok,
+        "offline children under 200 after move to root failed: {err}"
+    );
     assert!(under_200_after["pages"].as_array().unwrap().is_empty());
 
     // Control 3: Complete-scope prune deletes removed root 105 while keeping 100 & 101
-    let (ok, _, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "pages", "ENG", "--json"]).await;
+    let (ok, _, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "pages", "ENG", "--json"],
+    )
+    .await;
     assert!(ok, "Cloud space pages prune check failed: {err}");
-    let (ok, roots_off, err) = run_cli(&bin, &cloud_profile, &cloud_url, true, &["wiki", "pages", "ENG", "--offline", "--json"]).await;
+    let (ok, roots_off, err) = run_cli(
+        &bin,
+        &cloud_profile,
+        &cloud_url,
+        true,
+        &["wiki", "pages", "ENG", "--offline", "--json"],
+    )
+    .await;
     assert!(ok, "Cloud offline roots failed: {err}");
     let mut root_ids: Vec<&str> = roots_off["pages"]
         .as_array()
@@ -390,7 +558,11 @@ async fn regression_atlassian_bug_02_tree_preservation_and_controls() {
         .filter_map(|p| p["id"].as_str())
         .collect();
     root_ids.sort();
-    assert_eq!(root_ids, vec!["100", "101"], "removed root 105 should be pruned while 100 and moved root 101 stay");
+    assert_eq!(
+        root_ids,
+        vec!["100", "101"],
+        "removed root 105 should be pruned while 100 and moved root 101 stay"
+    );
 
     cloud_srv.abort();
 }
@@ -496,7 +668,10 @@ async fn regression_atlassian_bug_07_site_auth_doctor_logout_consistency() {
 
     let (ok, doc1, err) = run_cli(&bin, &profile, &["doctor", "--probe", "--json"]).await;
     assert!(ok, "doctor s1 failed: {err}");
-    assert_eq!(doc1["logged_in"], true, "doctor s1 should be logged in: {doc1}");
+    assert_eq!(
+        doc1["logged_in"], true,
+        "doctor s1 should be logged in: {doc1}"
+    );
     assert_eq!(doc1["site_url"], s1_url);
     assert_eq!(doc1["probe_me"]["display_name"], "Site One User");
 
@@ -530,20 +705,40 @@ async fn regression_atlassian_bug_07_site_auth_doctor_logout_consistency() {
     assert_eq!(who2["user"]["display_name"], "Site Two User");
     assert!(who2["credential_account"].is_string(), "{who2}");
     assert!(who2.get("account_id").is_none(), "{who2}");
-    assert_eq!(s1_hits.load(Ordering::SeqCst), 0, "default whoami must not hit S1");
-    assert_eq!(s2_hits.load(Ordering::SeqCst), 1, "default whoami must hit S2");
+    assert_eq!(
+        s1_hits.load(Ordering::SeqCst),
+        0,
+        "default whoami must not hit S1"
+    );
+    assert_eq!(
+        s2_hits.load(Ordering::SeqCst),
+        1,
+        "default whoami must hit S2"
+    );
 
     let (ok, doc2, err) = run_cli(&bin, &profile, &["doctor", "--probe", "--json"]).await;
     assert!(ok, "doctor after S2 login failed: {err}");
     assert_eq!(doc2["logged_in"], true);
     assert_eq!(doc2["site_url"], s2_url);
     assert_eq!(doc2["probe_me"]["display_name"], "Site Two User");
-    assert_eq!(s1_hits.load(Ordering::SeqCst), 0, "default doctor must not hit S1");
-    assert_eq!(s2_hits.load(Ordering::SeqCst), 2, "default doctor must hit S2");
+    assert_eq!(
+        s1_hits.load(Ordering::SeqCst),
+        0,
+        "default doctor must not hit S1"
+    );
+    assert_eq!(
+        s2_hits.load(Ordering::SeqCst),
+        2,
+        "default doctor must hit S2"
+    );
 
     // 4. Explicit --site s1 doctor shows S1 logged-in status without changing default
-    let (ok, doc_s1, err) =
-        run_cli(&bin, &profile, &["--site", "s1", "doctor", "--probe", "--json"]).await;
+    let (ok, doc_s1, err) = run_cli(
+        &bin,
+        &profile,
+        &["--site", "s1", "doctor", "--probe", "--json"],
+    )
+    .await;
     assert!(ok, "--site s1 doctor failed: {err}");
     assert_eq!(doc_s1["logged_in"], true, "{doc_s1}");
     assert_eq!(doc_s1["site_url"], s1_url);
@@ -596,7 +791,10 @@ async fn regression_atlassian_bug_07_site_auth_doctor_logout_consistency() {
     assert_eq!(who_after_fail["user"]["display_name"], "Site Two User");
     let (ok, s1_after_fail, err) =
         run_cli(&bin, &profile, &["--site", "s1", "whoami", "--json"]).await;
-    assert!(ok, "S1 stored creds must stay valid after failed login: {err}");
+    assert!(
+        ok,
+        "S1 stored creds must stay valid after failed login: {err}"
+    );
     assert_eq!(s1_after_fail["user"]["display_name"], "Site One User");
 
     // 6. Default logout clears S2 only; default whoami fails while --site s1 whoami succeeds
@@ -612,9 +810,11 @@ async fn regression_atlassian_bug_07_site_auth_doctor_logout_consistency() {
     // Explicit --site s1 logout clears S1
     let (ok, _, err) = run_cli(&bin, &profile, &["--site", "s1", "logout", "--json"]).await;
     assert!(ok, "--site s1 logout failed: {err}");
-    let (ok_s1_gone, _, _) =
-        run_cli(&bin, &profile, &["--site", "s1", "whoami", "--json"]).await;
-    assert!(!ok_s1_gone, "--site s1 whoami must fail after explicit logout");
+    let (ok_s1_gone, _, _) = run_cli(&bin, &profile, &["--site", "s1", "whoami", "--json"]).await;
+    assert!(
+        !ok_s1_gone,
+        "--site s1 whoami must fail after explicit logout"
+    );
 
     // 7. Regression control: legacy single profile flow (login -> whoami -> doctor -> logout -> fail)
     let legacy_profile = tempfile::tempdir().unwrap();
@@ -762,11 +962,19 @@ async fn regression_atlassian_bug_13_multi_site_sync_failure_propagation() {
             .await
             .expect("MCP timed out")
             .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         let line = std::str::from_utf8(&output.stdout)
             .unwrap()
             .lines()
-            .find(|l| serde_json::from_str::<Value>(l).map(|v| v["id"] == 2).unwrap_or(false))
+            .find(|l| {
+                serde_json::from_str::<Value>(l)
+                    .map(|v| v["id"] == 2)
+                    .unwrap_or(false)
+            })
             .unwrap();
         serde_json::from_str(line).unwrap()
     }
@@ -786,7 +994,18 @@ async fn regression_atlassian_bug_13_multi_site_sync_failure_propagation() {
             &bin,
             &profile,
             &[],
-            &["sites", "add", url, "--id", id, "--deployment", "datacenter", "--pat", "tok", "--json"],
+            &[
+                "sites",
+                "add",
+                url,
+                "--id",
+                id,
+                "--deployment",
+                "datacenter",
+                "--pat",
+                "tok",
+                "--json",
+            ],
         )
         .await;
         assert_eq!(code, 0, "sites add {id} failed: {err}");
@@ -794,32 +1013,56 @@ async fn regression_atlassian_bug_13_multi_site_sync_failure_propagation() {
 
     // 1. Both sites return 500 -> CLI JSON ok=false & exit code 1, text mode shows failed sites & reasons, MCP isError=true with preserved JSON
     let (code_json, out_json, _err_json) = run_cli(&bin, &profile, &[], &["sync", "--json"]).await;
-    assert_eq!(code_json, 1, "all-failed multi-site sync --json must exit 1; stdout={out_json}");
+    assert_eq!(
+        code_json, 1,
+        "all-failed multi-site sync --json must exit 1; stdout={out_json}"
+    );
     let parsed: Value = serde_json::from_str(&out_json).expect("preserved JSON summary on stdout");
     assert_eq!(parsed["ok"], false);
     assert_eq!(parsed["error"]["code"], "sync_failed");
     assert!(parsed["summary"].as_str().unwrap().contains("0/2"));
     let sites_arr = parsed["sites"].as_array().unwrap();
     assert_eq!(sites_arr.len(), 2);
-    assert!(sites_arr.iter().all(|s| s["error"].as_str().is_some_and(|e| e.contains("500"))));
+    assert!(sites_arr
+        .iter()
+        .all(|s| s["error"].as_str().is_some_and(|e| e.contains("500"))));
 
     let (code_text, out_text, err_text) = run_cli(&bin, &profile, &[], &["sync"]).await;
-    assert_eq!(code_text, 1, "all-failed multi-site sync text mode must exit 1");
+    assert_eq!(
+        code_text, 1,
+        "all-failed multi-site sync text mode must exit 1"
+    );
     let combined_text = format!("{out_text}\n{err_text}");
-    assert!(combined_text.contains("site-a") && combined_text.contains("site-b"), "{combined_text}");
-    assert!(combined_text.contains("500") || combined_text.contains("Simulated upstream"), "{combined_text}");
+    assert!(
+        combined_text.contains("site-a") && combined_text.contains("site-b"),
+        "{combined_text}"
+    );
+    assert!(
+        combined_text.contains("500") || combined_text.contains("Simulated upstream"),
+        "{combined_text}"
+    );
 
     let mcp_all_fail = call_mcp_sync(&bin, &profile).await;
-    assert_eq!(mcp_all_fail["result"]["isError"], true, "MCP sync_workspace must set isError=true when 0/2 succeed: {mcp_all_fail}");
-    let mcp_text = mcp_all_fail["result"]["content"][0]["text"].as_str().unwrap();
-    let mcp_payload: Value = serde_json::from_str(mcp_text).expect("MCP error preserves JSON summary");
+    assert_eq!(
+        mcp_all_fail["result"]["isError"], true,
+        "MCP sync_workspace must set isError=true when 0/2 succeed: {mcp_all_fail}"
+    );
+    let mcp_text = mcp_all_fail["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    let mcp_payload: Value =
+        serde_json::from_str(mcp_text).expect("MCP error preserves JSON summary");
     assert_eq!(mcp_payload["ok"], false);
     assert_eq!(mcp_payload["sites"].as_array().unwrap().len(), 2);
 
     // 2. Partial success (1/2): site-a succeeds, site-b returns 500 -> exit 0, 1/2, failure detail preserved
     fail_a.store(false, Ordering::SeqCst);
-    let (code_partial, out_partial, err_partial) = run_cli(&bin, &profile, &[], &["sync", "--json"]).await;
-    assert_eq!(code_partial, 0, "partial 1/2 sync must exit 0: {err_partial}");
+    let (code_partial, out_partial, err_partial) =
+        run_cli(&bin, &profile, &[], &["sync", "--json"]).await;
+    assert_eq!(
+        code_partial, 0,
+        "partial 1/2 sync must exit 0: {err_partial}"
+    );
     let partial_json: Value = serde_json::from_str(&out_partial).unwrap();
     assert_eq!(partial_json["ok"], true);
     assert!(partial_json["summary"].as_str().unwrap().contains("1/2"));
@@ -829,7 +1072,9 @@ async fn regression_atlassian_bug_13_multi_site_sync_failure_propagation() {
         .iter()
         .find(|s| s["site_id"] == "site-b")
         .unwrap();
-    assert!(site_b_entry["error"].as_str().is_some_and(|e| e.contains("500")));
+    assert!(site_b_entry["error"]
+        .as_str()
+        .is_some_and(|e| e.contains("500")));
 
     // 3. Control: 2/2 success -> exit 0, ok=true, MCP isError=false
     fail_b.store(false, Ordering::SeqCst);
@@ -871,7 +1116,10 @@ async fn regression_atlassian_bug_13_multi_site_sync_failure_propagation() {
         &["sync", "--json"],
     )
     .await;
-    assert_eq!(code_leg_ok, 0, "legacy single-site success failed: {err_leg_ok}");
+    assert_eq!(
+        code_leg_ok, 0,
+        "legacy single-site success failed: {err_leg_ok}"
+    );
     let leg_json: Value = serde_json::from_str(&out_leg_ok).unwrap();
     assert_eq!(leg_json["ok"], true);
 
@@ -931,16 +1179,17 @@ async fn regression_atlassian_bug_06_dc_wiki_plain_text_replace_and_roundtrip() 
         .await;
     assert_eq!(r2["ok"], true);
     let view2 = mock.cli(&["view", "ATL-1", "--json", "--full"], true).await;
-    assert!(
-        view2["issue"]["description_markdown"]
-            .as_str()
-            .unwrap()
-            .contains("feature_flag #2!")
-    );
+    assert!(view2["issue"]["description_markdown"]
+        .as_str()
+        .unwrap()
+        .contains("feature_flag #2!"));
 
     // 3. Replace `a+b`, `max_retries`, and `'Alert! Watch canary now!'`
-    mock.cli(&["edit", "ATL-1", "--replace", "a+b", "x+y", "--json"], true)
-        .await;
+    mock.cli(
+        &["edit", "ATL-1", "--replace", "a+b", "x+y", "--json"],
+        true,
+    )
+    .await;
     mock.cli(
         &[
             "edit",
@@ -976,7 +1225,10 @@ async fn regression_atlassian_bug_06_dc_wiki_plain_text_replace_and_roundtrip() 
     // 5. Control: ambiguous text matching twice fails with 0 additional writes
     let writes_before = mock.state.lock().unwrap().writes.len();
     let ambig = mock
-        .cli(&["edit", "ATL-1", "--replace", "token", "item", "--json"], false)
+        .cli(
+            &["edit", "ATL-1", "--replace", "token", "item", "--json"],
+            false,
+        )
         .await;
     assert!(
         ambig.as_str().unwrap().contains("more than one"),
@@ -989,8 +1241,14 @@ async fn regression_atlassian_bug_06_dc_wiki_plain_text_replace_and_roundtrip() 
         .as_str()
         .unwrap()
         .to_string();
-    assert!(final_wiki.contains("*Verify*"), "outer bold preserved: {final_wiki}");
-    assert!(final_wiki.contains("!image.png!"), "image preserved: {final_wiki}");
+    assert!(
+        final_wiki.contains("*Verify*"),
+        "outer bold preserved: {final_wiki}"
+    );
+    assert!(
+        final_wiki.contains("!image.png!"),
+        "image preserved: {final_wiki}"
+    );
     assert!(
         final_wiki.contains("[Docs|https://example.com/feature_flag]"),
         "link URL preserved: {final_wiki}"
@@ -1000,7 +1258,9 @@ async fn regression_atlassian_bug_06_dc_wiki_plain_text_replace_and_roundtrip() 
         "code block preserved: {final_wiki}"
     );
     let final_view = mock.cli(&["view", "ATL-1", "--json", "--full"], true).await;
-    let final_md = final_view["issue"]["description_markdown"].as_str().unwrap();
+    let final_md = final_view["issue"]["description_markdown"]
+        .as_str()
+        .unwrap();
     assert!(final_md.contains("x+y"), "{final_md}");
     assert!(final_md.contains("retry_limit"), "{final_md}");
     assert!(final_md.contains("Notice! Watch canary now!"), "{final_md}");
@@ -1103,7 +1363,10 @@ async fn regression_atlassian_bug_08_full_body_adf_roundtrip_and_no_empty_text()
     let viewed = mock
         .cli(&["wiki", "view", "701", "--json", "--full"], true)
         .await;
-    let orig_md = viewed["page"]["body_markdown"].as_str().unwrap().to_string();
+    let orig_md = viewed["page"]["body_markdown"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let edited_md = format!("{orig_md}\n\nAdded unrelated trailing line.");
 
     let saved = mock
@@ -1136,9 +1399,16 @@ async fn regression_atlassian_bug_08_full_body_adf_roundtrip_and_no_empty_text()
     // Node 0: 2-column table with literal `a|b` in first body cell
     assert_eq!(nodes[0]["type"], "table");
     let data_cells = nodes[0]["content"][1]["content"].as_array().unwrap();
-    assert_eq!(data_cells.len(), 2, "table must keep 2 columns: {data_cells:?}");
+    assert_eq!(
+        data_cells.len(),
+        2,
+        "table must keep 2 columns: {data_cells:?}"
+    );
     assert_eq!(data_cells[0]["content"][0]["content"][0]["text"], "a|b");
-    assert_eq!(data_cells[1]["content"][0]["content"][0]["text"], "logical or");
+    assert_eq!(
+        data_cells[1]["content"][0]["content"][0]["text"],
+        "logical or"
+    );
 
     // Node 1: inline code with backticks AND plain inline code preserved
     assert_eq!(nodes[1]["type"], "paragraph");
@@ -1163,11 +1433,20 @@ async fn regression_atlassian_bug_08_full_body_adf_roundtrip_and_no_empty_text()
     assert_eq!(nodes[2]["content"].as_array().unwrap().len(), 1);
     let parent_item = nodes[2]["content"][0]["content"].as_array().unwrap();
     assert_eq!(parent_item[0]["content"][0]["text"], "parent");
-    assert_eq!(parent_item[1]["type"], "bulletList", "nested bulletList must stay nested: {parent_item:?}");
-    assert_eq!(parent_item[1]["content"][0]["content"][0]["content"][0]["text"], "child");
+    assert_eq!(
+        parent_item[1]["type"], "bulletList",
+        "nested bulletList must stay nested: {parent_item:?}"
+    );
+    assert_eq!(
+        parent_item[1]["content"][0]["content"][0]["content"][0]["text"],
+        "child"
+    );
 
     // Node 3: external mediaSingle/media preserved in order with URL
-    assert_eq!(nodes[3]["type"], "mediaSingle", "external image must stay mediaSingle: {nodes:?}");
+    assert_eq!(
+        nodes[3]["type"], "mediaSingle",
+        "external image must stay mediaSingle: {nodes:?}"
+    );
     assert_eq!(nodes[3]["content"][0]["type"], "media");
     assert_eq!(nodes[3]["content"][0]["attrs"]["type"], "external");
     assert_eq!(
@@ -1268,7 +1547,11 @@ async fn regression_atlassian_bug_10_rich_heading_section_selection() {
     assert_eq!(md_headings.len(), 7);
 
     // 1. All 3 rich headings (status, date, inlineCard) match by BOTH TOC title AND Markdown heading title
-    for (idx, expected_old) in [(0, "Old status body"), (1, "Old date body"), (2, "Old card body")] {
+    for (idx, expected_old) in [
+        (0, "Old status body"),
+        (1, "Old date body"),
+        (2, "Old card body"),
+    ] {
         let toc_title = toc[idx]["text"].as_str().unwrap();
         let md_title = md_headings[idx].as_str();
         for candidate in [toc_title, md_title] {
@@ -1289,14 +1572,24 @@ async fn regression_atlassian_bug_10_rich_heading_section_selection() {
                     true,
                 )
                 .await;
-            assert_eq!(preview["preview"]["changed"], true, "heading '{candidate}' failed preview");
+            assert_eq!(
+                preview["preview"]["changed"], true,
+                "heading '{candidate}' failed preview"
+            );
             let change = &preview["preview"]["changes"]["body"];
             let before_arr = change["before"].as_array().unwrap();
-            assert_eq!(before_arr.len(), 1, "only one section body paragraph should change for '{candidate}'");
+            assert_eq!(
+                before_arr.len(),
+                1,
+                "only one section body paragraph should change for '{candidate}'"
+            );
             assert_eq!(before_arr[0]["content"][0]["text"], expected_old);
             let after_doc = apply_body_preview(&rich_headings_adf, change);
             // Heading node and next sibling heading remain untouched
-            assert_eq!(after_doc["content"][idx * 2], rich_headings_adf["content"][idx * 2]);
+            assert_eq!(
+                after_doc["content"][idx * 2],
+                rich_headings_adf["content"][idx * 2]
+            );
             assert_eq!(
                 after_doc["content"][idx * 2 + 2],
                 rich_headings_adf["content"][idx * 2 + 2]
@@ -1361,8 +1654,10 @@ async fn regression_atlassian_bug_10_rich_heading_section_selection() {
                 true,
             )
             .await;
-        assert_eq!(preview["preview"]["changed"], true, "control heading '{ok_heading}' failed");
+        assert_eq!(
+            preview["preview"]["changed"], true,
+            "control heading '{ok_heading}' failed"
+        );
     }
     assert!(mock.state.lock().unwrap().writes.is_empty());
 }
-

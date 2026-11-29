@@ -1,20 +1,20 @@
-use super::*;
 use super::jira::{offline_issue_filter, OFFLINE_JQL_ERROR, OFFLINE_MINE_ERROR};
 use super::login::{
     confluence_login_warning, decide_login_identity, identity_json, login_failure_help,
     with_login_help,
 };
 use super::sites::{config_dir_source, doctor_report, DoctorFacts};
+use super::*;
 use crate::atlassian::client::IdentityProbe;
+use crate::atlassian::client::ProbeFailure;
 use crate::config::{AppConfig, DeploymentKind, Persona};
+use crate::models::{BoardColumn, IssueStatus, UserSummary};
 use crate::models::{BoardSummary, IssueSummary, StatusCategory};
 use crate::shell_alias::{AliasCommand, ShellKind};
 use crate::storage::IssueListFilter;
 use clap::Parser;
 use serde_json::Value;
 use std::ffi::OsString;
-use crate::atlassian::client::ProbeFailure;
-use crate::models::{BoardColumn, IssueStatus, UserSummary};
 
 #[test]
 fn offline_issue_query_rejects_jql() {
@@ -22,8 +22,8 @@ fn offline_issue_query_rejects_jql() {
         default_project: Some("ENG".into()),
         ..AppConfig::default()
     };
-    let err = offline_issue_filter(&cfg, None, Some("project = OPS"), false, None, None)
-        .unwrap_err();
+    let err =
+        offline_issue_filter(&cfg, None, Some("project = OPS"), false, None, None).unwrap_err();
     assert_eq!(err.to_string(), OFFLINE_JQL_ERROR);
     assert!(OFFLINE_JQL_ERROR.contains("atlassian search <text>"));
 
@@ -37,7 +37,9 @@ fn offline_issue_query_rejects_jql() {
         }
     );
     assert_eq!(
-        offline_issue_filter(&cfg, Some("OPS"), None, false, None, None).unwrap().project,
+        offline_issue_filter(&cfg, Some("OPS"), None, false, None, None)
+            .unwrap()
+            .project,
         Some("OPS")
     );
 
@@ -45,11 +47,15 @@ fn offline_issue_query_rejects_jql() {
     let err = offline_issue_filter(&cfg, None, None, true, None, None).unwrap_err();
     assert_eq!(err.to_string(), OFFLINE_MINE_ERROR);
     assert_eq!(
-        offline_issue_filter(&cfg, None, None, true, None, Some("acct-1")).unwrap().assignee_id,
+        offline_issue_filter(&cfg, None, None, true, None, Some("acct-1"))
+            .unwrap()
+            .assignee_id,
         Some("acct-1")
     );
     assert_eq!(
-        offline_issue_filter(&cfg, None, None, false, None, Some("acct-1")).unwrap().assignee_id,
+        offline_issue_filter(&cfg, None, None, false, None, Some("acct-1"))
+            .unwrap()
+            .assignee_id,
         None
     );
 }
@@ -78,7 +84,10 @@ fn decide_login_identity_accepts_jira_user() {
         jira: Some(Ok(probe_user("jdoe"))),
         confluence: Some(Ok(probe_user("jdoe-wiki"))),
     };
-    assert_eq!(decide_login_identity(Persona::Jira, &probe).unwrap().id, "jdoe");
+    assert_eq!(
+        decide_login_identity(Persona::Jira, &probe).unwrap().id,
+        "jdoe"
+    );
     assert_eq!(
         confluence_login_warning(&probe, DeploymentKind::DataCenter, "corp", Persona::Jira),
         None
@@ -91,12 +100,20 @@ fn decide_login_identity_accepts_confluence_only_site_on_jira_404() {
         jira: Some(Err(probe_failure(404, false))),
         confluence: Some(Ok(probe_user("wiki-user"))),
     };
-    assert_eq!(decide_login_identity(Persona::Jira, &probe).unwrap().id, "wiki-user");
     assert_eq!(
-        decide_login_identity(Persona::Confluence, &probe).unwrap().id,
+        decide_login_identity(Persona::Jira, &probe).unwrap().id,
         "wiki-user"
     );
-    assert_eq!(identity_json(&probe), json!({ "jira": "not_found", "confluence": "ok" }));
+    assert_eq!(
+        decide_login_identity(Persona::Confluence, &probe)
+            .unwrap()
+            .id,
+        "wiki-user"
+    );
+    assert_eq!(
+        identity_json(&probe),
+        json!({ "jira": "not_found", "confluence": "ok" })
+    );
 }
 
 #[test]
@@ -105,11 +122,17 @@ fn decide_login_identity_jira_ok_confluence_anonymous_is_ok_with_warning() {
         jira: Some(Ok(probe_user("jdoe"))),
         confluence: Some(Err(probe_failure(401, true))),
     };
-    assert_eq!(decide_login_identity(Persona::Jira, &probe).unwrap().id, "jdoe");
+    assert_eq!(
+        decide_login_identity(Persona::Jira, &probe).unwrap().id,
+        "jdoe"
+    );
     let warning =
         confluence_login_warning(&probe, DeploymentKind::DataCenter, "corp", Persona::Jira)
             .expect("a Data Center login must warn");
-    assert!(warning.contains("atlassian login --site corp --confluence-pat <PAT>"), "{warning}");
+    assert!(
+        warning.contains("atlassian login --site corp --confluence-pat <PAT>"),
+        "{warning}"
+    );
     assert!(warning.contains("ATLASSIAN_CONFLUENCE_PAT"), "{warning}");
     // Cloud uses one credential for both products: no split-PAT warning there.
     assert_eq!(
@@ -138,13 +161,20 @@ fn decide_login_identity_fails_when_both_products_reject() {
     let err = decide_login_identity(Persona::Jira, &probe).unwrap_err();
     let helped = with_login_help(
         err,
-        &login_failure_help(Persona::Jira, "https://jira.corp", DeploymentKind::DataCenter),
+        &login_failure_help(
+            Persona::Jira,
+            "https://jira.corp",
+            DeploymentKind::DataCenter,
+        ),
     );
     // The HTTP status (JSON error code "unauthorized") survives the appended help.
     assert_eq!(error_payload(&helped)["code"], "unauthorized");
     let text = format!("{helped:#}");
     assert!(text.contains("request failed (HTTP 401)"), "{text}");
-    assert!(text.contains("atlassian login --url https://jira.corp --pat <PAT>"), "{text}");
+    assert!(
+        text.contains("atlassian login --url https://jira.corp --pat <PAT>"),
+        "{text}"
+    );
     assert!(text.contains("ATLASSIAN_PAT=<PAT>"), "{text}");
     assert!(text.contains("atlassian doctor --probe"), "{text}");
 
@@ -161,7 +191,10 @@ fn decide_login_identity_fails_when_both_products_reject() {
 #[test]
 fn login_failure_help_matches_deployment_and_persona() {
     let cloud = login_failure_help(Persona::Confluence, "", DeploymentKind::Cloud);
-    assert!(cloud.starts_with("Could not verify the credential."), "{cloud}");
+    assert!(
+        cloud.starts_with("Could not verify the credential."),
+        "{cloud}"
+    );
     assert!(
         cloud.contains("confluence login --url <URL> --email <EMAIL> --token <API_TOKEN>"),
         "{cloud}"
@@ -201,7 +234,10 @@ fn login_accepts_confluence_pat_flags() {
         .unwrap();
     assert!(matches!(
         conf.command,
-        Some(ConfluenceCommand::Shared(SharedCommand::Login { confluence_pat: Some(_), .. }))
+        Some(ConfluenceCommand::Shared(SharedCommand::Login {
+            confluence_pat: Some(_),
+            ..
+        }))
     ));
 }
 
@@ -217,8 +253,13 @@ fn serve_accepts_repeated_cors_origin() {
     ])
     .unwrap();
     match cli.command {
-        Some(Command::Shared(SharedCommand::Serve { cors_origin, token, .. })) => {
-            assert_eq!(cors_origin, vec!["http://localhost:5173", "http://localhost:3000"]);
+        Some(Command::Shared(SharedCommand::Serve {
+            cors_origin, token, ..
+        })) => {
+            assert_eq!(
+                cors_origin,
+                vec!["http://localhost:5173", "http://localhost:3000"]
+            );
             assert_eq!(token, None);
         }
         other => panic!("expected serve, got {other:?}"),
@@ -232,7 +273,10 @@ fn serve_accepts_repeated_cors_origin() {
 
 #[test]
 fn doctor_reports_config_dir_override() {
-    assert_eq!(config_dir_source(Some("D:\\atl")), "env:ATLASSIAN_CONFIG_DIR");
+    assert_eq!(
+        config_dir_source(Some("D:\\atl")),
+        "env:ATLASSIAN_CONFIG_DIR"
+    );
     assert_eq!(config_dir_source(Some("  ")), "default");
     assert_eq!(config_dir_source(None), "default");
 
@@ -276,8 +320,16 @@ fn doctor_reports_config_dir_override() {
     assert_eq!(report["probe_confluence_me"]["id"], "wiki-user");
     assert_eq!(report["probe_confluence_error"], Value::Null);
 
-    let not_probed = doctor_report(&DoctorFacts { probe: None, ..facts });
-    for key in ["probe_me", "probe_error", "probe_confluence_me", "probe_confluence_error"] {
+    let not_probed = doctor_report(&DoctorFacts {
+        probe: None,
+        ..facts
+    });
+    for key in [
+        "probe_me",
+        "probe_error",
+        "probe_confluence_me",
+        "probe_confluence_error",
+    ] {
         assert_eq!(not_probed[key], Value::Null, "{key}");
     }
 }
@@ -309,7 +361,13 @@ fn parses_jira_and_confluence_persona_clis() {
     ));
 
     let cli = Cli::try_parse_from([
-        "jira", "issues", "--project", "ENG", "--mine", "--offline", "--json",
+        "jira",
+        "issues",
+        "--project",
+        "ENG",
+        "--mine",
+        "--offline",
+        "--json",
     ])
     .unwrap();
     assert!(matches!(
@@ -484,14 +542,9 @@ fn parses_jira_and_confluence_persona_clis() {
     ));
 
     // Cross-mounted Jira under `confluence jira`
-    let conf = ConfluenceCli::try_parse_from([
-        "confluence",
-        "jira",
-        "view",
-        "ENG-42",
-        "--preview-images",
-    ])
-    .unwrap();
+    let conf =
+        ConfluenceCli::try_parse_from(["confluence", "jira", "view", "ENG-42", "--preview-images"])
+            .unwrap();
     assert!(matches!(
         conf.command.unwrap(),
         ConfluenceCommand::Jira {
@@ -505,7 +558,10 @@ fn parses_jira_and_confluence_persona_clis() {
     // Multi-site global --site option, OAuth / Cloud Account login, and Sites subcommands
     let cli = Cli::try_parse_from(["jira", "--site", "acme-cloud", "issues", "--mine"]).unwrap();
     assert_eq!(cli.site.as_deref(), Some("acme-cloud"));
-    assert!(matches!(cli.command.unwrap(), Command::Jira(JiraSubcommand::Issues { mine: true, .. })));
+    assert!(matches!(
+        cli.command.unwrap(),
+        Command::Jira(JiraSubcommand::Issues { mine: true, .. })
+    ));
 
     let cli = Cli::try_parse_from(["jira", "issues", "--site", "corp-dc", "--offline"]).unwrap();
     assert_eq!(cli.site.as_deref(), Some("corp-dc"));
@@ -703,11 +759,23 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     let multiline = "- 첫째 항목\n- 둘째 항목";
 
     // 1. All 15 audited CLI templates parse exact values.
-    let cli: Cli =
-        try_parse_cli_from("atlassian", ["atlassian", "edit", "FLS-14", "--append", bullet, "--dry-run", "--json"])
-            .unwrap();
+    let cli: Cli = try_parse_cli_from(
+        "atlassian",
+        [
+            "atlassian",
+            "edit",
+            "FLS-14",
+            "--append",
+            bullet,
+            "--dry-run",
+            "--json",
+        ],
+    )
+    .unwrap();
     match cli.command.unwrap() {
-        Command::Jira(JiraSubcommand::Edit { key, body, json, .. }) => {
+        Command::Jira(JiraSubcommand::Edit {
+            key, body, json, ..
+        }) => {
             assert_eq!(key, "FLS-14");
             assert_eq!(body.append.as_deref(), Some(bullet));
             assert!(body.dry_run);
@@ -716,9 +784,11 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
         other => panic!("unexpected: {other:?}"),
     }
 
-    let cli: Cli =
-        try_parse_cli_from("atlassian", ["atlassian", "edit", "FLS-14", "--body", multiline, "--json"])
-            .unwrap();
+    let cli: Cli = try_parse_cli_from(
+        "atlassian",
+        ["atlassian", "edit", "FLS-14", "--body", multiline, "--json"],
+    )
+    .unwrap();
     match cli.command.unwrap() {
         Command::Jira(JiraSubcommand::Edit { body, json, .. }) => {
             assert_eq!(body.body.as_deref(), Some(multiline));
@@ -729,7 +799,15 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "edit", "FLS-14", "--replace", "old", bullet, "--dry-run"],
+        [
+            "atlassian",
+            "edit",
+            "FLS-14",
+            "--replace",
+            "old",
+            bullet,
+            "--dry-run",
+        ],
     )
     .unwrap();
     match cli.command.unwrap() {
@@ -754,7 +832,15 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "edit", "FLS-14", "--replace", "- old", "- new", "--json"],
+        [
+            "atlassian",
+            "edit",
+            "FLS-14",
+            "--replace",
+            "- old",
+            "- new",
+            "--json",
+        ],
     )
     .unwrap();
     match cli.command.unwrap() {
@@ -767,11 +853,24 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "create", "--summary", bullet, "--body", multiline, "--json"],
+        [
+            "atlassian",
+            "create",
+            "--summary",
+            bullet,
+            "--body",
+            multiline,
+            "--json",
+        ],
     )
     .unwrap();
     match cli.command.unwrap() {
-        Command::Jira(JiraSubcommand::Create { summary, body, json, .. }) => {
+        Command::Jira(JiraSubcommand::Create {
+            summary,
+            body,
+            json,
+            ..
+        }) => {
             assert_eq!(summary.as_deref(), Some(bullet));
             assert_eq!(body.as_deref(), Some(multiline));
             assert!(json);
@@ -779,9 +878,11 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
         other => panic!("unexpected: {other:?}"),
     }
 
-    let cli: Cli =
-        try_parse_cli_from("atlassian", ["atlassian", "comment", "FLS-14", bullet, "--json"])
-            .unwrap();
+    let cli: Cli = try_parse_cli_from(
+        "atlassian",
+        ["atlassian", "comment", "FLS-14", bullet, "--json"],
+    )
+    .unwrap();
     match cli.command.unwrap() {
         Command::Jira(JiraSubcommand::Comment { key, body, json }) => {
             assert_eq!(key, "FLS-14");
@@ -793,12 +894,23 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "wiki", "create", "--title", bullet, "--body", multiline, "--json"],
+        [
+            "atlassian",
+            "wiki",
+            "create",
+            "--title",
+            bullet,
+            "--body",
+            multiline,
+            "--json",
+        ],
     )
     .unwrap();
     match cli.command.unwrap() {
         Command::Wiki {
-            command: WikiCommand::Create { title, body, json, .. },
+            command: WikiCommand::Create {
+                title, body, json, ..
+            },
         } => {
             assert_eq!(title.as_deref(), Some(bullet));
             assert_eq!(body.as_deref(), Some(multiline));
@@ -809,7 +921,15 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "wiki", "edit", "502", "--append", bullet, "--dry-run"],
+        [
+            "atlassian",
+            "wiki",
+            "edit",
+            "502",
+            "--append",
+            bullet,
+            "--dry-run",
+        ],
     )
     .unwrap();
     match cli.command.unwrap() {
@@ -841,7 +961,13 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     .unwrap();
     match cli.command.unwrap() {
         Command::Wiki {
-            command: WikiCommand::Edit { body, prev_version, json, .. },
+            command:
+                WikiCommand::Edit {
+                    body,
+                    prev_version,
+                    json,
+                    ..
+                },
         } => {
             assert_eq!(
                 body.replace_section,
@@ -856,12 +982,29 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "wiki", "edit", "502", "--body", bullet, "--title", "- 제목", "--message", "- 메모"],
+        [
+            "atlassian",
+            "wiki",
+            "edit",
+            "502",
+            "--body",
+            bullet,
+            "--title",
+            "- 제목",
+            "--message",
+            "- 메모",
+        ],
     )
     .unwrap();
     match cli.command.unwrap() {
         Command::Wiki {
-            command: WikiCommand::Edit { title, body, message, .. },
+            command:
+                WikiCommand::Edit {
+                    title,
+                    body,
+                    message,
+                    ..
+                },
         } => {
             assert_eq!(title.as_deref(), Some("- 제목"));
             assert_eq!(body.body.body.as_deref(), Some(bullet));
@@ -877,7 +1020,12 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     .unwrap();
     match cli.command.unwrap() {
         Command::Wiki {
-            command: WikiCommand::Comment { page_id, body, json },
+            command:
+                WikiCommand::Comment {
+                    page_id,
+                    body,
+                    json,
+                },
         } => {
             assert_eq!(page_id, "502");
             assert_eq!(body, bullet);
@@ -888,11 +1036,25 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "log-work", "FLS-14", "--seconds", "60", "--comment", bullet, "--json"],
+        [
+            "atlassian",
+            "log-work",
+            "FLS-14",
+            "--seconds",
+            "60",
+            "--comment",
+            bullet,
+            "--json",
+        ],
     )
     .unwrap();
     match cli.command.unwrap() {
-        Command::Jira(JiraSubcommand::Workflow(JiraWorkflow::LogWork { seconds, comment, json, .. })) => {
+        Command::Jira(JiraSubcommand::Workflow(JiraWorkflow::LogWork {
+            seconds,
+            comment,
+            json,
+            ..
+        })) => {
             assert_eq!(seconds, 60);
             assert_eq!(comment.as_deref(), Some(bullet));
             assert!(json);
@@ -902,7 +1064,15 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "transition", "FLS-14", "Done", "--comment", bullet, "--json"],
+        [
+            "atlassian",
+            "transition",
+            "FLS-14",
+            "Done",
+            "--comment",
+            bullet,
+            "--json",
+        ],
     )
     .unwrap();
     match cli.command.unwrap() {
@@ -913,19 +1083,30 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
         other => panic!("unexpected: {other:?}"),
     }
 
-    let cli: Cli =
-        try_parse_cli_from("atlassian", ["atlassian", "edit", "FLS-14", "--summary", bullet])
-            .unwrap();
+    let cli: Cli = try_parse_cli_from(
+        "atlassian",
+        ["atlassian", "edit", "FLS-14", "--summary", bullet],
+    )
+    .unwrap();
     match cli.command.unwrap() {
-        Command::Jira(JiraSubcommand::Edit { summary, .. }) => assert_eq!(summary.as_deref(), Some(bullet)),
+        Command::Jira(JiraSubcommand::Edit { summary, .. }) => {
+            assert_eq!(summary.as_deref(), Some(bullet))
+        }
         other => panic!("unexpected: {other:?}"),
     }
 
-    let cli: Cli =
-        try_parse_cli_from("atlassian", ["atlassian", "search", bullet, "--remote", "--json"])
-            .unwrap();
+    let cli: Cli = try_parse_cli_from(
+        "atlassian",
+        ["atlassian", "search", bullet, "--remote", "--json"],
+    )
+    .unwrap();
     match cli.command.unwrap() {
-        Command::Jira(JiraSubcommand::Search { query, remote, json, .. }) => {
+        Command::Jira(JiraSubcommand::Search {
+            query,
+            remote,
+            json,
+            ..
+        }) => {
             assert_eq!(query, bullet);
             assert!(remote);
             assert!(json);
@@ -936,7 +1117,17 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     // 2. Confluence persona (`confluence` / `conf`) and `confluence jira` subcommands.
     let conf: ConfluenceCli = try_parse_cli_from(
         "confluence",
-        ["confluence", "edit", "502", "--title", bullet, "--replace-section", "Title", multiline, "--dry-run"],
+        [
+            "confluence",
+            "edit",
+            "502",
+            "--title",
+            bullet,
+            "--replace-section",
+            "Title",
+            multiline,
+            "--dry-run",
+        ],
     )
     .unwrap();
     match conf.command.unwrap() {
@@ -957,7 +1148,11 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     )
     .unwrap();
     match conf.command.unwrap() {
-        ConfluenceCommand::Wiki(WikiCommand::Comment { page_id, body, json }) => {
+        ConfluenceCommand::Wiki(WikiCommand::Comment {
+            page_id,
+            body,
+            json,
+        }) => {
             assert_eq!(page_id, "502");
             assert_eq!(body, bullet);
             assert!(json);
@@ -971,7 +1166,12 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     )
     .unwrap();
     match conf.command.unwrap() {
-        ConfluenceCommand::Wiki(WikiCommand::Search { query, remote, json, .. }) => {
+        ConfluenceCommand::Wiki(WikiCommand::Search {
+            query,
+            remote,
+            json,
+            ..
+        }) => {
             assert_eq!(query, bullet);
             assert!(remote);
             assert!(json);
@@ -981,7 +1181,15 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     let conf: ConfluenceCli = try_parse_cli_from(
         "confluence",
-        ["confluence", "jira", "edit", "FLS-14", "--append", bullet, "--dry-run"],
+        [
+            "confluence",
+            "jira",
+            "edit",
+            "FLS-14",
+            "--append",
+            bullet,
+            "--dry-run",
+        ],
     )
     .unwrap();
     match conf.command.unwrap() {
@@ -997,7 +1205,13 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     // 3. Equals syntax for explicit flag-looking text and `--` for positional text.
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "edit", "FLS-14", "--append=--dry-run", "--json"],
+        [
+            "atlassian",
+            "edit",
+            "FLS-14",
+            "--append=--dry-run",
+            "--json",
+        ],
     )
     .unwrap();
     match cli.command.unwrap() {
@@ -1015,7 +1229,9 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     )
     .unwrap();
     match cli.command.unwrap() {
-        Command::Jira(JiraSubcommand::Edit { body, .. }) => assert_eq!(body.append.as_deref(), Some("--help")),
+        Command::Jira(JiraSubcommand::Edit { body, .. }) => {
+            assert_eq!(body.append.as_deref(), Some("--help"))
+        }
         other => panic!("unexpected: {other:?}"),
     }
 
@@ -1047,18 +1263,78 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
         vec!["atlassian", "edit", "FLS-14", "--append", "--"],
         vec!["atlassian", "edit", "FLS-14", "--body", "--dry-run"],
         vec!["atlassian", "edit", "FLS-14", "--summary", "--json"],
-        vec!["atlassian", "edit", "FLS-14", "--replace", "old", "--dry-run"],
-        vec!["atlassian", "edit", "FLS-14", "--replace", "- old", "--dry-run"],
-        vec!["atlassian", "edit", "FLS-14", "--replace", "--dry-run", "new"],
-        vec!["atlassian", "wiki", "edit", "502", "--replace-section", "Title", "--dry-run"],
-        vec!["atlassian", "wiki", "edit", "502", "--replace-section", "- 제목", "--json"],
+        vec![
+            "atlassian",
+            "edit",
+            "FLS-14",
+            "--replace",
+            "old",
+            "--dry-run",
+        ],
+        vec![
+            "atlassian",
+            "edit",
+            "FLS-14",
+            "--replace",
+            "- old",
+            "--dry-run",
+        ],
+        vec![
+            "atlassian",
+            "edit",
+            "FLS-14",
+            "--replace",
+            "--dry-run",
+            "new",
+        ],
+        vec![
+            "atlassian",
+            "wiki",
+            "edit",
+            "502",
+            "--replace-section",
+            "Title",
+            "--dry-run",
+        ],
+        vec![
+            "atlassian",
+            "wiki",
+            "edit",
+            "502",
+            "--replace-section",
+            "- 제목",
+            "--json",
+        ],
         vec!["atlassian", "wiki", "edit", "502", "--append", "--dry-run"],
         vec!["atlassian", "conf", "edit", "502", "--append", "--dry-run"],
-        vec!["atlassian", "--site", "acme", "edit", "FLS-14", "--append", "--dry-run"],
+        vec![
+            "atlassian",
+            "--site",
+            "acme",
+            "edit",
+            "FLS-14",
+            "--append",
+            "--dry-run",
+        ],
         vec!["atlassian", "wiki", "edit", "502", "--title", "--json"],
-        vec!["atlassian", "create", "--summary", "Test", "--body", "--json"],
+        vec![
+            "atlassian",
+            "create",
+            "--summary",
+            "Test",
+            "--body",
+            "--json",
+        ],
         vec!["atlassian", "new", "--summary", "Test", "--body", "--json"],
-        vec!["atlassian", "log-work", "FLS-14", "--seconds", "60", "--comment", "--json"],
+        vec![
+            "atlassian",
+            "log-work",
+            "FLS-14",
+            "--seconds",
+            "60",
+            "--comment",
+            "--json",
+        ],
         vec!["atlassian", "comment", "FLS-14", "--json"],
         vec!["atlassian", "search", "--remote"],
     ] {
@@ -1072,14 +1348,27 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
 
     for conf_missing_case in [
         vec!["confluence", "edit", "502", "--append", "--dry-run"],
-        vec!["confluence", "edit", "502", "--replace-section", "Title", "--dry-run"],
-        vec!["confluence", "jira", "edit", "FLS-14", "--append", "--dry-run"],
+        vec![
+            "confluence",
+            "edit",
+            "502",
+            "--replace-section",
+            "Title",
+            "--dry-run",
+        ],
+        vec![
+            "confluence",
+            "jira",
+            "edit",
+            "FLS-14",
+            "--append",
+            "--dry-run",
+        ],
         vec!["confluence", "comment", "502", "--json"],
         vec!["confluence", "search", "--remote"],
     ] {
-        let err =
-            try_parse_cli_from::<ConfluenceCli>("confluence", conf_missing_case.clone())
-                .unwrap_err();
+        let err = try_parse_cli_from::<ConfluenceCli>("confluence", conf_missing_case.clone())
+            .unwrap_err();
         assert_ne!(
             err.kind(),
             ErrorKind::DisplayHelp,
@@ -1092,8 +1381,23 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
         vec!["atlassian", "edit", "--help"],
         vec!["atlassian", "edit", "FLS-14", "--append", "--help"],
         vec!["atlassian", "edit", "FLS-14", "--append", "-h"],
-        vec!["atlassian", "edit", "FLS-14", "--replace", "- old", "--help"],
-        vec!["atlassian", "wiki", "edit", "502", "--replace-section", "Title", "-h"],
+        vec![
+            "atlassian",
+            "edit",
+            "FLS-14",
+            "--replace",
+            "- old",
+            "--help",
+        ],
+        vec![
+            "atlassian",
+            "wiki",
+            "edit",
+            "502",
+            "--replace-section",
+            "Title",
+            "-h",
+        ],
         vec!["atlassian", "comment", "FLS-14", "--help"],
         vec!["atlassian", "comment", "FLS-14", "-h"],
         vec!["atlassian", "search", "--help"],
@@ -1178,8 +1482,7 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
         }) if page_id == "40211"
     ));
 
-    let cli: Cli =
-        try_parse_cli_from("atlassian", ["atlassian", "wiki", "40211", "-j"]).unwrap();
+    let cli: Cli = try_parse_cli_from("atlassian", ["atlassian", "wiki", "40211", "-j"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::Wiki {
@@ -1191,8 +1494,7 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
         } if page_id == "40211"
     ));
 
-    let conf: ConfluenceCli =
-        try_parse_cli_from("conf", ["conf", "jira", "ENG-42", "-j"]).unwrap();
+    let conf: ConfluenceCli = try_parse_cli_from("conf", ["conf", "jira", "ENG-42", "-j"]).unwrap();
     assert!(matches!(
         conf.command.unwrap(),
         ConfluenceCommand::Jira {
@@ -1208,9 +1510,11 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
     assert!(try_parse_cli_from::<Cli>("atlassian", ["atlassian", "bogus"]).is_err());
 
     // 3. Combined short flags & subcommand short aliases
-    let cli: Cli =
-        try_parse_cli_from("atlassian", ["atlassian", "ls", "-mj", "-p", "ENG", "-n", "15"])
-            .unwrap();
+    let cli: Cli = try_parse_cli_from(
+        "atlassian",
+        ["atlassian", "ls", "-mj", "-p", "ENG", "-n", "15"],
+    )
+    .unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::Jira(JiraSubcommand::Issues {
@@ -1223,8 +1527,7 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
     ));
 
     let cli: Cli =
-        try_parse_cli_from("atlassian", ["atlassian", "q", "canary", "-rj", "-n", "10"])
-            .unwrap();
+        try_parse_cli_from("atlassian", ["atlassian", "q", "canary", "-rj", "-n", "10"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::Jira(JiraSubcommand::Search {
@@ -1257,7 +1560,16 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
     // 4. Positional shortcuts for Create & Assign
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "new", "Fix login", "-p", "ENG", "-a", "me", "-j"],
+        [
+            "atlassian",
+            "new",
+            "Fix login",
+            "-p",
+            "ENG",
+            "-a",
+            "me",
+            "-j",
+        ],
     )
     .unwrap();
     assert!(matches!(
@@ -1274,11 +1586,8 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
             && assignee.as_deref() == Some("me")
     ));
 
-    let conf: ConfluenceCli = try_parse_cli_from(
-        "conf",
-        ["conf", "new", "Release Notes", "-s", "ENG", "-j"],
-    )
-    .unwrap();
+    let conf: ConfluenceCli =
+        try_parse_cli_from("conf", ["conf", "new", "Release Notes", "-s", "ENG", "-j"]).unwrap();
     assert!(matches!(
         conf.command.unwrap(),
         ConfluenceCommand::Wiki(WikiCommand::Create {
@@ -1306,7 +1615,15 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
     // 5. Alias & Init subcommands
     let cli: Cli = try_parse_cli_from(
         "atlassian",
-        ["atlassian", "alias", "install", "--shell", "powershell", "--dry-run", "-j"],
+        [
+            "atlassian",
+            "alias",
+            "install",
+            "--shell",
+            "powershell",
+            "--dry-run",
+            "-j",
+        ],
     )
     .unwrap();
     assert!(matches!(
@@ -1323,8 +1640,7 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
         }) if jira == "j" && conf == "cf"
     ));
 
-    let cli: Cli =
-        try_parse_cli_from("atlassian", ["atlassian", "init", "zsh"]).unwrap();
+    let cli: Cli = try_parse_cli_from("atlassian", ["atlassian", "init", "zsh"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
         Command::Shared(SharedCommand::Init {
@@ -1343,8 +1659,7 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
         ("ash", ShellKind::Sh),
         ("ksh", ShellKind::Sh),
     ] {
-        let cli: Cli =
-            try_parse_cli_from("atlassian", ["atlassian", "init", raw_shell]).unwrap();
+        let cli: Cli = try_parse_cli_from("atlassian", ["atlassian", "init", raw_shell]).unwrap();
         assert!(
             matches!(
                 cli.command.unwrap(),
@@ -1354,7 +1669,14 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
         );
         let alias_cli: Cli = try_parse_cli_from(
             "atlassian",
-            ["atlassian", "alias", "install", "--shell", raw_shell, "--dry-run"],
+            [
+                "atlassian",
+                "alias",
+                "install",
+                "--shell",
+                raw_shell,
+                "--dry-run",
+            ],
         )
         .unwrap();
         assert!(
@@ -1370,10 +1692,25 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
 
     // 6. JSON detection helper covers `--json`, `-j`, and combined short flags
     let to_os = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
-    assert!(argv_requests_json(&to_os(&["atlassian", "ENG-42", "--json"])));
+    assert!(argv_requests_json(&to_os(&[
+        "atlassian",
+        "ENG-42",
+        "--json"
+    ])));
     assert!(argv_requests_json(&to_os(&["atlassian", "ENG-42", "-j"])));
-    assert!(argv_requests_json(&to_os(&["atlassian", "q", "bug", "-rj"])));
+    assert!(argv_requests_json(&to_os(&[
+        "atlassian",
+        "q",
+        "bug",
+        "-rj"
+    ])));
     assert!(argv_requests_json(&to_os(&["atlassian", "ls", "-mj"])));
     assert!(!argv_requests_json(&to_os(&["atlassian", "ENG-42"])));
-    assert!(!argv_requests_json(&to_os(&["atlassian", "comment", "ENG-42", "--", "-j"])));
+    assert!(!argv_requests_json(&to_os(&[
+        "atlassian",
+        "comment",
+        "ENG-42",
+        "--",
+        "-j"
+    ])));
 }
