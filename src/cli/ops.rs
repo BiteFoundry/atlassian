@@ -34,6 +34,7 @@ pub(super) async fn dispatch_shared_command(
     cfg: &mut AppConfig,
     persona: Persona,
     site_override: Option<String>,
+    theme_override: Option<String>,
     command: SharedCommand,
 ) -> Result<()> {
     match command {
@@ -126,7 +127,7 @@ pub(super) async fn dispatch_shared_command(
         } => Box::pin(cmd_update(cfg, check, force, repo.as_deref(), json)).await,
         SharedCommand::Tui => {
             let mut run_cfg = apply_site_override(cfg, site_override.as_deref())?;
-            Box::pin(cmd_tui(&mut run_cfg, persona)).await
+            Box::pin(cmd_tui(&mut run_cfg, persona, theme_override)).await
         }
         SharedCommand::Serve {
             bind,
@@ -162,7 +163,11 @@ pub(super) async fn dispatch_shared_command(
     }
 }
 
-pub(super) async fn cmd_tui(cfg: &mut AppConfig, persona: Persona) -> Result<()> {
+pub(super) async fn cmd_tui(
+    cfg: &mut AppConfig,
+    persona: Persona,
+    theme_override: Option<String>,
+) -> Result<()> {
     let has_any_site = !cfg.effective_sites().is_empty();
     let has_any_auth = if has_any_site {
         SiteClientPool::from_config(cfg)
@@ -212,7 +217,8 @@ pub(super) async fn cmd_tui(cfg: &mut AppConfig, persona: Persona) -> Result<()>
     }
 
     let (auth, client, storage) = open_runtime(cfg, true)?;
-    tui::run_with_persona(cfg.clone(), persona, auth, client, storage).await
+    tui::run_with_persona_and_theme(cfg.clone(), persona, auth, client, storage, theme_override)
+        .await
 }
 
 pub(super) async fn cmd_preview(

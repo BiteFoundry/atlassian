@@ -1198,3 +1198,15 @@ fn snapshot_overlay_help_120x36() {
     let rendered = render_snapshot(&fx.app, &mut fx.ui, 120, 36);
     insta::assert_snapshot!(rendered);
 }
+
+#[test]
+fn snapshot_overlay_theme_picker_120x36() {
+    let mut fx = SnapshotFixture::new();
+    fx.app.persona = Persona::Jira;
+    fx.ui.active_tab = WorkspaceTab::Issues;
+    let catalog = bitefoundry_theme::discover_themes(&[]);
+    let picker = bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark");
+    fx.ui.overlays = vec![Overlay::ThemePicker(Box::new(picker))];
+    let rendered = render_snapshot(&fx.app, &mut fx.ui, 120, 36);
+    insta::assert_snapshot!(rendered);
+}

@@ -61,10 +61,12 @@ pub async fn run() -> Result<()> {
         Persona::Jira => {
             let cli: Cli = parse::parse_cli_with_stack("atlassian");
             let site_override = cli.site.clone();
+            let theme_override = cli.theme.clone();
             Box::pin(dispatch_jira_cli(
                 &mut cfg,
                 persona,
                 site_override,
+                theme_override,
                 cli.command,
             ))
             .await
@@ -84,10 +86,12 @@ pub async fn run() -> Result<()> {
                 };
             let cli: ConfluenceCli = parse::parse_cli_with_stack(name);
             let site_override = cli.site.clone();
+            let theme_override = cli.theme.clone();
             Box::pin(dispatch_confluence_cli(
                 &mut cfg,
                 persona,
                 site_override,
+                theme_override,
                 cli.command,
             ))
             .await
@@ -131,18 +135,20 @@ async fn dispatch_jira_cli(
     cfg: &mut AppConfig,
     persona: Persona,
     site_override: Option<String>,
+    theme_override: Option<String>,
     command: Option<Command>,
 ) -> Result<()> {
     match command {
         None => {
             let mut run_cfg = apply_site_override(cfg, site_override.as_deref())?;
-            Box::pin(ops::cmd_tui(&mut run_cfg, persona)).await
+            Box::pin(ops::cmd_tui(&mut run_cfg, persona, theme_override)).await
         }
         Some(Command::Shared(cmd)) => {
             Box::pin(ops::dispatch_shared_command(
                 cfg,
                 persona,
                 site_override,
+                theme_override,
                 cmd,
             ))
             .await
@@ -162,18 +168,20 @@ async fn dispatch_confluence_cli(
     cfg: &mut AppConfig,
     persona: Persona,
     site_override: Option<String>,
+    theme_override: Option<String>,
     command: Option<ConfluenceCommand>,
 ) -> Result<()> {
     match command {
         None => {
             let mut run_cfg = apply_site_override(cfg, site_override.as_deref())?;
-            Box::pin(ops::cmd_tui(&mut run_cfg, persona)).await
+            Box::pin(ops::cmd_tui(&mut run_cfg, persona, theme_override)).await
         }
         Some(ConfluenceCommand::Shared(cmd)) => {
             Box::pin(ops::dispatch_shared_command(
                 cfg,
                 persona,
                 site_override,
+                theme_override,
                 cmd,
             ))
             .await

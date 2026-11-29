@@ -164,7 +164,7 @@ impl SettingsOverlay {
         };
         self.image_protocol_label = Some(proto);
         self.density_label = app.config.density.label().to_string();
-        self.theme_label = app.config.theme.label().to_string();
+        self.theme_label = app.config.theme_display_label();
     }
 
     pub fn select(&mut self, index: usize) {

@@ -242,6 +242,24 @@ fn login_accepts_confluence_pat_flags() {
 }
 
 #[test]
+fn global_theme_flag_parses_for_both_personas() {
+    let cli = Cli::try_parse_from(["atlassian", "--theme", "tokyo-night"]).unwrap();
+    assert_eq!(cli.theme.as_deref(), Some("tokyo-night"));
+    assert!(cli.command.is_none());
+
+    let cli_tui = Cli::try_parse_from(["atlassian", "tui", "--theme", "default"]).unwrap();
+    assert_eq!(cli_tui.theme.as_deref(), Some("default"));
+    assert!(matches!(
+        cli_tui.command,
+        Some(Command::Shared(SharedCommand::Tui))
+    ));
+
+    let conf =
+        ConfluenceCli::try_parse_from(["confluence", "--theme", "catppuccin-mocha"]).unwrap();
+    assert_eq!(conf.theme.as_deref(), Some("catppuccin-mocha"));
+}
+
+#[test]
 fn serve_accepts_repeated_cors_origin() {
     let cli = Cli::try_parse_from([
         "atlassian",

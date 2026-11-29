@@ -40,6 +40,10 @@ pub struct Cli {
     /// Target Atlassian site ID, name, or URL (overrides default_site)
     #[arg(long, global = true, env = "ATLASSIAN_SITE", value_name = "SITE")]
     pub site: Option<String>,
+    /// Color theme name for this TUI session (e.g. default, midnight-dark, catppuccin-mocha,
+    /// tokyo-night, nord, dracula, warm-paper, or custom .toml theme name)
+    #[arg(long, global = true, value_name = "THEME")]
+    pub theme: Option<String>,
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -55,6 +59,10 @@ pub struct ConfluenceCli {
     /// Target Atlassian site ID, name, or URL (overrides default_site)
     #[arg(long, global = true, env = "ATLASSIAN_SITE", value_name = "SITE")]
     pub site: Option<String>,
+    /// Color theme name for this TUI session (e.g. default, midnight-dark, catppuccin-mocha,
+    /// tokyo-night, nord, dracula, warm-paper, or custom .toml theme name)
+    #[arg(long, global = true, value_name = "THEME")]
+    pub theme: Option<String>,
     #[command(subcommand)]
     pub command: Option<ConfluenceCommand>,
 }

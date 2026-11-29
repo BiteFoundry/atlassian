@@ -148,6 +148,8 @@ pub struct AppState {
     /// Optional file path overrides for isolated persistence in tests.
     pub config_path_override: Option<PathBuf>,
     pub drafts_path_override: Option<PathBuf>,
+    /// One-session `--theme <name>` CLI override (never written to `config.toml` unless user confirms a new theme).
+    pub cli_theme_override: Option<String>,
 
     /// Monotonic sequence counters guarding against out-of-order async responses.
     pub issue_detail_req_seq: u64,
@@ -256,6 +258,7 @@ impl AppState {
             drafts,
             config_path_override: None,
             drafts_path_override: None,
+            cli_theme_override: None,
             issue_detail_req_seq: 0,
             page_detail_req_seq: 0,
             board_data_req_seq: 0,

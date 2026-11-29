@@ -311,6 +311,11 @@ pub struct AppConfig {
     /// TUI color theme preset (`auto`, `dark`, `light`, `ansi256`, `ansi16`, `nocolor`).
     #[serde(default)]
     pub theme: ThemePreset,
+    /// Named theme ID from `bitefoundry-theme` (e.g. `default`, `midnight-dark`,
+    /// `catppuccin-mocha`, `tokyo-night`, `nord`, `dracula`, or a custom `.toml` stem).
+    /// When `Some`, takes precedence over legacy `theme`; when `None`, legacy `theme` applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_name: Option<String>,
     /// TUI layout density (`cozy` or `compact`).
     #[serde(default)]
     pub density: DensityMode,
@@ -361,6 +366,10 @@ impl Default for AppConfig {
                 .ok()
                 .and_then(|s| ThemePreset::parse_str(&s))
                 .unwrap_or_default(),
+            theme_name: std::env::var("ATLASSIAN_THEME")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty() && ThemePreset::parse_str(s).is_none()),
             density: std::env::var("ATLASSIAN_DENSITY")
                 .ok()
                 .and_then(|s| DensityMode::parse_str(&s))
@@ -428,8 +437,14 @@ impl AppConfig {
             }
         }
         if let Ok(theme) = std::env::var("ATLASSIAN_THEME") {
-            if let Some(parsed) = ThemePreset::parse_str(&theme) {
-                cfg.theme = parsed;
+            let trimmed = theme.trim();
+            if !trimmed.is_empty() {
+                if let Some(parsed) = ThemePreset::parse_str(trimmed) {
+                    cfg.theme = parsed;
+                    cfg.theme_name = None;
+                } else {
+                    cfg.theme_name = Some(trimmed.to_string());
+                }
             }
         }
         if let Ok(density) = std::env::var("ATLASSIAN_DENSITY") {
@@ -930,6 +945,51 @@ impl AppConfig {
         dirs::download_dir()
             .unwrap_or_else(|| config_dir().join("downloads"))
             .join("atlassian")
+    }
+
+    /// Returns the active canonical theme ID for the Theme Picker and settings sync.
+    pub fn active_theme_id(&self) -> String {
+        if let Some(name) = self
+            .theme_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return bitefoundry_theme::resolve_builtin_alias(name);
+        }
+        match self.theme {
+            ThemePreset::Auto | ThemePreset::Dark => "midnight-dark".to_string(),
+            ThemePreset::Light => "daylight-light".to_string(),
+            ThemePreset::Ansi256 => "ansi256".to_string(),
+            ThemePreset::Ansi16 => "ansi16".to_string(),
+            ThemePreset::NoColor => "no-color".to_string(),
+        }
+    }
+
+    /// Human-readable theme label for Settings and Directory status pills.
+    /// Returns the exact legacy `ThemePreset::label()` when `theme_name` is `None`.
+    pub fn theme_display_label(&self) -> String {
+        let Some(name) = self
+            .theme_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return self.theme.label().to_string();
+        };
+        let canonical = bitefoundry_theme::resolve_builtin_alias(name);
+        if let Some(spec) = bitefoundry_theme::BUILTIN_THEMES
+            .iter()
+            .find(|spec| spec.id == canonical)
+        {
+            return spec.label.to_string();
+        }
+        match canonical.as_str() {
+            "ansi256" => "ANSI 256".to_string(),
+            "ansi16" => "ANSI 16".to_string(),
+            "no-color" => "No Color".to_string(),
+            _ => name.to_string(),
+        }
     }
 }
 
@@ -1970,5 +2030,25 @@ scopes = []
                 .contains("Refusing to write secret file through symlink"),
             "unexpected error: {auto_secret_err:#}"
         );
+    }
+
+    #[test]
+    fn theme_name_preserves_legacy_config_compatibility_and_roundtrips() {
+        // Legacy config without `theme_name` parses identically and omits `theme_name` on save.
+        let legacy: AppConfig = toml::from_str("theme = \"light\"\n").unwrap();
+        assert_eq!(legacy.theme, ThemePreset::Light);
+        assert_eq!(legacy.theme_name, None);
+        assert_eq!(legacy.theme_display_label(), "Daylight Light");
+        assert_eq!(legacy.active_theme_id(), "daylight-light");
+        let serialized = toml::to_string_pretty(&legacy).unwrap();
+        assert!(!serialized.contains("theme_name"));
+
+        // Explicit `theme_name` round-trips and drives display label & active theme ID.
+        let named: AppConfig =
+            toml::from_str("theme = \"dark\"\ntheme_name = \"catppuccin-mocha\"\n").unwrap();
+        assert_eq!(named.theme, ThemePreset::Dark);
+        assert_eq!(named.theme_name.as_deref(), Some("catppuccin-mocha"));
+        assert_eq!(named.theme_display_label(), "Catppuccin Mocha");
+        assert_eq!(named.active_theme_id(), "catppuccin-mocha");
     }
 }

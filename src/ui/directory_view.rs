@@ -658,7 +658,7 @@ fn draw_stats_and_controls(
     let status_prefix_1 = " Status: ";
     let status_prefix_2 = "  |  Version: ";
     let status_pipe = "  |  ";
-    let theme_pill = format!("Theme: {}", app.config.theme.label());
+    let theme_pill = format!("Theme: {}", app.config.theme_display_label());
     let density_pill = format!("Density: {}", app.config.density.label());
     let images_pill = format!("Images: {}", if ui.inline_images { "ON" } else { "OFF" });
     let drawer_pill = format!(

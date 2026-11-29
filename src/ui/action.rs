@@ -184,11 +184,21 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                 }
                 if let Some(top) = ui.overlays.last_mut() {
                     if top.paste_from_clipboard() {
-                        if let Overlay::Assignee(ov) = top {
-                            let site = ov.site_id.clone();
-                            let key = ov.project_or_issue_key.clone();
-                            let query = ov.query.text.clone();
-                            app.request_assignable_users(site.as_deref(), &key, &query);
+                        match top {
+                            Overlay::Assignee(ov) => {
+                                let site = ov.site_id.clone();
+                                let key = ov.project_or_issue_key.clone();
+                                let query = ov.query.text.clone();
+                                app.request_assignable_users(site.as_deref(), &key, &query);
+                            }
+                            Overlay::ThemePicker(picker) => {
+                                if let Some(entry) = picker.selected_entry() {
+                                    ui.theme = crate::ui::theme::Theme::from_tokens(&entry.tokens);
+                                    ui.wiki_render_cache = None;
+                                    ui.issue_render_cache = None;
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -236,6 +246,9 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
         }
         Action::OpenSettings => {
             ui.push_overlay(Overlay::Settings(SettingsOverlay::from_config(app, ui)));
+        }
+        Action::OpenThemePicker => {
+            open_theme_picker(app, ui);
         }
         Action::OpenContextMenu => {
             let anchor = (ui.term_width / 3, ui.term_height / 3);
@@ -677,7 +690,134 @@ fn open_selected_space(app: &mut AppState, ui: &mut UiState) {
     }
 }
 
+fn open_theme_picker(app: &AppState, ui: &mut UiState) {
+    let dirs = bitefoundry_theme::default_theme_dirs(&config::config_dir());
+    let dir_refs: Vec<&std::path::Path> = dirs.iter().map(std::path::PathBuf::as_path).collect();
+    let catalog = bitefoundry_theme::discover_themes(&dir_refs);
+    let current_id = app
+        .cli_theme_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(bitefoundry_theme::resolve_builtin_alias)
+        .unwrap_or_else(|| app.config.active_theme_id());
+    let picker = bitefoundry_theme::ThemePickerState::new(catalog, &current_id);
+    ui.push_overlay(Overlay::ThemePicker(Box::new(picker)));
+}
+
+fn revert_theme_picker(
+    picker: &bitefoundry_theme::ThemePickerState,
+    app: &AppState,
+    ui: &mut UiState,
+) {
+    if let Some(orig) = picker.original_entry() {
+        if app.config.theme_name.is_none()
+            && app.cli_theme_override.is_none()
+            && orig.id == app.config.active_theme_id()
+        {
+            ui.theme = crate::ui::theme::Theme::detect(app.config.theme);
+        } else {
+            ui.theme = crate::ui::theme::Theme::from_tokens(&orig.tokens);
+        }
+    } else {
+        ui.theme = crate::ui::theme::Theme::resolve_theme(
+            app.config.theme,
+            app.config.theme_name.as_deref(),
+            app.cli_theme_override.as_deref(),
+            &config::config_dir(),
+        );
+    }
+    ui.wiki_render_cache = None;
+    ui.issue_render_cache = None;
+}
+
+fn handle_theme_picker_action(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
+    let preview_tokens = match ui.overlays.last_mut() {
+        Some(Overlay::ThemePicker(picker)) => match action {
+            Action::MoveUp | Action::CursorUp | Action::ScrollUp => {
+                picker.move_up().map(|e| e.tokens.clone())
+            }
+            Action::MoveDown | Action::CursorDown | Action::ScrollDown => {
+                picker.move_down().map(|e| e.tokens.clone())
+            }
+            Action::MouseScroll { delta, .. } if delta < 0 => {
+                picker.move_up().map(|e| e.tokens.clone())
+            }
+            Action::MouseScroll { delta, .. } if delta > 0 => {
+                picker.move_down().map(|e| e.tokens.clone())
+            }
+            Action::PageUp => picker.page_up(8).map(|e| e.tokens.clone()),
+            Action::PageDown => picker.page_down(8).map(|e| e.tokens.clone()),
+            Action::GoTop => picker
+                .page_up(picker.entries.len().max(1))
+                .map(|e| e.tokens.clone()),
+            Action::GoBottom => picker
+                .page_down(picker.entries.len().max(1))
+                .map(|e| e.tokens.clone()),
+            Action::Input('/') if !picker.filter_active => {
+                picker.filter_active = true;
+                None
+            }
+            Action::Input(ch) if picker.filter_active => {
+                picker.push_filter_char(ch).map(|e| e.tokens.clone())
+            }
+            Action::Paste(ref s) => {
+                let cleaned = overlays::sanitize_single_line(s);
+                let mut last = None;
+                for ch in cleaned.chars() {
+                    last = picker.push_filter_char(ch).map(|e| e.tokens.clone());
+                }
+                last
+            }
+            Action::Backspace if picker.filter_active || !picker.query.is_empty() => {
+                picker.pop_filter_char().map(|e| e.tokens.clone())
+            }
+            Action::Activate | Action::Submit => {
+                let confirmed = picker
+                    .confirm()
+                    .map(|e| (e.id.clone(), e.label.clone(), e.tokens.clone()));
+                ui.pop_overlay();
+                if let Some((id, label, tokens)) = confirmed {
+                    ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
+                    ui.wiki_render_cache = None;
+                    ui.issue_render_cache = None;
+                    app.cli_theme_override = None;
+                    app.config.theme_name = Some(id);
+                    app.image_cache.clear();
+                    if let Err(err) = app.save_config() {
+                        ui.error(format!("Failed to save config.toml: {err}"));
+                    } else {
+                        ui.success(format!("Theme saved: {label}"));
+                    }
+                    sync_open_settings_overlay(app, ui);
+                }
+                return false;
+            }
+            Action::CloseOverlay => {
+                if picker.filter_active || !picker.query.is_empty() {
+                    picker.clear_filter().map(|e| e.tokens.clone())
+                } else {
+                    close_top_overlay_and_save_draft(app, ui);
+                    return false;
+                }
+            }
+            _ => None,
+        },
+        _ => return false,
+    };
+
+    if let Some(tokens) = preview_tokens {
+        ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
+        ui.wiki_render_cache = None;
+        ui.issue_render_cache = None;
+    }
+    false
+}
+
 fn dispatch_active_overlay(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
+    if matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))) {
+        return handle_theme_picker_action(action, app, ui);
+    }
     let outcome = ui.overlays.last_mut().map(|o| o.handle(&action));
 
     // Intercept SiteSwitcherOverlay pending commands so active_site / enabled / discover / sync
@@ -828,6 +968,9 @@ fn close_top_overlay_and_save_draft(app: &mut AppState, ui: &mut UiState) {
                 let _ = app.save_drafts();
             }
         }
+        Overlay::ThemePicker(picker) => {
+            revert_theme_picker(&picker, app, ui);
+        }
         _ => {}
     }
 }
@@ -890,6 +1033,8 @@ pub fn apply_settings_command(cmd: SettingsCommand, app: &mut AppState, ui: &mut
             ui.info(format!("View density: {}", app.config.density.label()));
         }
         SettingsCommand::CycleColorTheme => {
+            app.config.theme_name = None;
+            app.cli_theme_override = None;
             app.config.theme = app.config.theme.next();
             app.sync_ui_from_config(ui);
             app.image_cache.clear();
@@ -3933,5 +4078,79 @@ mod tests {
         assert!(!keys.contains(&"A-2".to_string()));
         assert!(!keys.contains(&"A-3".to_string()));
         assert!(!keys.contains(&"B-2".to_string()));
+    }
+
+    #[tokio::test]
+    async fn theme_picker_live_previews_reverts_on_esc_and_saves_on_enter() {
+        let (mut app, mut ui, dir) = test_app_and_ui();
+        app.config.theme = ThemePreset::Dark;
+        app.config.theme_name = None;
+        ui.theme = crate::ui::theme::Theme::midnight_dark();
+        let orig_sidebar = ui.theme.bg_sidebar;
+        let orig_canvas = ui.theme.bg_canvas;
+
+        // Open ThemePicker via built-in-only catalog for deterministic behavior.
+        let catalog = bitefoundry_theme::discover_themes(&[]);
+        let picker = bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark");
+        ui.push_overlay(Overlay::ThemePicker(Box::new(picker)));
+        assert!(!ui.accepts_text_input());
+
+        // Move down -> Obsidian Dark live preview applied immediately.
+        dispatch(Action::MoveDown, &mut app, &mut ui);
+        assert_eq!(
+            ui.theme.bg_sidebar,
+            bitefoundry_theme::obsidian_dark().bg_sidebar
+        );
+        assert_ne!(ui.theme.bg_sidebar, orig_sidebar);
+
+        // Press `/` to enter filter mode -> accepts_text_input becomes true, type "nord" -> live preview Nord.
+        dispatch(Action::Input('/'), &mut app, &mut ui);
+        assert!(ui.accepts_text_input());
+        for ch in "nord".chars() {
+            dispatch(Action::Input(ch), &mut app, &mut ui);
+        }
+        assert_eq!(ui.theme.bg_sidebar, bitefoundry_theme::nord().bg_sidebar);
+
+        // First Esc clears filter and stays open; second Esc reverts theme without saving config.toml.
+        dispatch(Action::CloseOverlay, &mut app, &mut ui);
+        assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+        assert!(!ui.accepts_text_input());
+
+        dispatch(Action::CloseOverlay, &mut app, &mut ui);
+        assert!(ui.overlays.is_empty());
+        assert_eq!(ui.theme.bg_sidebar, orig_sidebar);
+        assert_eq!(ui.theme.bg_canvas, orig_canvas);
+        assert_eq!(app.config.theme_name, None);
+        assert!(!dir.path().join("config.toml").exists());
+
+        // Re-open, filter to Dracula, and press Enter -> persists `theme_name` + toast.
+        let catalog = bitefoundry_theme::discover_themes(&[]);
+        let picker = bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark");
+        ui.push_overlay(Overlay::ThemePicker(Box::new(picker)));
+        dispatch(Action::Input('/'), &mut app, &mut ui);
+        for ch in "dracula".chars() {
+            dispatch(Action::Input(ch), &mut app, &mut ui);
+        }
+        dispatch(Action::Submit, &mut app, &mut ui);
+
+        assert!(ui.overlays.is_empty());
+        assert_eq!(app.config.theme_name.as_deref(), Some("dracula"));
+        assert_eq!(ui.theme.bg_sidebar, bitefoundry_theme::dracula().bg_sidebar);
+        let saved = AppConfig::load_from(&dir.path().join("config.toml")).unwrap();
+        assert_eq!(saved.theme_name.as_deref(), Some("dracula"));
+        assert!(ui
+            .toasts
+            .current()
+            .is_some_and(|t| t.message.contains("Theme saved: Dracula")));
+
+        // Command Palette exposes `"Theme: Switch Theme"` opening `Overlay::ThemePicker`.
+        dispatch(Action::OpenCommandPalette, &mut app, &mut ui);
+        dispatch(
+            Action::Paste("Theme: Switch Theme".into()),
+            &mut app,
+            &mut ui,
+        );
+        dispatch(Action::Submit, &mut app, &mut ui);
+        assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
     }
 }

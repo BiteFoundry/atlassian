@@ -218,6 +218,11 @@ impl CommandPalette {
                 action: Action::ToggleDensity,
             },
             PaletteEntry {
+                label: "Theme: Switch Theme",
+                shortcut: "Ctrl+T",
+                action: Action::OpenThemePicker,
+            },
+            PaletteEntry {
                 label: "Cycle Color Theme",
                 shortcut: "",
                 action: Action::CycleTheme,
