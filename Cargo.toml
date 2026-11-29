@@ -66,6 +66,7 @@ url = "2"
 urlencoding = "2"
 
 [dev-dependencies]
+insta = "1.49"
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]

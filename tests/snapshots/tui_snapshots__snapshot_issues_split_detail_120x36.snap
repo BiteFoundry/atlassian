@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
+  Filters & Issues          │ JQL> project = ENG AND sprint in openSprints() ORDER…  [J] Edit · [Enter] Run · [/] Filter
+────────────────────────────│───────────────────────────────────────────────────────────────────────────────────────────
+ SAVED FILTERS              │▸ ENG-101 — Issue Detail
+▸ My Open Issues            │───────────────────────────────────────────────────────────────────────────────────────────
+  Reported by Me            │ ◆ ENG / ENG-90 / ENG-101
+  Recently Updated          │ Blue/green EU gateway cutover
+  All Open Issues           │ [m]Transition [i]Assign Me [a]Assignee [c]Comment [e]Edit [n]New [H: HTML] [Ctrl+F]Attach…
+ ISSUES (8)                 │───────────────────────────────────────────────────────────────────────────────────────────
+ ▾ Acme Cloud (6)           │ Status:  IN PROGRESS    Priority: ⇈ Highest
+  ▸ ◆ ENG-101 In Progress   │ Assignee: Alex Rivera                       Reporter: Alex Rivera
+      Blue/green EU gateway…│ Sprint: Sprint 42 — Core Scale              Story Points: 5.0
+    ◆ ENG-102 To Do         │ Labels: gateway, reliability, q4            Fix Versions: v2.14.0
+      Token-bucket GraphQL …│ Updated: 2025-11-19T14:22:00Z
+    🐞  ENG-103 To Do        │
+      Fix FTS5 WAL burst sy…│ ▾ Description
+    ☑ ENG-104 In Progress   │  ▌ ℹ Cutover Guardrails
+      Cloud OAuth + DC heal…│  ▌ Keep p99 latency below 45ms and error budget burn <0.1% during canary ramp. See
+    ◆ ENG-105 In Review     │  ▌ Migration Runbook.
+      OTel spans for webhoo…│
+    ◆ ENG-107 Done          │  H2 Rollout Checklist
+      Markdown export for W…│  ────────────────────────────────────────────────
+ ▾ Acme DC (2)              │
+    ☑ ENG-106 In Review     │  ☑ Pre-warm Envoy clusters & validate mTLS certs
+      Rotate SAML certs on …│  ☑ Shift 25% canary traffic via gatewayctl route --weight 25
+    ☑ ENG-108 Done          │  ☐ Promote to 100% and archive legacy DC pool [ENG-104]
+      Trim npm binary cold-…│
+                            │ ▾ Subtasks (2)
+                            │  ☑ ENG-109 Verify synthetic health checks on eu-central-1b
+                            │  ☐ ENG-110 Automate DNS weight rollback on 5xx spike
+                            │
+                            │ ▾ Linked Issues & Confluence Pages ([g] to jump)
+                            │  [Confluence] Zero-Downtime Migration Runbook
+                            │
+                            │ ▾ Attachments (2) — [d] Download · [v] Preview
+ [MAIN] [Ctrl+B] Nav · [Tab] Pane · [1-6] Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                            Cozy
