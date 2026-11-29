@@ -1350,8 +1350,7 @@ mod tests {
         DEFAULT_MAX_IPC_FRAME_BYTES,
     };
     use std::{
-        fs::{self, OpenOptions},
-        io,
+        fs, io,
         path::{Path, PathBuf},
         time::SystemTime,
     };
@@ -1991,6 +1990,7 @@ mod tests {
         // because `create_new` on it fails with access denied instead of AlreadyExists.
         #[cfg(windows)]
         let _holder = {
+            use std::fs::OpenOptions;
             use std::os::windows::fs::OpenOptionsExt;
             const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
             OpenOptions::new()
