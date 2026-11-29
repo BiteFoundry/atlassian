@@ -92,8 +92,16 @@ impl ConfirmDialog {
             frame,
             btn_area,
             &[
-                ("[Enter] Confirm", ButtonId::OverlaySubmit, modal_pill_primary(theme)),
-                ("[Esc] Cancel", ButtonId::OverlayCancel, modal_pill_muted(theme)),
+                (
+                    "[Enter] Confirm",
+                    ButtonId::OverlaySubmit,
+                    modal_pill_primary(theme),
+                ),
+                (
+                    "[Esc] Cancel",
+                    ButtonId::OverlayCancel,
+                    modal_pill_muted(theme),
+                ),
             ],
             None,
             theme,

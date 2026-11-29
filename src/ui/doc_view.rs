@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 
 use bitefoundry_html::layout::{
-    pad_display_width, render_wrapped_table, wrap_styled_spans, TableAlign, TableBorder,
-    TableSpec, WrapPrefix,
+    pad_display_width, render_wrapped_table, wrap_styled_spans, TableAlign, TableBorder, TableSpec,
+    WrapPrefix,
 };
 use ratatui::{
     style::{Modifier, Style},
@@ -118,7 +118,15 @@ pub fn render_blocks_with_options(
     inline_images: bool,
     show_hrefs: bool,
 ) -> Vec<Line<'static>> {
-    render_blocks_with_prefix(blocks, width, theme, image_cache, inline_images, show_hrefs, &[])
+    render_blocks_with_prefix(
+        blocks,
+        width,
+        theme,
+        image_cache,
+        inline_images,
+        show_hrefs,
+        &[],
+    )
 }
 
 /// Renders a slice of `DocBlock`s into styled ratatui `Line`s with a leading `prefix` baked into
@@ -170,7 +178,12 @@ pub fn inline_nodes_to_spans_with_hrefs(
             InlineNode::Text { text, style } => {
                 spans.push(Span::styled(text.clone(), map_inline_style(style, theme)));
                 if show_hrefs {
-                    if let Some(url) = style.link_url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+                    if let Some(url) = style
+                        .link_url
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|u| !u.is_empty())
+                    {
                         if text.trim() != url {
                             spans.push(Span::styled(format!(" ({url})"), theme.muted_style()));
                         }
@@ -377,17 +390,10 @@ fn render_block_list(
                     let mut spans = inline_nodes_to_spans_with_hrefs(content, theme, show_hrefs);
                     if *checked {
                         for sp in &mut spans {
-                            sp.style = theme
-                                .muted_style()
-                                .add_modifier(Modifier::CROSSED_OUT);
+                            sp.style = theme.muted_style().add_modifier(Modifier::CROSSED_OUT);
                         }
                     }
-                    out.extend(wrap_spans_with_prefix(
-                        &spans,
-                        width,
-                        &first_pfx,
-                        &cont_pfx,
-                    ));
+                    out.extend(wrap_spans_with_prefix(&spans, width, &first_pfx, &cont_pfx));
                 }
                 if idx + 1 < blocks.len() {
                     out.push(Line::from(prefix.to_vec()));
@@ -532,7 +538,10 @@ fn render_block_list(
             }
             DocBlock::Rule => {
                 let mut sp = prefix.to_vec();
-                sp.push(Span::styled("─".repeat(inner_w.min(64)), theme.subtle_style()));
+                sp.push(Span::styled(
+                    "─".repeat(inner_w.min(64)),
+                    theme.subtle_style(),
+                ));
                 out.push(Line::from(sp));
                 if idx + 1 < blocks.len() {
                     out.push(Line::from(prefix.to_vec()));
@@ -589,12 +598,18 @@ fn render_list_item(
 fn heading_style(level: u8, theme: &Theme) -> (&'static str, Style) {
     if theme.no_color {
         return match level {
-            1 => ("H1 ", Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)),
+            1 => (
+                "H1 ",
+                Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+            ),
             2 => ("H2 ", Style::default().add_modifier(Modifier::BOLD)),
             3 => ("H3 ", Style::default().add_modifier(Modifier::BOLD)),
             4 => ("H4 ", Style::default().add_modifier(Modifier::BOLD)),
             5 => ("H5 ", Style::default().add_modifier(Modifier::BOLD)),
-            _ => ("H6 ", Style::default().add_modifier(Modifier::DIM | Modifier::BOLD)),
+            _ => (
+                "H6 ",
+                Style::default().add_modifier(Modifier::DIM | Modifier::BOLD),
+            ),
         };
     }
     match level {
@@ -761,7 +776,12 @@ mod tests {
     fn lines_to_strings(lines: &[Line<'_>]) -> Vec<String> {
         lines
             .iter()
-            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
             .collect()
     }
 
@@ -799,8 +819,14 @@ mod tests {
         assert!(text.contains("Heading"), "expected heading text:\n{text}");
         assert!(text.contains("bold"), "expected bold text:\n{text}");
         assert!(text.contains("italic"), "expected italic text:\n{text}");
-        assert!(!text.contains("##"), "raw `##` leaked into rendered output:\n{text}");
-        assert!(!text.contains("**"), "raw `**` leaked into rendered output:\n{text}");
+        assert!(
+            !text.contains("##"),
+            "raw `##` leaked into rendered output:\n{text}"
+        );
+        assert!(
+            !text.contains("**"),
+            "raw `**` leaked into rendered output:\n{text}"
+        );
         assert!(
             rendered.iter().flat_map(|l| &l.spans).any(|s| {
                 s.content.contains("bold") && s.style.add_modifier.contains(Modifier::BOLD)
@@ -817,7 +843,11 @@ mod tests {
         // <details><summary> + <u> underline round-trip
         let details_blocks =
             crate::adf::parse_markdown("<details><summary>More</summary><u>Under</u></details>");
-        assert_eq!(details_blocks.len(), 1, "expected single Expand block: {details_blocks:?}");
+        assert_eq!(
+            details_blocks.len(),
+            1,
+            "expected single Expand block: {details_blocks:?}"
+        );
         match &details_blocks[0] {
             DocBlock::Expand { title, blocks } => {
                 assert_eq!(title, "More");
@@ -839,7 +869,10 @@ mod tests {
 
         let roundtrip_md = crate::adf::blocks_to_markdown(&details_blocks);
         let reparsed = crate::adf::parse_markdown(&roundtrip_md);
-        assert_eq!(reparsed, details_blocks, "round-trip mismatch for:\n{roundtrip_md}");
+        assert_eq!(
+            reparsed, details_blocks,
+            "round-trip mismatch for:\n{roundtrip_md}"
+        );
     }
 
     #[test]
@@ -911,12 +944,27 @@ mod tests {
 
         assert!(text.contains(" IN REVIEW "), "expected lozenge in:\n{text}");
         assert!(text.contains("▌ ℹ Info"), "expected info panel in:\n{text}");
-        assert!(text.contains("▌ ⚠ Caution"), "expected warning panel in:\n{text}");
-        assert!(text.contains("┌"), "expected box-drawing table/code in:\n{text}");
-        assert!(text.contains("┬"), "expected table header separator in:\n{text}");
+        assert!(
+            text.contains("▌ ⚠ Caution"),
+            "expected warning panel in:\n{text}"
+        );
+        assert!(
+            text.contains("┌"),
+            "expected box-drawing table/code in:\n{text}"
+        );
+        assert!(
+            text.contains("┬"),
+            "expected table header separator in:\n{text}"
+        );
         assert!(text.contains("│ ATL-1"), "expected table row in:\n{text}");
-        assert!(text.contains("┌─ rust"), "expected code block header in:\n{text}");
-        assert!(text.contains("fn main() {}"), "expected code body in:\n{text}");
+        assert!(
+            text.contains("┌─ rust"),
+            "expected code block header in:\n{text}"
+        );
+        assert!(
+            text.contains("fn main() {}"),
+            "expected code body in:\n{text}"
+        );
     }
 
     #[test]
@@ -1009,7 +1057,9 @@ mod tests {
             },
             DocBlock::Panel {
                 kind: PanelKind::Warning,
-                title: Some("긴 한글 경고 패널 제목이 26컬럼 드로어에서 안전하게 줄바꿈됩니다".into()),
+                title: Some(
+                    "긴 한글 경고 패널 제목이 26컬럼 드로어에서 안전하게 줄바꿈됩니다".into(),
+                ),
                 blocks: vec![],
             },
             DocBlock::Expand {
@@ -1039,9 +1089,15 @@ mod tests {
             .chars()
             .filter(|c| !c.is_whitespace() && *c != '▌' && *c != '▾')
             .collect();
-        assert!(compact.contains(code_45), "45-char inline code lost:\n{compact}");
+        assert!(
+            compact.contains(code_45),
+            "45-char inline code lost:\n{compact}"
+        );
         for tok in ["[Wiki:", "긴", "한글", "문서", "아키텍처", "가이드]"] {
-            assert!(compact.contains(tok), "wiki chip token `{tok}` lost:\n{compact}");
+            assert!(
+                compact.contains(tok),
+                "wiki chip token `{tok}` lost:\n{compact}"
+            );
         }
         assert!(
             compact.contains(&format!("@{mention_name}")),
@@ -1114,7 +1170,8 @@ mod tests {
             .position(|l| l.contains("BETA_LINE_2"))
             .expect("BETA_LINE_2 present");
         assert_ne!(
-            row1, row2,
+            row1,
+            row2,
             "InlineNode::HardBreak must split onto separate lines:\n{}",
             hb_strings.join("\n")
         );
@@ -1122,7 +1179,8 @@ mod tests {
             hb_lines[row1]
                 .spans
                 .iter()
-                .any(|s| s.content.contains("ALPHA_LINE_1") && s.style.add_modifier.contains(Modifier::BOLD)),
+                .any(|s| s.content.contains("ALPHA_LINE_1")
+                    && s.style.add_modifier.contains(Modifier::BOLD)),
             "expected BOLD style preserved in table cell"
         );
 
@@ -1178,8 +1236,9 @@ mod tests {
             .chars()
             .filter(|c| !c.is_whitespace() && !"┌┬┐├┼┤└┴┘│─:".contains(*c))
             .collect();
-        for expected in ["C1", "C2", "C3", "C4", "C5", "C6", "K1", "한글", "V3", "V4", "V5", "LASTCOL"]
-        {
+        for expected in [
+            "C1", "C2", "C3", "C4", "C5", "C6", "K1", "한글", "V3", "V4", "V5", "LASTCOL",
+        ] {
             assert!(
                 compact.contains(expected),
                 "6-col table lost `{expected}` in:\n{}",

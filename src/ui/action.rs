@@ -128,12 +128,8 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
             Action::MouseScroll { delta, .. }
                 if matches!(ui.overlays.last(), Some(Overlay::Help)) =>
             {
-                let max = overlays::help_max_scroll_for(Rect::new(
-                    0,
-                    0,
-                    ui.term_width,
-                    ui.term_height,
-                ));
+                let max =
+                    overlays::help_max_scroll_for(Rect::new(0, 0, ui.term_width, ui.term_height));
                 ui.help_max_scroll = max;
                 ui.help_scroll = apply_scroll_clamped(ui.help_scroll, delta, max);
                 return false;
@@ -141,12 +137,8 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
             Action::ScrollUp | Action::PageUp
                 if matches!(ui.overlays.last(), Some(Overlay::Help)) =>
             {
-                let max = overlays::help_max_scroll_for(Rect::new(
-                    0,
-                    0,
-                    ui.term_width,
-                    ui.term_height,
-                ));
+                let max =
+                    overlays::help_max_scroll_for(Rect::new(0, 0, ui.term_width, ui.term_height));
                 ui.help_max_scroll = max;
                 ui.help_scroll = apply_scroll_clamped(ui.help_scroll, -4, max);
                 return false;
@@ -154,12 +146,8 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
             Action::ScrollDown | Action::PageDown
                 if matches!(ui.overlays.last(), Some(Overlay::Help)) =>
             {
-                let max = overlays::help_max_scroll_for(Rect::new(
-                    0,
-                    0,
-                    ui.term_width,
-                    ui.term_height,
-                ));
+                let max =
+                    overlays::help_max_scroll_for(Rect::new(0, 0, ui.term_width, ui.term_height));
                 ui.help_max_scroll = max;
                 ui.help_scroll = apply_scroll_clamped(ui.help_scroll, 4, max);
                 return false;
@@ -1389,8 +1377,11 @@ fn handle_mouse_click(row: u16, col: u16, app: &mut AppState, ui: &mut UiState) 
                 if let Some(entry) = page.toc.iter().filter(|t| t.level <= 4).nth(idx) {
                     let max = ui.confluence_ui.reader_max_scroll;
                     let target_line = entry.line_hint as u16;
-                    ui.confluence_ui.reader_scroll =
-                        if max > 0 { target_line.min(max) } else { target_line };
+                    ui.confluence_ui.reader_scroll = if max > 0 {
+                        target_line.min(max)
+                    } else {
+                        target_line
+                    };
                 }
             }
         }
@@ -1624,11 +1615,13 @@ fn move_direction(app: &mut AppState, ui: &mut UiState, dy: i32, dx: i32) {
                 if dy != 0 {
                     if ui.board_ui.nav_section == 0 {
                         let len = app.boards.len();
-                        ui.board_ui.selected_board = step_index(ui.board_ui.selected_board, dy, len);
+                        ui.board_ui.selected_board =
+                            step_index(ui.board_ui.selected_board, dy, len);
                         ui.board_ui.user_moved_board = true;
                     } else {
                         let len = app.sprints.len();
-                        ui.board_ui.selected_sprint = step_index(ui.board_ui.selected_sprint, dy, len);
+                        ui.board_ui.selected_sprint =
+                            step_index(ui.board_ui.selected_sprint, dy, len);
                     }
                 } else if dx != 0 {
                     ui.board_ui.nav_section = if ui.board_ui.nav_section == 0 { 1 } else { 0 };
@@ -1649,16 +1642,14 @@ fn move_direction(app: &mut AppState, ui: &mut UiState, dy: i32, dx: i32) {
                     return;
                 }
                 if dx != 0 {
-                    ui.board_ui.selected_col =
-                        step_index(ui.board_ui.selected_col, dx, cols.len());
+                    ui.board_ui.selected_col = step_index(ui.board_ui.selected_col, dx, cols.len());
                     let col_len = cols[ui.board_ui.selected_col].issues.len();
                     ui.board_ui.selected_row =
                         ui.board_ui.selected_row.min(col_len.saturating_sub(1));
                 }
                 if dy != 0 {
                     let col_len = cols[ui.board_ui.selected_col].issues.len();
-                    ui.board_ui.selected_row =
-                        step_index(ui.board_ui.selected_row, dy, col_len);
+                    ui.board_ui.selected_row = step_index(ui.board_ui.selected_row, dy, col_len);
                 }
             }
         },
@@ -1690,7 +1681,11 @@ fn move_direction(app: &mut AppState, ui: &mut UiState, dy: i32, dx: i32) {
         },
         WorkspaceTab::MyWork => {
             if dx != 0 {
-                ui.my_work_ui.active_column = if ui.my_work_ui.active_column == 0 { 1 } else { 0 };
+                ui.my_work_ui.active_column = if ui.my_work_ui.active_column == 0 {
+                    1
+                } else {
+                    0
+                };
             }
             if dy != 0 {
                 if ui.my_work_ui.active_column == 0 {
@@ -1699,8 +1694,7 @@ fn move_direction(app: &mut AppState, ui: &mut UiState, dy: i32, dx: i32) {
                         step_index(ui.my_work_ui.selected_issue, dy, len);
                 } else {
                     let len = app.my_pages.len();
-                    ui.my_work_ui.selected_page =
-                        step_index(ui.my_work_ui.selected_page, dy, len);
+                    ui.my_work_ui.selected_page = step_index(ui.my_work_ui.selected_page, dy, len);
                 }
             }
         }
@@ -1715,8 +1709,11 @@ fn move_direction(app: &mut AppState, ui: &mut UiState, dy: i32, dx: i32) {
                             step_index(ui.confluence_ui.selected_tree_row, dy, len);
                     }
                 } else if dx != 0 {
-                    ui.confluence_ui.nav_section =
-                        if ui.confluence_ui.nav_section == 0 { 1 } else { 0 };
+                    ui.confluence_ui.nav_section = if ui.confluence_ui.nav_section == 0 {
+                        1
+                    } else {
+                        0
+                    };
                 }
             }
             PaneFocus::Detail => {
@@ -1815,7 +1812,9 @@ fn handle_mouse_scroll(delta: i32, row: u16, col: u16, app: &mut AppState, ui: &
             if let Some(col_data) = cols.get(c) {
                 ui.board_ui.selected_col = c;
                 ui.board_ui.selected_row = step_index(
-                    ui.board_ui.selected_row.min(col_data.issues.len().saturating_sub(1)),
+                    ui.board_ui
+                        .selected_row
+                        .min(col_data.issues.len().saturating_sub(1)),
                     step,
                     col_data.issues.len(),
                 );
@@ -1945,7 +1944,10 @@ fn activate_selection(app: &mut AppState, ui: &mut UiState) {
         }
         WorkspaceTab::MyWork => {
             if ui.my_work_ui.active_column == 0 {
-                let site_id = app.my_issue_site_ids.get(ui.my_work_ui.selected_issue).cloned();
+                let site_id = app
+                    .my_issue_site_ids
+                    .get(ui.my_work_ui.selected_issue)
+                    .cloned();
                 if let Some(it) = app.my_issues.get(ui.my_work_ui.selected_issue).cloned() {
                     app.jump_to_cross_ref_for_site(
                         ui,
@@ -1957,7 +1959,10 @@ fn activate_selection(app: &mut AppState, ui: &mut UiState) {
                     );
                 }
             } else {
-                let site_id = app.my_page_site_ids.get(ui.my_work_ui.selected_page).cloned();
+                let site_id = app
+                    .my_page_site_ids
+                    .get(ui.my_work_ui.selected_page)
+                    .cloned();
                 if let Some(pg) = app.my_pages.get(ui.my_work_ui.selected_page).cloned() {
                     app.jump_to_cross_ref_for_site(
                         ui,
@@ -2002,7 +2007,10 @@ fn activate_selection(app: &mut AppState, ui: &mut UiState) {
             _ => {}
         },
         WorkspaceTab::Search => {
-            let site_id = app.search_hit_site_ids.get(ui.search_ui.selected_hit).cloned();
+            let site_id = app
+                .search_hit_site_ids
+                .get(ui.search_ui.selected_hit)
+                .cloned();
             if let Some(hit) = app.search_hits.get(ui.search_ui.selected_hit).cloned() {
                 let target = match hit.kind {
                     SearchHitKind::JiraIssue => CrossRefTarget::JiraIssue {
@@ -2272,7 +2280,8 @@ fn open_image_preview_with(
             }
         }
     }
-    if let Some(mut ov) = ImagePreviewOverlay::from_attachments(label.clone(), atts, preferred_idx) {
+    if let Some(mut ov) = ImagePreviewOverlay::from_attachments(label.clone(), atts, preferred_idx)
+    {
         ov.site_id = app.current_attachments_site(ui);
         ov.apply_graphics_caps(ui.graphics_caps);
         if app.config.image_protocol != ConfigImageProtocol::Auto {
@@ -2395,7 +2404,9 @@ fn toggle_pin(app: &mut AppState, ui: &mut UiState) {
             let site_id = app.project_row_site(row);
             let toggled_key = if let Some(p) = app.projects.get_mut(row) {
                 p.pinned = !p.pinned;
-                let _ = app.storage.set_project_pinned_for_site(&site_id, &p.key, p.pinned);
+                let _ = app
+                    .storage
+                    .set_project_pinned_for_site(&site_id, &p.key, p.pinned);
                 ui.info(format!(
                     "{} {}",
                     p.key,
@@ -2425,7 +2436,9 @@ fn toggle_pin(app: &mut AppState, ui: &mut UiState) {
             };
             s.pinned = !s.pinned;
             let key = s.key.clone();
-            let _ = app.storage.set_space_pinned_for_site(&site_id, &key, s.pinned);
+            let _ = app
+                .storage
+                .set_space_pinned_for_site(&site_id, &key, s.pinned);
             ui.info(format!(
                 "{} {}",
                 key,
@@ -2480,7 +2493,9 @@ mod tests {
         atlassian::AtlassianClient,
         auth::AuthManager,
         config::{AppConfig, DensityMode, DraftStore, Persona, ThemePreset},
-        models::{AttachmentItem, IssueDetail, IssueSummary, PageDetail, PageSummary, SpaceSummary},
+        models::{
+            AttachmentItem, IssueDetail, IssueSummary, PageDetail, PageSummary, SpaceSummary,
+        },
         storage::Storage,
         sync,
         ui::{app::UiMsg, overlays::context_menu::ContextMenuOverlay},
@@ -2674,10 +2689,7 @@ mod tests {
         dispatch(Action::CloseOverlay, &mut app, &mut ui);
         assert!(!ui.has_overlay());
         let saved = DraftStore::load_from(&dir.path().join("drafts.json")).unwrap();
-        assert_eq!(
-            saved.get("comment:issue:ATL-42"),
-            Some("WIP comment draft")
-        );
+        assert_eq!(saved.get("comment:issue:ATL-42"), Some("WIP comment draft"));
 
         // Reopen restores draft
         dispatch(Action::OpenComment, &mut app, &mut ui);
@@ -2736,10 +2748,13 @@ mod tests {
         }
         dispatch(Action::Submit, &mut app, &mut ui);
         assert!(app.drafts.get("issue:new:ATL").is_some());
-        app.handle_ui_msg(&mut ui, UiMsg::IssueActionFailed {
+        app.handle_ui_msg(
+            &mut ui,
+            UiMsg::IssueActionFailed {
                 task_label: "Create issue".into(),
                 error: "HTTP 500".into(),
-            });
+            },
+        );
         assert!(app.drafts.get("issue:new:ATL").is_some());
         let created_issue = app.active_issue.clone().unwrap();
         app.handle_ui_msg(
@@ -2767,10 +2782,13 @@ mod tests {
         }
         dispatch(Action::Submit, &mut app, &mut ui);
         assert!(app.drafts.get("page:new:ENG:900").is_some());
-        app.handle_ui_msg(&mut ui, UiMsg::PageActionFailed {
+        app.handle_ui_msg(
+            &mut ui,
+            UiMsg::PageActionFailed {
                 task_label: "Create page".into(),
                 error: "HTTP 409 Conflict".into(),
-            });
+            },
+        );
         assert!(app.drafts.get("page:new:ENG:900").is_some());
         let created_page = app.active_page.clone().unwrap();
         app.handle_ui_msg(
@@ -3112,9 +3130,18 @@ mod tests {
             }
             other => panic!("expected HtmlPreview overlay, got {other:?}"),
         }
-        assert!(rendered_screen.contains("Title"), "expected heading:\n{rendered_screen}");
-        assert!(rendered_screen.contains("bold"), "expected bold text:\n{rendered_screen}");
-        assert!(rendered_screen.contains("link"), "expected link text:\n{rendered_screen}");
+        assert!(
+            rendered_screen.contains("Title"),
+            "expected heading:\n{rendered_screen}"
+        );
+        assert!(
+            rendered_screen.contains("bold"),
+            "expected bold text:\n{rendered_screen}"
+        );
+        assert!(
+            rendered_screen.contains("link"),
+            "expected link text:\n{rendered_screen}"
+        );
         assert!(
             !rendered_screen.contains("**"),
             "raw `**` leaked into rendered Markdown preview:\n{rendered_screen}"
@@ -3584,7 +3611,8 @@ mod tests {
         ));
         assert!(!ui.show_hrefs);
         ui.hitmap.clear();
-        ui.hitmap.add(Rect::new(10, 5, 40, 8), HitTarget::OverlayBody);
+        ui.hitmap
+            .add(Rect::new(10, 5, 40, 8), HitTarget::OverlayBody);
         ui.hitmap
             .add_line(14, 10, 15, HitTarget::Button(ButtonId::OverlaySubmit));
         dispatch(Action::MouseClick { row: 10, col: 16 }, &mut app, &mut ui);
@@ -3596,7 +3624,8 @@ mod tests {
             10, 5,
         ))));
         ui.hitmap.clear();
-        ui.hitmap.add(Rect::new(10, 5, 30, 10), HitTarget::OverlayBody);
+        ui.hitmap
+            .add(Rect::new(10, 5, 30, 10), HitTarget::OverlayBody);
         dispatch(Action::MouseClick { row: 5, col: 12 }, &mut app, &mut ui);
         assert!(matches!(ui.overlays.last(), Some(Overlay::ContextMenu(_))));
 
@@ -3604,7 +3633,8 @@ mod tests {
         ui.pop_overlay();
         ui.push_overlay(Overlay::Settings(SettingsOverlay::from_config(&app, &ui)));
         ui.hitmap.clear();
-        ui.hitmap.add(Rect::new(20, 5, 40, 15), HitTarget::OverlayBody);
+        ui.hitmap
+            .add(Rect::new(20, 5, 40, 15), HitTarget::OverlayBody);
         dispatch(Action::MouseClick { row: 1, col: 1 }, &mut app, &mut ui);
         assert!(ui.overlays.is_empty());
     }
@@ -3745,7 +3775,8 @@ mod tests {
         ui.active_tab = WorkspaceTab::Directory;
         ui.last_click = None;
         ui.hitmap.clear();
-        ui.hitmap.add_line(2, 10, 30, HitTarget::DirectoryProject(1));
+        ui.hitmap
+            .add_line(2, 10, 30, HitTarget::DirectoryProject(1));
 
         dispatch(Action::MouseClick { row: 10, col: 5 }, &mut app, &mut ui);
         assert_eq!(ui.active_tab, WorkspaceTab::Directory);
@@ -3844,8 +3875,8 @@ mod tests {
     #[tokio::test]
     async fn all_sites_my_work_filters_per_site_me_id() {
         let storage = Storage::open_in_memory().unwrap();
-        let make_issue = |key: &str, assignee_id: &str, cat: crate::models::StatusCategory| {
-            IssueSummary {
+        let make_issue =
+            |key: &str, assignee_id: &str, cat: crate::models::StatusCategory| IssueSummary {
                 key: key.into(),
                 summary: format!("Issue {key}"),
                 assignee: Some(crate::models::UserSummary {
@@ -3863,14 +3894,17 @@ mod tests {
                     category: cat,
                 },
                 ..Default::default()
-            }
-        };
+            };
         storage
             .upsert_issues_for_site(
                 "site-a",
                 &[
                     make_issue("A-1", "me-a", crate::models::StatusCategory::InProgress),
-                    make_issue("A-2", "other-user", crate::models::StatusCategory::InProgress),
+                    make_issue(
+                        "A-2",
+                        "other-user",
+                        crate::models::StatusCategory::InProgress,
+                    ),
                     make_issue("A-3", "me-a", crate::models::StatusCategory::Done),
                 ],
             )

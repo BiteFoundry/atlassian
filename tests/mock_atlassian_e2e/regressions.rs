@@ -229,7 +229,12 @@ async fn regression_atlassian_bug_01_cloud_footer_comment_endpoint_and_controls(
     assert_eq!(mcp_payload["comment"]["id"], "cm-cloud-2");
 
     // 3. Local HTTP entry point
-    let api_router = serve::build_router(cfg.clone(), cloud_client.clone(), storage.clone(), serve::ServeOptions::default());
+    let api_router = serve::build_router(
+        cfg.clone(),
+        cloud_client.clone(),
+        storage.clone(),
+        serve::ServeOptions::default(),
+    );
     let api_base = spawn_server(api_router).await;
     let http = reqwest::Client::new();
     let http_resp = http
@@ -361,7 +366,12 @@ async fn regression_atlassian_bug_04_plain_text_vs_explicit_jql_cql() {
         ..Default::default()
     };
     let storage = Storage::open_in_memory().expect("storage");
-    let api_router = serve::build_router(cfg.clone(), client.clone(), storage.clone(), serve::ServeOptions::default());
+    let api_router = serve::build_router(
+        cfg.clone(),
+        client.clone(),
+        storage.clone(),
+        serve::ServeOptions::default(),
+    );
     let api_base = spawn_server(api_router).await;
     let http = reqwest::Client::new();
     let profile = tempfile::tempdir().unwrap();
@@ -425,7 +435,9 @@ async fn regression_atlassian_bug_04_plain_text_vs_explicit_jql_cql() {
 
         let encoded = urlencoding::encode(q);
         let http_res = http
-            .get(format!("{api_base}/search?q={encoded}&scope=all&remote=true"))
+            .get(format!(
+                "{api_base}/search?q={encoded}&scope=all&remote=true"
+            ))
             .send()
             .await
             .unwrap();
@@ -518,7 +530,11 @@ async fn regression_atlassian_bug_04_plain_text_vs_explicit_jql_cql() {
         .output()
         .await
         .unwrap();
-    assert!(cli_jql.status.success(), "{}", String::from_utf8_lossy(&cli_jql.stderr));
+    assert!(
+        cli_jql.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_jql.stderr)
+    );
     assert_eq!(st.lock().unwrap().jql_sent.last().unwrap(), custom_jql);
 
     let custom_cql = "customMeta = \"alpha or beta\"";
@@ -536,7 +552,11 @@ async fn regression_atlassian_bug_04_plain_text_vs_explicit_jql_cql() {
         .output()
         .await
         .unwrap();
-    assert!(cli_cql.status.success(), "{}", String::from_utf8_lossy(&cli_cql.stderr));
+    assert!(
+        cli_cql.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_cql.stderr)
+    );
     assert_eq!(st.lock().unwrap().cql_sent.last().unwrap(), custom_cql);
 
     // CLI plain-text remote search wraps 'read and write' in text ~ "..."
@@ -554,7 +574,11 @@ async fn regression_atlassian_bug_04_plain_text_vs_explicit_jql_cql() {
         .output()
         .await
         .unwrap();
-    assert!(cli_plain.status.success(), "{}", String::from_utf8_lossy(&cli_plain.stderr));
+    assert!(
+        cli_plain.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_plain.stderr)
+    );
     assert!(st
         .lock()
         .unwrap()
@@ -695,7 +719,10 @@ async fn regression_atlassian_bug_05_dc_jira_search_start_at_pagination() {
         )
         .await
         .unwrap();
-        assert_eq!(resp["result"]["isError"], false, "MCP page {step} failed: {resp}");
+        assert_eq!(
+            resp["result"]["isError"], false,
+            "MCP page {step} failed: {resp}"
+        );
         let payload: Value =
             serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         let issues = payload["issues"].as_array().unwrap();
@@ -711,10 +738,18 @@ async fn regression_atlassian_bug_05_dc_jira_search_start_at_pagination() {
         }
     }
     assert_eq!(page_sizes, vec![3, 3, 1]);
-    assert_eq!(mcp_keys, vec!["DC-1", "DC-2", "DC-3", "DC-4", "DC-5", "DC-6", "DC-7"]);
+    assert_eq!(
+        mcp_keys,
+        vec!["DC-1", "DC-2", "DC-3", "DC-4", "DC-5", "DC-6", "DC-7"]
+    );
 
     // 2. HTTP DC pagination: 0 -> 3 -> 6 with limit 3 over 7 issues (3/3/1, 0 duplicates, last next_start_at=null)
-    let api_router = serve::build_router(dc_cfg.clone(), dc_client.clone(), dc_storage.clone(), serve::ServeOptions::default());
+    let api_router = serve::build_router(
+        dc_cfg.clone(),
+        dc_client.clone(),
+        dc_storage.clone(),
+        serve::ServeOptions::default(),
+    );
     let api_base = spawn_server(api_router).await;
     let http = reqwest::Client::new();
 
@@ -742,7 +777,10 @@ async fn regression_atlassian_bug_05_dc_jira_search_start_at_pagination() {
         }
     }
     assert_eq!(http_sizes, vec![3, 3, 1]);
-    assert_eq!(http_keys, vec!["DC-1", "DC-2", "DC-3", "DC-4", "DC-5", "DC-6", "DC-7"]);
+    assert_eq!(
+        http_keys,
+        vec!["DC-1", "DC-2", "DC-3", "DC-4", "DC-5", "DC-6", "DC-7"]
+    );
     assert_eq!(st.lock().unwrap().dc_start_ats, vec![0, 3, 6, 0, 3, 6]);
 
     // 3. Invalid inputs (negative, wrong type, conflicting cursors) -> MCP input error / HTTP 400 with 0 Jira calls
@@ -766,7 +804,10 @@ async fn regression_atlassian_bug_05_dc_jira_search_start_at_pagination() {
         )
         .await
         .unwrap();
-        assert_eq!(resp["result"]["isError"], true, "expected MCP input error for {bad_args}: {resp}");
+        assert_eq!(
+            resp["result"]["isError"], true,
+            "expected MCP input error for {bad_args}: {resp}"
+        );
     }
     for bad_url in [
         format!("{api_base}/issues?jql=project%20%3D%20DC&start_at=-1"),
@@ -774,7 +815,11 @@ async fn regression_atlassian_bug_05_dc_jira_search_start_at_pagination() {
         format!("{api_base}/issues?jql=project%20%3D%20DC&start_at=3&page_token=tok-1"),
     ] {
         let res = http.get(&bad_url).send().await.unwrap();
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "expected HTTP 400 for {bad_url}");
+        assert_eq!(
+            res.status(),
+            StatusCode::BAD_REQUEST,
+            "expected HTTP 400 for {bad_url}"
+        );
     }
     assert_eq!(
         st.lock().unwrap().dc_start_ats.len(),
@@ -953,15 +998,20 @@ async fn regression_atlassian_bug_09_remote_unified_search_global_ordering() {
             deployment: DeploymentKind::Cloud,
         },
     );
-    let client = AtlassianClient::with_base_urls(&base_url, "", DeploymentKind::Cloud, auth)
-        .unwrap();
+    let client =
+        AtlassianClient::with_base_urls(&base_url, "", DeploymentKind::Cloud, auth).unwrap();
     let cfg = AppConfig {
         site_url: base_url.clone(),
         deployment: DeploymentKind::Cloud,
         ..Default::default()
     };
     let storage = Storage::open_in_memory().unwrap();
-    let api_router = serve::build_router(cfg.clone(), client.clone(), storage.clone(), serve::ServeOptions::default());
+    let api_router = serve::build_router(
+        cfg.clone(),
+        client.clone(),
+        storage.clone(),
+        serve::ServeOptions::default(),
+    );
     let api_base = spawn_server(api_router).await;
     let http = reqwest::Client::new();
 
@@ -994,10 +1044,15 @@ async fn regression_atlassian_bug_09_remote_unified_search_global_ordering() {
         .iter()
         .filter_map(|h| h["id_or_key"].as_str())
         .collect();
-    assert_eq!(mcp_ids, expected_top5, "MCP remote unified search order mismatch");
+    assert_eq!(
+        mcp_ids, expected_top5,
+        "MCP remote unified search order mismatch"
+    );
 
     let http_payload: Value = http
-        .get(format!("{api_base}/search?q=Rollout&scope=all&remote=true&limit=5"))
+        .get(format!(
+            "{api_base}/search?q=Rollout&scope=all&remote=true&limit=5"
+        ))
         .send()
         .await
         .unwrap()
@@ -1010,11 +1065,16 @@ async fn regression_atlassian_bug_09_remote_unified_search_global_ordering() {
         .iter()
         .filter_map(|h| h["id_or_key"].as_str())
         .collect();
-    assert_eq!(http_ids, expected_top5, "HTTP remote unified search order mismatch");
+    assert_eq!(
+        http_ids, expected_top5,
+        "HTTP remote unified search order mismatch"
+    );
 
     // 2. Regression control: single-service scope still returns only that service
     let http_conf_only: Value = http
-        .get(format!("{api_base}/search?q=Rollout&scope=confluence&remote=true&limit=5"))
+        .get(format!(
+            "{api_base}/search?q=Rollout&scope=confluence&remote=true&limit=5"
+        ))
         .send()
         .await
         .unwrap()
@@ -1032,7 +1092,9 @@ async fn regression_atlassian_bug_09_remote_unified_search_global_ordering() {
     // 3. Regression control: when all Jira items are strictly newer, top 5 are all Jira (no artificial quota)
     jira_all_newer.store(true, Ordering::SeqCst);
     let http_all_jira: Value = http
-        .get(format!("{api_base}/search?q=Rollout&scope=all&remote=true&limit=5"))
+        .get(format!(
+            "{api_base}/search?q=Rollout&scope=all&remote=true&limit=5"
+        ))
         .send()
         .await
         .unwrap()
@@ -1045,7 +1107,10 @@ async fn regression_atlassian_bug_09_remote_unified_search_global_ordering() {
         .iter()
         .filter_map(|h| h["id_or_key"].as_str())
         .collect();
-    assert_eq!(all_jira_ids, vec!["ENG-1", "ENG-2", "ENG-3", "ENG-4", "ENG-5"]);
+    assert_eq!(
+        all_jira_ids,
+        vec!["ENG-1", "ENG-2", "ENG-3", "ENG-4", "ENG-5"]
+    );
 }
 
 #[tokio::test]
@@ -1253,7 +1318,11 @@ async fn regression_atlassian_bug_14_cloud_page_ancestors_and_controls() {
     let root_detail = cloud_client.get_page("100").await.unwrap();
     assert!(root_detail.ancestors.is_empty());
     assert!(
-        !st.lock().unwrap().requests.iter().any(|r| r.contains("/100/ancestors")),
+        !st.lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|r| r.contains("/100/ancestors")),
         "root page must not query /ancestors"
     );
     storage.upsert_page_detail(&root_detail).unwrap();
@@ -1294,7 +1363,8 @@ async fn regression_atlassian_bug_14_cloud_page_ancestors_and_controls() {
             "cached ancestor 100 should use site cache first: {reqs:?}"
         );
         assert!(
-            !reqs.iter().any(|r| r.contains("/pages/200/footer-comments") || r.contains("/pages/200/attachments")),
+            !reqs.iter().any(|r| r.contains("/pages/200/footer-comments")
+                || r.contains("/pages/200/attachments")),
             "ancestor title resolution must not recursively fetch comments/attachments: {reqs:?}"
         );
     }
@@ -1370,11 +1440,27 @@ async fn regression_atlassian_bug_14_cloud_page_ancestors_and_controls() {
     let deep_payload: Value =
         serde_json::from_str(mcp_deep["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     let deep_ancestors = deep_payload["page"]["ancestors"].as_array().unwrap();
-    assert_eq!(deep_ancestors.len(), 252, "expected 252 unique ancestors (d-0..d-251)");
-    assert_eq!(deep_ancestors[0], json!({ "id": "d-0", "title": "Level 0" }));
-    assert_eq!(deep_ancestors[1], json!({ "id": "d-1", "title": "Level 1" }));
-    assert_eq!(deep_ancestors[2], json!({ "id": "d-2", "title": "Level 2" }));
-    assert_eq!(deep_ancestors[251], json!({ "id": "d-251", "title": "Level 251" }));
+    assert_eq!(
+        deep_ancestors.len(),
+        252,
+        "expected 252 unique ancestors (d-0..d-251)"
+    );
+    assert_eq!(
+        deep_ancestors[0],
+        json!({ "id": "d-0", "title": "Level 0" })
+    );
+    assert_eq!(
+        deep_ancestors[1],
+        json!({ "id": "d-1", "title": "Level 1" })
+    );
+    assert_eq!(
+        deep_ancestors[2],
+        json!({ "id": "d-2", "title": "Level 2" })
+    );
+    assert_eq!(
+        deep_ancestors[251],
+        json!({ "id": "d-251", "title": "Level 251" })
+    );
 
     // 6. Control: Data Center detail continues to preserve its ancestors
     let dc_auth = AuthManager::with_credentials(
@@ -1718,7 +1804,11 @@ async fn regression_atlassian_05_collection_paging_and_controls() {
         let proj_calls = req_count.load(Ordering::SeqCst) - proj_before;
         assert_eq!(
             proj_calls,
-            if deployment == DeploymentKind::Cloud { 2 } else { 1 },
+            if deployment == DeploymentKind::Cloud {
+                2
+            } else {
+                1
+            },
             "Cloud follows isLast (2 requests); Data Center fetches once"
         );
         assert_eq!(pr1["returned"], 50);
@@ -1834,7 +1924,14 @@ async fn regression_atlassian_05_collection_paging_and_controls() {
         s1_keys.sort();
         assert_eq!(
             s1_keys,
-            vec!["issues", "jql", "next_page_token", "next_start_at", "site_id", "total"]
+            vec![
+                "issues",
+                "jql",
+                "next_page_token",
+                "next_start_at",
+                "site_id",
+                "total"
+            ]
         );
         assert_eq!(s1["issues"].as_array().unwrap().len(), 100);
         let next_args = if deployment == DeploymentKind::Cloud {
@@ -1879,7 +1976,13 @@ async fn http_offline_issues_total_is_cache_count() {
     let cfg = AppConfig::default();
     let auth = AuthManager::new("http-offline-total");
     let client = AtlassianClient::new(cfg.clone(), auth).unwrap();
-    let serve_url = spawn_server(serve::build_router(cfg, client, storage, serve::ServeOptions::default())).await;
+    let serve_url = spawn_server(serve::build_router(
+        cfg,
+        client,
+        storage,
+        serve::ServeOptions::default(),
+    ))
+    .await;
 
     let http = reqwest::Client::new();
     let r2: Value = http
@@ -1930,7 +2033,11 @@ async fn http_offline_issues_filters_status_before_limit() {
             status: atlassian_cli::models::IssueStatus {
                 id: if done { "3" } else { "2" }.into(),
                 name: if done { "Done" } else { "In Progress" }.into(),
-                category: if done { StatusCategory::Done } else { StatusCategory::InProgress },
+                category: if done {
+                    StatusCategory::Done
+                } else {
+                    StatusCategory::InProgress
+                },
             },
             updated_at,
             ..Default::default()
@@ -1939,7 +2046,14 @@ async fn http_offline_issues_filters_status_before_limit() {
     // The 50 newest ENG issues are Done; ten older ones are still in progress. OPS-1 is the
     // newest row of all and belongs to another project.
     let mut issues: Vec<_> = (1..=60)
-        .map(|i| issue(&format!("ENG-{i}"), "ENG", i > 10, format!("2026-11-20T10:00:{i:02}Z")))
+        .map(|i| {
+            issue(
+                &format!("ENG-{i}"),
+                "ENG",
+                i > 10,
+                format!("2026-11-20T10:00:{i:02}Z"),
+            )
+        })
         .collect();
     issues.push(issue("OPS-1", "OPS", false, "2026-11-21T00:00:00Z".into()));
     storage.upsert_issues(&issues).unwrap();
@@ -1950,12 +2064,25 @@ async fn http_offline_issues_filters_status_before_limit() {
     };
     let auth = AuthManager::new("http-offline-status");
     let client = AtlassianClient::new(cfg.clone(), auth).unwrap();
-    let serve_url =
-        spawn_server(serve::build_router(cfg, client, storage, serve::ServeOptions::default())).await;
+    let serve_url = spawn_server(serve::build_router(
+        cfg,
+        client,
+        storage,
+        serve::ServeOptions::default(),
+    ))
+    .await;
     let http = reqwest::Client::new();
-    let get = |query: &str| http.get(format!("{serve_url}/issues?offline=true&{query}")).send();
+    let get = |query: &str| {
+        http.get(format!("{serve_url}/issues?offline=true&{query}"))
+            .send()
+    };
 
-    let open: Value = get("status=progress&limit=50").await.unwrap().json().await.unwrap();
+    let open: Value = get("status=progress&limit=50")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let open_issues = open["issues"].as_array().unwrap();
     assert_eq!(open_issues.len(), 10, "{open}");
     assert!(open_issues
@@ -1967,12 +2094,23 @@ async fn http_offline_issues_filters_status_before_limit() {
     let all: Value = get("limit=1000").await.unwrap().json().await.unwrap();
     assert_eq!(all["issues"].as_array().unwrap().len(), 60);
     assert_eq!(all["total"], 60);
-    let ops: Value = get("project=OPS&status=progress").await.unwrap().json().await.unwrap();
+    let ops: Value = get("project=OPS&status=progress")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(ops["issues"][0]["key"], "OPS-1");
     assert_eq!(ops["total"], 1);
 
     let jql = get("jql=project%20%3D%20ENG").await.unwrap();
     assert_eq!(jql.status(), reqwest::StatusCode::BAD_REQUEST);
     let body: Value = jql.json().await.unwrap();
-    assert!(body["error"].as_str().unwrap().contains("jql cannot be evaluated offline"), "{body}");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("jql cannot be evaluated offline"),
+        "{body}"
+    );
 }

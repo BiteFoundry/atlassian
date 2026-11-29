@@ -100,12 +100,7 @@ impl Storage {
         self.set_space_pinned_for_site(DEFAULT_SITE_ID, key, pinned)
     }
 
-    pub fn set_space_pinned_for_site(
-        &self,
-        site_id: &str,
-        key: &str,
-        pinned: bool,
-    ) -> Result<()> {
+    pub fn set_space_pinned_for_site(&self, site_id: &str, key: &str, pinned: bool) -> Result<()> {
         let conn = self.lock_conn()?;
         conn.execute(
             "UPDATE spaces SET pinned = ?1 WHERE site_id = ?2 AND key = ?3",
@@ -362,9 +357,8 @@ impl Storage {
             return Ok(HashMap::new());
         }
         let conn = self.read_conn()?;
-        let mut stmt = conn.prepare_cached(
-            "SELECT title FROM pages WHERE site_id = ?1 AND id = ?2",
-        )?;
+        let mut stmt =
+            conn.prepare_cached("SELECT title FROM pages WHERE site_id = ?1 AND id = ?2")?;
         let mut titles = HashMap::new();
         for id in ids {
             if let Some(title) = stmt
@@ -435,7 +429,11 @@ impl Storage {
         let Some((row_ver, detail_ver, detail_json)) = row_opt else {
             return Ok(false);
         };
-        let Some(raw_json) = detail_json.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(raw_json) = detail_json
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return Ok(false);
         };
         let effective_detail_ver = detail_ver.or_else(|| {
@@ -458,12 +456,18 @@ impl Storage {
             "SELECT detail_version, detail_json FROM pages WHERE site_id = ?1 AND id = ?2",
         )?;
         let row_opt: Option<(Option<i32>, Option<String>)> = stmt
-            .query_row(params![site_id, page_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_row(params![site_id, page_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .optional()?;
         let Some((detail_ver, detail_json)) = row_opt else {
             return Ok(None);
         };
-        let Some(raw_json) = detail_json.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(raw_json) = detail_json
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return Ok(None);
         };
         Ok(detail_ver.or_else(|| {
@@ -480,9 +484,8 @@ impl Storage {
         page_id: &str,
     ) -> Result<Option<i32>> {
         let conn = self.read_conn()?;
-        let mut stmt = conn.prepare_cached(
-            "SELECT version_number FROM pages WHERE site_id = ?1 AND id = ?2",
-        )?;
+        let mut stmt =
+            conn.prepare_cached("SELECT version_number FROM pages WHERE site_id = ?1 AND id = ?2")?;
         let ver: Option<i32> = stmt
             .query_row(params![site_id, page_id], |row| row.get(0))
             .optional()?;
@@ -571,7 +574,10 @@ impl Storage {
         {
             if let Ok(mut detail) = serde_json::from_str::<PageDetail>(&raw) {
                 let exists = !comment.id.is_empty()
-                    && detail.comments.iter().any(|existing| existing.id == comment.id);
+                    && detail
+                        .comments
+                        .iter()
+                        .any(|existing| existing.id == comment.id);
                 if !exists {
                     detail.comments.push(comment.clone());
                     let updated_json = serde_json::to_string(&detail)?;
@@ -608,7 +614,10 @@ impl Storage {
                 let mut changed = false;
                 for att in new_atts {
                     let exists = !att.id.is_empty()
-                        && detail.attachments.iter().any(|existing| existing.id == att.id);
+                        && detail
+                            .attachments
+                            .iter()
+                            .any(|existing| existing.id == att.id);
                     if !exists {
                         detail.attachments.push(att.clone());
                         changed = true;
@@ -1231,7 +1240,9 @@ fn refresh_page_fts(
         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
         ",
     )?
-    .execute(params![rowid, site_id, page_id, space_key, title, body_text])?;
+    .execute(params![
+        rowid, site_id, page_id, space_key, title, body_text
+    ])?;
     Ok(())
 }
 
@@ -1491,7 +1502,9 @@ mod tests {
 
         let root = sample_page("100", None, "아키텍처 가이드", 1);
         let child = sample_page("101", Some("100"), "인증 설계 문서", 2);
-        storage.upsert_pages(&[root.clone(), child.clone()]).unwrap();
+        storage
+            .upsert_pages(&[root.clone(), child.clone()])
+            .unwrap();
 
         let roots = storage.list_space_root_pages("ENG").unwrap();
         assert_eq!(roots.len(), 1);
@@ -1556,7 +1569,9 @@ mod tests {
         p2.title = "Runbook v2".into();
         p2.version_number = 2;
         p2.updated_at = "2026-11-17T10:00:00Z".into();
-        storage.upsert_pages_for_site("site-a", &[p2.clone()]).unwrap();
+        storage
+            .upsert_pages_for_site("site-a", &[p2.clone()])
+            .unwrap();
 
         assert!(storage
             .is_page_detail_stale_for_site("site-a", "2001")
@@ -1633,10 +1648,7 @@ mod tests {
             "Acme Root"
         );
         assert_eq!(
-            storage
-                .list_child_pages_for_site("corp-dc", "100")
-                .unwrap()[0]
-                .title,
+            storage.list_child_pages_for_site("corp-dc", "100").unwrap()[0].title,
             "Corp Child"
         );
         assert_eq!(
@@ -1703,7 +1715,9 @@ mod tests {
         assert_eq!(detail.summary.parent_id.as_deref(), Some("100"));
         assert_eq!(detail.summary.space_key, "ENG");
         assert_eq!(detail.body_markdown, "Authoritative v3 body");
-        assert!(!storage.is_page_detail_stale_for_site("cloud", "301").unwrap());
+        assert!(!storage
+            .is_page_detail_stale_for_site("cloud", "301")
+            .unwrap());
 
         // CQL search with missing parent_id and empty space_id preserves parent_id="100" and space_id="sp-1"
         let search_hit = PageSummary {
@@ -1720,12 +1734,17 @@ mod tests {
             has_children: None,
             web_url: String::new(),
         };
-        storage.upsert_pages_for_site("cloud", &[search_hit]).unwrap();
+        storage
+            .upsert_pages_for_site("cloud", &[search_hit])
+            .unwrap();
         let detail_after_search = storage
             .get_page_detail_for_site("cloud", "301")
             .unwrap()
             .unwrap();
-        assert_eq!(detail_after_search.summary.parent_id.as_deref(), Some("100"));
+        assert_eq!(
+            detail_after_search.summary.parent_id.as_deref(),
+            Some("100")
+        );
         assert_eq!(detail_after_search.summary.space_id, "sp-1");
 
         // Authoritative root listing clears parent_id when page is moved to root
@@ -1763,14 +1782,18 @@ mod tests {
         storage
             .upsert_pages_for_site("default", &[make("700", None)])
             .unwrap();
-        let roots = storage.list_space_root_pages_for_site("default", "ENG").unwrap();
+        let roots = storage
+            .list_space_root_pages_for_site("default", "ENG")
+            .unwrap();
         assert_eq!(roots[0].has_children, None);
 
         // (b) Upsert child 701 with parent 700 -> 700 becomes Some(true)
         storage
             .upsert_pages_for_site("default", &[make("701", Some("700"))])
             .unwrap();
-        let roots = storage.list_space_root_pages_for_site("default", "ENG").unwrap();
+        let roots = storage
+            .list_space_root_pages_for_site("default", "ENG")
+            .unwrap();
         assert_eq!(roots[0].has_children, Some(true));
 
         // (c) Record empty, complete first child page for 701 -> 701 becomes Some(false)
@@ -1798,7 +1821,9 @@ mod tests {
         storage
             .record_child_pages_page_for_site("default", "702", &empty_unknown, true)
             .unwrap();
-        let roots = storage.list_space_root_pages_for_site("default", "ENG").unwrap();
+        let roots = storage
+            .list_space_root_pages_for_site("default", "ENG")
+            .unwrap();
         let p702 = roots.iter().find(|p| p.id == "702").unwrap();
         assert_eq!(p702.has_children, None);
 
@@ -1811,7 +1836,9 @@ mod tests {
             )
             .unwrap();
         }
-        let roots = storage.list_space_root_pages_for_site("default", "ENG").unwrap();
+        let roots = storage
+            .list_space_root_pages_for_site("default", "ENG")
+            .unwrap();
         let p703 = roots.iter().find(|p| p.id == "703").unwrap();
         assert_eq!(p703.has_children, None);
     }
@@ -1839,7 +1866,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            storage.list_child_pages_for_site("default", "P").unwrap().len(),
+            storage
+                .list_child_pages_for_site("default", "P")
+                .unwrap()
+                .len(),
             2
         );
 
@@ -1857,7 +1887,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            storage.list_child_pages_for_site("default", "P").unwrap().len(),
+            storage
+                .list_child_pages_for_site("default", "P")
+                .unwrap()
+                .len(),
             2
         );
 
@@ -1884,7 +1917,9 @@ mod tests {
         let mut stmt = conn
             .prepare("SELECT id FROM pages WHERE site_id = ?1 ORDER BY id")
             .unwrap();
-        let rows = stmt.query_map([site_id], |r| r.get::<_, String>(0)).unwrap();
+        let rows = stmt
+            .query_map([site_id], |r| r.get::<_, String>(0))
+            .unwrap();
         rows.collect::<rusqlite::Result<Vec<_>>>().unwrap()
     }
 
@@ -1893,7 +1928,9 @@ mod tests {
         let mut stmt = conn
             .prepare("SELECT page_id FROM pages_fts WHERE site_id = ?1 ORDER BY page_id")
             .unwrap();
-        let rows = stmt.query_map([site_id], |r| r.get::<_, String>(0)).unwrap();
+        let rows = stmt
+            .query_map([site_id], |r| r.get::<_, String>(0))
+            .unwrap();
         rows.collect::<rusqlite::Result<Vec<_>>>().unwrap()
     }
 

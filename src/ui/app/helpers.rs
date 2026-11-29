@@ -80,7 +80,8 @@ pub fn build_kanban_columns_for_board(
         let mut target_idx: Option<usize> = None;
         if !board_cols.is_empty() {
             target_idx = board_cols.iter().position(|col| {
-                (!issue.status.id.is_empty() && col.status_ids.iter().any(|id| id == &issue.status.id))
+                (!issue.status.id.is_empty()
+                    && col.status_ids.iter().any(|id| id == &issue.status.id))
                     || col
                         .status_names
                         .iter()
@@ -173,7 +174,15 @@ pub fn flatten_page_tree(
             });
             if is_expanded {
                 if let Some(kids) = children {
-                    walk(kids, depth + 1, site_id, children_map, expanded, visited, out);
+                    walk(
+                        kids,
+                        depth + 1,
+                        site_id,
+                        children_map,
+                        expanded,
+                        visited,
+                        out,
+                    );
                 }
             }
         }
@@ -181,7 +190,15 @@ pub fn flatten_page_tree(
 
     let mut out = Vec::new();
     let mut visited = HashSet::new();
-    walk(roots, 0, site_id, children_map, expanded, &mut visited, &mut out);
+    walk(
+        roots,
+        0,
+        site_id,
+        children_map,
+        expanded,
+        &mut visited,
+        &mut out,
+    );
     out
 }
 
@@ -210,5 +227,3 @@ pub(super) fn site_matches(row_site: Option<&str>, target: Option<&str>) -> bool
         _ => true,
     }
 }
-
-

@@ -82,7 +82,8 @@ impl Fixture {
             let ancestors: Vec<_> = parent.into_iter().map(|p| json!({"id": p})).collect();
             let mut labels_obj = json!({"results": self.label_entries()});
             if self.fail_labels {
-                labels_obj["_links"] = json!({"next": format!("/rest/api/content/{id}/label?start=2")});
+                labels_obj["_links"] =
+                    json!({"next": format!("/rest/api/content/{id}/label?start=2")});
             }
             json!({"id": id, "space": {"id": 77, "key": if id == "704" {"OTHER"} else {"ENG"}},
                 "title": title, "type": "page", "version": {"number": version},
@@ -217,7 +218,11 @@ pub(crate) async fn upstream(
         if let Some(description) = fields.get("description") {
             state.fields["description"] = description.clone();
         }
-        return (StatusCode::CREATED, Json(json!({ "id": "1001", "key": "ATL-1" }))).into_response();
+        return (
+            StatusCode::CREATED,
+            Json(json!({ "id": "1001", "key": "ATL-1" })),
+        )
+            .into_response();
     }
 
     if route == format!("{jira}/issueLink") && method == Method::POST {
@@ -313,12 +318,10 @@ pub(crate) async fn upstream(
         }
         if method == Method::PUT && key == "ATL-1" {
             let fields = body["fields"].as_object().unwrap();
-            assert!(fields
-                .keys()
-                .all(|name| matches!(
-                    name.as_str(),
-                    "parent" | "description" | "summary" | "assignee"
-                ) || name.starts_with("customfield_")));
+            assert!(fields.keys().all(|name| matches!(
+                name.as_str(),
+                "parent" | "description" | "summary" | "assignee"
+            ) || name.starts_with("customfield_")));
             if let Some(assignee) = fields.get("assignee") {
                 if !assignee.is_null() {
                     let id = assignee
@@ -535,7 +538,12 @@ impl Harness {
         cmd
     }
 
-    pub(crate) async fn cli_with_persona(&self, persona: &str, args: &[&str], success: bool) -> Value {
+    pub(crate) async fn cli_with_persona(
+        &self,
+        persona: &str,
+        args: &[&str],
+        success: bool,
+    ) -> Value {
         let mut cmd = self.process();
         cmd.env("ATLASSIAN_PERSONA", persona);
         let result = tokio::time::timeout(Duration::from_secs(20), cmd.args(args).output())
@@ -555,7 +563,12 @@ impl Harness {
         self.cli_with_persona("jira", args, success).await
     }
 
-    pub(crate) async fn mcp_rpc(&self, persona: &str, mcp_args: &[&str], request: Value) -> (Value, String) {
+    pub(crate) async fn mcp_rpc(
+        &self,
+        persona: &str,
+        mcp_args: &[&str],
+        request: Value,
+    ) -> (Value, String) {
         let mut cmd = self.process();
         cmd.env("ATLASSIAN_PERSONA", persona);
         let mut child = cmd
@@ -635,7 +648,6 @@ impl Drop for Harness {
     }
 }
 
-
 pub(crate) fn apply_body_preview(original: &Value, change: &Value) -> Value {
     let start = change["start"].as_u64().unwrap() as usize;
     if change["representation"] == "atlas_doc_format" {
@@ -667,4 +679,3 @@ pub(crate) fn native_body(cloud: bool, raw: &str) -> Value {
         json!(raw)
     }
 }
-

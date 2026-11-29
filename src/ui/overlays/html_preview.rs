@@ -105,16 +105,13 @@ impl HtmlPreviewOverlay {
         };
         let mut session = HtmlViewSession::new(title_opt, html_str);
         let init_effects = session.take_pending_effects();
-        let resolved_title = session
-            .title()
-            .map(ToString::to_string)
-            .unwrap_or_else(|| {
-                if title_str.trim().is_empty() {
-                    "HTML Document".to_string()
-                } else {
-                    title_str
-                }
-            });
+        let resolved_title = session.title().map(ToString::to_string).unwrap_or_else(|| {
+            if title_str.trim().is_empty() {
+                "HTML Document".to_string()
+            } else {
+                title_str
+            }
+        });
 
         let mut overlay = Self {
             title: resolved_title,
@@ -144,16 +141,13 @@ impl HtmlPreviewOverlay {
             Some(title_str.clone())
         };
         let session = HtmlViewSession::new_markdown(title_opt, md_str);
-        let resolved_title = session
-            .title()
-            .map(ToString::to_string)
-            .unwrap_or_else(|| {
-                if title_str.trim().is_empty() {
-                    "Markdown Document".to_string()
-                } else {
-                    title_str
-                }
-            });
+        let resolved_title = session.title().map(ToString::to_string).unwrap_or_else(|| {
+            if title_str.trim().is_empty() {
+                "Markdown Document".to_string()
+            } else {
+                title_str
+            }
+        });
 
         Self {
             title: resolved_title,
@@ -490,10 +484,11 @@ impl HtmlPreviewOverlay {
 
     fn queue_serve_in_browser(&mut self) {
         if let Some(sess) = self.session.as_ref() {
-            self.pending_commands.push(HtmlPreviewCommand::ServeInBrowser {
-                title: self.title.clone(),
-                html: sess.serve_html(),
-            });
+            self.pending_commands
+                .push(HtmlPreviewCommand::ServeInBrowser {
+                    title: self.title.clone(),
+                    html: sess.serve_html(),
+                });
         } else if !self.source_url.trim().is_empty() {
             self.pending_commands
                 .push(HtmlPreviewCommand::OpenUrl(self.source_url.clone()));
@@ -585,7 +580,11 @@ impl HtmlPreviewOverlay {
 
         let is_md = self.is_markdown();
         let mode_label = if self.is_raw_mode() {
-            if is_md { "Raw MD" } else { "Raw HTML" }
+            if is_md {
+                "Raw MD"
+            } else {
+                "Raw HTML"
+            }
         } else {
             "Rendered"
         };
@@ -623,13 +622,28 @@ impl HtmlPreviewOverlay {
                     inner.width,
                     inner.height.saturating_sub(2),
                 ),
-                Rect::new(inner.x, inner.y.saturating_add(inner.height - 1), inner.width, 1),
+                Rect::new(
+                    inner.x,
+                    inner.y.saturating_add(inner.height - 1),
+                    inner.width,
+                    1,
+                ),
             )
         } else {
             (
                 None,
-                Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(1)),
-                Rect::new(inner.x, inner.y.saturating_add(inner.height - 1), inner.width, 1),
+                Rect::new(
+                    inner.x,
+                    inner.y,
+                    inner.width,
+                    inner.height.saturating_sub(1),
+                ),
+                Rect::new(
+                    inner.x,
+                    inner.y.saturating_add(inner.height - 1),
+                    inner.width,
+                    1,
+                ),
             )
         };
 
@@ -663,7 +677,13 @@ impl HtmlPreviewOverlay {
                 } else {
                     rendered.graphics.clone()
                 };
-                (total_lines, rendered.controls.len(), graphics, visible_lines, sy)
+                (
+                    total_lines,
+                    rendered.controls.len(),
+                    graphics,
+                    visible_lines,
+                    sy,
+                )
             };
             sess.scroll_y = sy;
             let show_scrollbar =
@@ -683,10 +703,8 @@ impl HtmlPreviewOverlay {
             let mut visible_lines = visible_lines;
             let caps = ui.graphics_caps;
             let proto = caps.protocol;
-            let bg_rgb = img_preview::color_to_rgb(
-                theme.card_bg,
-                img_preview::DEFAULT_PREVIEW_BG_RGB,
-            );
+            let bg_rgb =
+                img_preview::color_to_rgb(theme.card_bg, img_preview::DEFAULT_PREVIEW_BG_RGB);
             let mut pixel_skip_rects: Vec<Rect> = Vec::new();
 
             if avail_w > 0 && content_area.height > 0 && !graphics.is_empty() {
@@ -716,10 +734,8 @@ impl HtmlPreviewOverlay {
                             bg_rgb,
                             render_caps,
                         ) {
-                            self.graphic_cache.insert(
-                                cache_key,
-                                (Arc::clone(&g.image_bytes), rendered_img),
-                            );
+                            self.graphic_cache
+                                .insert(cache_key, (Arc::clone(&g.image_bytes), rendered_img));
                         }
                     }
 
@@ -1331,23 +1347,23 @@ pub fn page_detail_to_html(page: &PageDetail) -> String {
 pub fn issue_detail_to_html(issue: &IssueDetail) -> String {
     let s = &issue.summary;
     let raw_desc = issue.description_raw.trim();
-    let desc_html = if !raw_desc.is_empty() && bitefoundry_html::looks_like_html_bytes(raw_desc.as_bytes())
-    {
-        raw_desc.to_string()
-    } else {
-        let md = if !issue.description_markdown.trim().is_empty() {
-            issue.description_markdown.clone()
-        } else if !issue.description_blocks.is_empty() {
-            adf::blocks_to_markdown(&issue.description_blocks)
+    let desc_html =
+        if !raw_desc.is_empty() && bitefoundry_html::looks_like_html_bytes(raw_desc.as_bytes()) {
+            raw_desc.to_string()
         } else {
-            String::new()
+            let md = if !issue.description_markdown.trim().is_empty() {
+                issue.description_markdown.clone()
+            } else if !issue.description_blocks.is_empty() {
+                adf::blocks_to_markdown(&issue.description_blocks)
+            } else {
+                String::new()
+            };
+            if md.trim().is_empty() {
+                "<p>(no description)</p>".to_string()
+            } else {
+                adf::markdown_to_storage_xhtml(&md)
+            }
         };
-        if md.trim().is_empty() {
-            "<p>(no description)</p>".to_string()
-        } else {
-            adf::markdown_to_storage_xhtml(&md)
-        }
-    };
 
     let assignee = s
         .assignee
@@ -1426,7 +1442,11 @@ mod tests {
     use tokio::net::TcpStream;
     use tokio::sync::mpsc;
 
-    fn make_test_app_and_ui() -> (AppState, UiState, mpsc::UnboundedReceiver<crate::ui::app::UiMsg>) {
+    fn make_test_app_and_ui() -> (
+        AppState,
+        UiState,
+        mpsc::UnboundedReceiver<crate::ui::app::UiMsg>,
+    ) {
         let cfg = AppConfig {
             site_url: "https://acme.atlassian.net".into(),
             ..Default::default()
@@ -1484,19 +1504,31 @@ mod tests {
             <button id="inc" onclick="window.__c = (window.__c || 0) + 1; document.getElementById('status').textContent = 'Count: ' + window.__c;">Increment</button>
         "#;
         let mut ov = HtmlPreviewOverlay::new("Counter Demo", html);
-        assert!(ov.is_js_active(), "inline onclick must spin up QuickJS on demand");
+        assert!(
+            ov.is_js_active(),
+            "inline onclick must spin up QuickJS on demand"
+        );
 
         // Initial render populates last_content_rect and control hit coordinates
         let (screen0, hitmap) = render_overlay_text(&mut ov, &app, &mut ui, 90, 24);
-        assert!(screen0.contains("Count: 0"), "expected initial DOM:\n{screen0}");
-        assert!(screen0.contains("[ Increment ]"), "expected button:\n{screen0}");
+        assert!(
+            screen0.contains("Count: 0"),
+            "expected initial DOM:\n{screen0}"
+        );
+        assert!(
+            screen0.contains("[ Increment ]"),
+            "expected button:\n{screen0}"
+        );
         assert!(!hitmap.is_empty());
 
         // Tab to focus the button and press Space to activate -> Count: 1
         assert_eq!(ov.handle(&Action::NextField), OverlayOutcome::Handled);
         assert_eq!(ov.handle(&Action::Input(' ')), OverlayOutcome::Handled);
         let (screen1, _) = render_overlay_text(&mut ov, &app, &mut ui, 90, 24);
-        assert!(screen1.contains("Count: 1"), "expected Count: 1 after Tab+Space:\n{screen1}");
+        assert!(
+            screen1.contains("Count: 1"),
+            "expected Count: 1 after Tab+Space:\n{screen1}"
+        );
 
         // Mouse click directly on the button's screen coordinates -> Count: 2
         let (btn_line, btn_col) = {
@@ -1512,7 +1544,10 @@ mod tests {
         assert!(ov.handle_mouse_click(screen_row, screen_col));
 
         let (screen2, _) = render_overlay_text(&mut ov, &app, &mut ui, 90, 24);
-        assert!(screen2.contains("Count: 2"), "expected Count: 2 after click_at:\n{screen2}");
+        assert!(
+            screen2.contains("Count: 2"),
+            "expected Count: 2 after click_at:\n{screen2}"
+        );
     }
 
     #[tokio::test]
@@ -1551,7 +1586,10 @@ mod tests {
         ov.handle(&Action::Input('m'));
         assert!(ov.is_raw_mode());
         let (raw_screen, _) = render_overlay_text(&mut ov, &app, &mut ui, 90, 24);
-        assert!(raw_screen.contains("<form action=\"/save\">"), "expected raw tags:\n{raw_screen}");
+        assert!(
+            raw_screen.contains("<form action=\"/save\">"),
+            "expected raw tags:\n{raw_screen}"
+        );
         assert!(raw_screen.contains("[m: Raw]"));
 
         // Press `m` again to return to Rendered mode
@@ -1598,7 +1636,10 @@ mod tests {
         stream.write_all(req.as_bytes()).await.unwrap();
         let mut resp = String::new();
         stream.read_to_string(&mut resp).await.unwrap();
-        assert!(resp.starts_with("HTTP/1.1 200 OK"), "unexpected response: {resp}");
+        assert!(
+            resp.starts_with("HTTP/1.1 200 OK"),
+            "unexpected response: {resp}"
+        );
         assert!(resp.contains("<h1>Atlassian Local Serve</h1>"));
         app.html_server.shutdown();
     }
@@ -1703,13 +1744,22 @@ mod tests {
         let mut ov = HtmlPreviewOverlay::new("SVG + Button", html);
 
         let (screen0, _) = render_overlay_text(&mut ov, &app, &mut ui, 90, 32);
-        assert!(screen0.contains("Vector Chart"), "expected heading:\n{screen0}");
-        assert!(screen0.contains("Clicked: 0"), "expected initial status:\n{screen0}");
+        assert!(
+            screen0.contains("Vector Chart"),
+            "expected heading:\n{screen0}"
+        );
+        assert!(
+            screen0.contains("Clicked: 0"),
+            "expected initial status:\n{screen0}"
+        );
         assert!(
             screen0.contains('▀'),
             "expected Halfblock `▀` glyphs for inline <svg> in reserved slot:\n{screen0}"
         );
-        assert!(screen0.contains("[ Run Action ]"), "expected button below SVG:\n{screen0}");
+        assert!(
+            screen0.contains("[ Run Action ]"),
+            "expected button below SVG:\n{screen0}"
+        );
 
         // Verify the graphic slot exists and the button sits strictly below the SVG slot
         let (graphic_end, btn_line, btn_col) = {
@@ -1728,7 +1778,11 @@ mod tests {
                 g.line_start,
                 g.line_start + g.line_count
             );
-            (g.line_start + g.line_count, ctrl.line as u16, ctrl.col_start + 1)
+            (
+                g.line_start + g.line_count,
+                ctrl.line as u16,
+                ctrl.col_start + 1,
+            )
         };
         assert!(graphic_end > 0);
         assert_eq!(ov.graphic_cache.len(), 1, "rendered SVG should be cached");
@@ -1794,7 +1848,10 @@ mod tests {
         let pg = &ui.pending_pixel_graphics[0];
         assert!(pg.cache_key.starts_with("html:"));
         assert_eq!(pg.protocol, TerminalImageProtocol::Sixel);
-        assert!(pg.payload.as_deref().is_some_and(|p| p.starts_with("\x1bP0;1;q\"1;1;")));
+        assert!(pg
+            .payload
+            .as_deref()
+            .is_some_and(|p| p.starts_with("\x1bP0;1;q\"1;1;")));
         assert!(pg.rect.width > 0 && pg.rect.height > 0);
         assert!(
             all_cells_skipped,

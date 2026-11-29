@@ -266,11 +266,7 @@ fn layout_contains_heading_at_or_above(node: &Value, level: u64) -> bool {
         })
 }
 
-fn section_range_in_container(
-    content: &[Value],
-    heading_index: usize,
-    level: u64,
-) -> Range<usize> {
+fn section_range_in_container(content: &[Value], heading_index: usize, level: u64) -> Range<usize> {
     let start = heading_index + 1;
     let end = content[start..]
         .iter()
@@ -604,7 +600,12 @@ fn find_wiki_opaque_token(slice: &str) -> Option<usize> {
         let line_end = slice.find('\n').unwrap_or(slice.len());
         if let Some(close_rel) = slice[1..line_end].find('}') {
             let inner = &slice[1..1 + close_rel];
-            if !inner.is_empty() && inner.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
+            if !inner.is_empty()
+                && inner
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic())
+            {
                 return Some(1 + close_rel + 1);
             }
         }
@@ -832,7 +833,9 @@ fn replace_wiki_text(original: &str, edit: &TextReplacement) -> Result<Option<St
             if prev_ok {
                 let line_end = i + rest.find('\n').unwrap_or(rest.len());
                 let open_end = i + ch.len_utf8();
-                if let Some(close_pos) = find_wiki_inline_delim_close(&original[..line_end], open_end, ch) {
+                if let Some(close_pos) =
+                    find_wiki_inline_delim_close(&original[..line_end], open_end, ch)
+                {
                     flush_seg(&mut run, &mut seg_start, i);
                     i = open_end;
                     seg_start = i;
@@ -1122,7 +1125,10 @@ mod tests {
         })
         .adf(doc.clone())
         .unwrap_err();
-        assert!(panel_err.to_string().contains("was not found"), "{panel_err:#}");
+        assert!(
+            panel_err.to_string().contains("was not found"),
+            "{panel_err:#}"
+        );
 
         // Same heading at top-level and inside a layout column is rejected as ambiguous.
         let mut dup_top_and_col = doc.clone();
@@ -1130,9 +1136,7 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(heading("Column Target", 2));
-        let dup_err = BodyEdit::Section(&edit)
-            .adf(dup_top_and_col)
-            .unwrap_err();
+        let dup_err = BodyEdit::Section(&edit).adf(dup_top_and_col).unwrap_err();
         assert!(
             dup_err.to_string().contains("more than one section"),
             "{dup_err:#}"

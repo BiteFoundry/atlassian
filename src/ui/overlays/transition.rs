@@ -108,7 +108,11 @@ impl TransitionOverlay {
         );
         frame.render_widget(Clear, rect);
 
-        let block = modal_block(format!(" Transition Status — {} ", self.issue_key), theme, true);
+        let block = modal_block(
+            format!(" Transition Status — {} ", self.issue_key),
+            theme,
+            true,
+        );
         let inner = block.inner(rect);
         frame.render_widget(block, rect);
         register_modal_chrome(rect, frame, theme, hitmap, true);
@@ -163,7 +167,12 @@ impl TransitionOverlay {
             }
         }
 
-        let list_area = Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(1));
+        let list_area = Rect::new(
+            inner.x,
+            inner.y,
+            inner.width,
+            inner.height.saturating_sub(1),
+        );
         frame.render_widget(Paragraph::new(lines), list_area);
 
         let footer_area = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);

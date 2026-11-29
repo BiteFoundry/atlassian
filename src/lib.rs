@@ -68,6 +68,8 @@ mod tests {
         assert_eq!(bytes[23], b'-');
         assert_eq!(bytes[14], b'4');
         assert!(matches!(bytes[19], b'8' | b'9' | b'a' | b'b'));
-        assert!(a.chars().all(|c| c == '-' || matches!(c, '0'..='9' | 'a'..='f')));
+        assert!(a
+            .chars()
+            .all(|c| c == '-' || matches!(c, '0'..='9' | 'a'..='f')));
     }
 }

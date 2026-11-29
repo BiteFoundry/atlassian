@@ -24,9 +24,7 @@ pub(super) async fn list_sites(ctx: &McpContext<'_>) -> Result<Value, String> {
     let mut seen_ids = std::collections::HashSet::new();
     for site in config.effective_sites() {
         seen_ids.insert(site.id.to_ascii_lowercase());
-        let counts = storage
-            .cache_counts_for_site(&site.id)
-            .unwrap_or_default();
+        let counts = storage.cache_counts_for_site(&site.id).unwrap_or_default();
         let db_rec = storage.get_site(&site.id).ok().flatten();
         sites_out.push(json!({
             "id": site.id,
@@ -77,8 +75,7 @@ pub(super) async fn get_myself(ctx: &McpContext<'_>) -> Result<Value, String> {
     let config = ctx.config;
     let client = ctx.client;
     let site_arg = &ctx.site_arg;
-    let (site_id, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (site_id, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let me = target_client.get_myself().await.map_err(format_error)?;
     target_client.set_cached_me(me.clone());
     Ok(json!({ "site_id": site_id, "user": me }))
@@ -121,8 +118,7 @@ pub(super) async fn search_all(ctx: &McpContext<'_>) -> Result<Value, String> {
             })
             .collect()
     } else {
-        let (target_site, target_client) =
-            resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
         let target_name = config
             .find_effective_site(&target_site)
             .map(|s| s.display_name().to_string());
@@ -166,21 +162,13 @@ pub(super) async fn search_all(ctx: &McpContext<'_>) -> Result<Value, String> {
         if let Some(page) = jira_res? {
             let _ = storage.upsert_issues_for_site(&target_site, &page.issues);
             combined.extend(page.issues.iter().map(|i| {
-                FederatedSearchHit::new(
-                    target_site.clone(),
-                    target_name.clone(),
-                    issue_to_hit(i),
-                )
+                FederatedSearchHit::new(target_site.clone(), target_name.clone(), issue_to_hit(i))
             }));
         }
         if let Some(pages) = conf_res? {
             let _ = storage.upsert_pages_for_site(&target_site, &pages);
             combined.extend(pages.iter().map(|p| {
-                FederatedSearchHit::new(
-                    target_site.clone(),
-                    target_name.clone(),
-                    page_to_hit(p),
-                )
+                FederatedSearchHit::new(target_site.clone(), target_name.clone(), page_to_hit(p))
             }));
         }
         crate::storage::sort_federated_hits(&mut combined);
@@ -232,8 +220,7 @@ pub(super) async fn sync_workspace(ctx: &McpContext<'_>) -> Result<Value, String
             }
         }
     }
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, scoped_site.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, scoped_site.as_deref())?;
     let summary = Box::pin(sync::bootstrap_workspace_for_site(
         &target_site,
         &target_client,
@@ -260,8 +247,7 @@ pub(super) async fn download_attachment(ctx: &McpContext<'_>) -> Result<Value, S
     let attachment_id = args.optional_str("attachment_id")?;
     let dest_dir_opt = args.optional_str("dest_dir")?;
 
-    let (_target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (_target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
 
     let (owner_label, attachments) = if let Some(key) = issue_key {
         let atts = target_client
@@ -297,8 +283,7 @@ pub(super) async fn download_attachment(ctx: &McpContext<'_>) -> Result<Value, S
         .map_err(format_error)?;
 
     let abs_path = normalize_abs_path(&downloaded.path);
-    let is_image =
-        img_preview::is_image_attachment(&downloaded.mime_type, &downloaded.filename);
+    let is_image = img_preview::is_image_attachment(&downloaded.mime_type, &downloaded.filename);
 
     Ok(json!({
         "ok": true,

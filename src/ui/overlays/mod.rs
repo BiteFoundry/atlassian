@@ -45,9 +45,8 @@ use crate::ui::{
         command_palette::CommandPalette, comment::CommentOverlay, confirm::ConfirmDialog,
         context_menu::ContextMenuOverlay, cross_link::CrossLinkOverlay,
         file_picker::FilePickerOverlay, html_preview::HtmlPreviewOverlay,
-        image_preview::ImagePreviewOverlay,
-        issue_form::IssueFormOverlay, links::LinksOverlay, page_form::PageFormOverlay,
-        path_input::PathInputOverlay, settings::SettingsOverlay,
+        image_preview::ImagePreviewOverlay, issue_form::IssueFormOverlay, links::LinksOverlay,
+        page_form::PageFormOverlay, path_input::PathInputOverlay, settings::SettingsOverlay,
         site_switcher::SiteSwitcherOverlay, transition::TransitionOverlay,
     },
     theme::Theme,
@@ -544,7 +543,8 @@ pub fn read_clipboard_image_to_temp() -> Option<Result<PathBuf, String>> {
 
 /// Copies plain text to the OS clipboard (used by context menu Copy key / Copy URL).
 pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
-    let mut clipboard = arboard::Clipboard::new().map_err(|e| format!("Clipboard unavailable: {e}"))?;
+    let mut clipboard =
+        arboard::Clipboard::new().map_err(|e| format!("Clipboard unavailable: {e}"))?;
     clipboard
         .set_text(text.to_string())
         .map_err(|e| format!("Failed to copy to clipboard: {e}"))
@@ -562,21 +562,42 @@ const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
     (
         "Global & Workspace Tabs",
         &[
-            ("1..6 / Ctrl+1..6", "Switch Board / Issues / My Work / Wiki / Search / Dir"),
-            ("Tab / Shift+Tab", "Cycle focus Nav <-> Main <-> Detail drawer"),
+            (
+                "1..6 / Ctrl+1..6",
+                "Switch Board / Issues / My Work / Wiki / Search / Dir",
+            ),
+            (
+                "Tab / Shift+Tab",
+                "Cycle focus Nav <-> Main <-> Detail drawer",
+            ),
             ("Ctrl+P / :", "Open Command Palette"),
             ("Ctrl+S", "Switch site / All Sites federation"),
             ("Ctrl+,", "Open Settings (theme, density, protocol)"),
-            ("g / Backspace", "Jump to cross-linked Jira/Confluence / nav back"),
-            ("r / U / ?", "Sync all / check updates / keyboard shortcuts help"),
+            (
+                "g / Backspace",
+                "Jump to cross-linked Jira/Confluence / nav back",
+            ),
+            (
+                "r / U / ?",
+                "Sync all / check updates / keyboard shortcuts help",
+            ),
         ],
     ),
     (
         "Jira Board & Issues",
         &[
-            ("h/l, j/k, Enter", "Move columns/cards and open detail drawer"),
-            ("m / i / a", "Transition status / Assign to me / Change assignee"),
-            ("n / e / c", "New issue / Edit issue ($EDITOR) / Add comment"),
+            (
+                "h/l, j/k, Enter",
+                "Move columns/cards and open detail drawer",
+            ),
+            (
+                "m / i / a",
+                "Transition status / Assign to me / Change assignee",
+            ),
+            (
+                "n / e / c",
+                "New issue / Edit issue ($EDITOR) / Add comment",
+            ),
             ("J / /", "Focus JQL query bar / Local quick filter"),
             ("Right-click", "Open context menu for issue or page actions"),
         ],
@@ -584,11 +605,26 @@ const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
     (
         "Confluence Wiki & Media",
         &[
-            ("Space / → / ←", "Expand (lazy-load) or collapse page tree node"),
-            ("/ (in SPACES)", "Filter spaces (~ = personal) · Esc clears, then closes"),
-            ("t / e / n / c", "Toggle TOC / Edit page / New child page / Comment"),
-            ("A / v / H / h", "Attachments / Images / HTML Preview / Inline hrefs"),
-            ("u / Ctrl+F / d / o", "Link extractor / File picker / Download / Browser"),
+            (
+                "Space / → / ←",
+                "Expand (lazy-load) or collapse page tree node",
+            ),
+            (
+                "/ (in SPACES)",
+                "Filter spaces (~ = personal) · Esc clears, then closes",
+            ),
+            (
+                "t / e / n / c",
+                "Toggle TOC / Edit page / New child page / Comment",
+            ),
+            (
+                "A / v / H / h",
+                "Attachments / Images / HTML Preview / Inline hrefs",
+            ),
+            (
+                "u / Ctrl+F / d / o",
+                "Link extractor / File picker / Download / Browser",
+            ),
             ("p", "Pin or unpin project / space in Directory"),
         ],
     ),
@@ -596,7 +632,10 @@ const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
         "Forms & Editing",
         &[
             ("Tab / Shift+Tab", "Move between form fields"),
-            ("Shift+Enter", "Insert newline in description / comment body"),
+            (
+                "Shift+Enter",
+                "Insert newline in description / comment body",
+            ),
             ("Ctrl+V", "Paste text or attach clipboard image"),
             ("Ctrl+E", "Open active Markdown body in external $EDITOR"),
             ("Ctrl+S / Enter", "Confirm and submit form"),
@@ -614,12 +653,21 @@ fn help_modal_rect(area: Rect) -> (Rect, bool) {
         } else {
             area.width.saturating_sub(4).clamp(32, 76)
         },
-        area.height.saturating_sub(2).min(if wide { 22 } else { 28 }).max(12),
+        area.height
+            .saturating_sub(2)
+            .min(if wide { 22 } else { 28 })
+            .max(12),
     );
     (rect, wide)
 }
 
-fn build_help_section_lines(idx: usize, title: &str, entries: &[(&str, &str)], bracketed: bool, theme: &Theme) -> Vec<Line<'static>> {
+fn build_help_section_lines(
+    idx: usize,
+    title: &str,
+    entries: &[(&str, &str)],
+    bracketed: bool,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let mut lines = Vec::with_capacity(entries.len() + 1);
     let header = if bracketed {
         format!(" [{title}]")
@@ -705,13 +753,27 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut H
             .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
             .split(content_area);
 
-        let mut left_lines = build_help_section_lines(0, HELP_SECTIONS[0].0, HELP_SECTIONS[0].1, false, theme);
+        let mut left_lines =
+            build_help_section_lines(0, HELP_SECTIONS[0].0, HELP_SECTIONS[0].1, false, theme);
         left_lines.push(Line::from(""));
-        left_lines.extend(build_help_section_lines(2, HELP_SECTIONS[2].0, HELP_SECTIONS[2].1, false, theme));
+        left_lines.extend(build_help_section_lines(
+            2,
+            HELP_SECTIONS[2].0,
+            HELP_SECTIONS[2].1,
+            false,
+            theme,
+        ));
 
-        let mut right_lines = build_help_section_lines(1, HELP_SECTIONS[1].0, HELP_SECTIONS[1].1, false, theme);
+        let mut right_lines =
+            build_help_section_lines(1, HELP_SECTIONS[1].0, HELP_SECTIONS[1].1, false, theme);
         right_lines.push(Line::from(""));
-        right_lines.extend(build_help_section_lines(3, HELP_SECTIONS[3].0, HELP_SECTIONS[3].1, false, theme));
+        right_lines.extend(build_help_section_lines(
+            3,
+            HELP_SECTIONS[3].0,
+            HELP_SECTIONS[3].1,
+            false,
+            theme,
+        ));
 
         if cols[0].width > 0 {
             frame.render_widget(
@@ -752,8 +814,8 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut H
             1,
             body_area.height,
         );
-        let mut sb_state = ScrollbarState::new(max_scroll.saturating_add(1) as usize)
-            .position(scroll as usize);
+        let mut sb_state =
+            ScrollbarState::new(max_scroll.saturating_add(1) as usize).position(scroll as usize);
         let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
             .thumb_style(Style::default().fg(theme.accent))
             .track_style(theme.muted_style());
@@ -804,9 +866,9 @@ mod tests {
         assert!(!settings.accepts_text());
         assert_eq!(settings.draft_key(), None);
 
-        let comment = Overlay::Comment(CommentOverlay::new(
-            comment::CommentTarget::Issue("ENG-12".into()),
-        ));
+        let comment = Overlay::Comment(CommentOverlay::new(comment::CommentTarget::Issue(
+            "ENG-12".into(),
+        )));
         assert_eq!(comment.kind(), OverlayKind::Comment);
         assert!(comment.accepts_text());
         assert_eq!(comment.draft_key().as_deref(), Some("comment:issue:ENG-12"));
@@ -833,7 +895,9 @@ mod tests {
     #[test]
     fn encode_rgba_to_temp_png_creates_valid_png_with_expected_prefix() {
         let dir = tempfile::tempdir().unwrap();
-        let rgba = vec![255u8, 0, 128, 255, 0, 255, 64, 255, 32, 64, 96, 255, 10, 20, 30, 255];
+        let rgba = vec![
+            255u8, 0, 128, 255, 0, 255, 64, 255, 32, 64, 96, 255, 10, 20, 30, 255,
+        ];
         let path = encode_rgba_to_temp_png(2, 2, &rgba, dir.path()).unwrap();
         let fname = path.file_name().unwrap().to_str().unwrap();
         assert!(fname.starts_with("atlassian-pasted-"));

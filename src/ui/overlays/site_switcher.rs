@@ -111,16 +111,16 @@ impl SiteSwitcherOverlay {
 
     /// Aggregate `(enabled_sites, total_issues, total_pages)` across all enabled sites.
     pub fn aggregate_enabled_counts(&self) -> (usize, usize, usize) {
-        self.entries
-            .iter()
-            .filter(|e| e.enabled)
-            .fold((0usize, 0usize, 0usize), |(sites, issues, pages), entry| {
+        self.entries.iter().filter(|e| e.enabled).fold(
+            (0usize, 0usize, 0usize),
+            |(sites, issues, pages), entry| {
                 (
                     sites + 1,
                     issues + entry.issue_count,
                     pages + entry.page_count,
                 )
-            })
+            },
+        )
     }
 
     /// Returns the filtered visible rows (with `All Sites (Federated)` at index 0 when matching).
@@ -226,8 +226,9 @@ impl SiteSwitcherOverlay {
         if let Some(SiteSwitcherRow::Site(idx)) = rows.get(self.selected) {
             if let Some(entry) = self.entries.get_mut(*idx) {
                 entry.enabled = !entry.enabled;
-                self.pending_command =
-                    Some(SiteSwitcherCommand::ToggleSiteEnabled(entry.site_id.clone()));
+                self.pending_command = Some(SiteSwitcherCommand::ToggleSiteEnabled(
+                    entry.site_id.clone(),
+                ));
             }
         }
         OverlayOutcome::Handled
@@ -452,8 +453,16 @@ impl SiteSwitcherOverlay {
             frame,
             chunks[2],
             &[
-                ("[d] Discover", ButtonId::OverlayDiscoverSites, modal_pill_secondary(theme)),
-                ("[r] Sync All", ButtonId::SyncAll, modal_pill_secondary(theme)),
+                (
+                    "[d] Discover",
+                    ButtonId::OverlayDiscoverSites,
+                    modal_pill_secondary(theme),
+                ),
+                (
+                    "[r] Sync All",
+                    ButtonId::SyncAll,
+                    modal_pill_secondary(theme),
+                ),
             ],
             Some("· Enter select · Space toggle enabled · Esc close"),
             theme,
@@ -585,7 +594,9 @@ fn render_all_sites_row(
     let counts = if total_sites == enabled_sites {
         format!("{enabled_sites} sites · {total_issues} issues · {total_pages} pages")
     } else {
-        format!("{enabled_sites}/{total_sites} enabled · {total_issues} issues · {total_pages} pages")
+        format!(
+            "{enabled_sites}/{total_sites} enabled · {total_issues} issues · {total_pages} pages"
+        )
     };
 
     let prefix_w = cursor.width() + check.width() + dot.width();
@@ -787,7 +798,13 @@ mod tests {
         (app, ui)
     }
 
-    fn render_screen(ov: &SiteSwitcherOverlay, app: &AppState, ui: &UiState, w: u16, h: u16) -> (String, HitMap) {
+    fn render_screen(
+        ov: &SiteSwitcherOverlay,
+        app: &AppState,
+        ui: &UiState,
+        w: u16,
+        h: u16,
+    ) -> (String, HitMap) {
         let mut hitmap = HitMap::new();
         let backend = TestBackend::new(w, h);
         let mut terminal = Terminal::new(backend).unwrap();
@@ -913,14 +930,26 @@ mod tests {
         let ov = SiteSwitcherOverlay::new(entries);
 
         let (text, hitmap) = render_screen(&ov, &app, &ui, 100, 26);
-        assert!(text.contains("Switch Site (Ctrl+S)"), "missing title:\n{text}");
+        assert!(
+            text.contains("Switch Site (Ctrl+S)"),
+            "missing title:\n{text}"
+        );
         assert!(
             text.contains("All Sites (Federated)"),
             "missing All Sites row:\n{text}"
         );
-        assert!(text.contains("Cloud OAuth"), "missing Cloud OAuth badge:\n{text}");
-        assert!(text.contains("Cloud Token"), "missing Cloud Token badge:\n{text}");
-        assert!(text.contains("Data Center"), "missing Data Center badge:\n{text}");
+        assert!(
+            text.contains("Cloud OAuth"),
+            "missing Cloud OAuth badge:\n{text}"
+        );
+        assert!(
+            text.contains("Cloud Token"),
+            "missing Cloud Token badge:\n{text}"
+        );
+        assert!(
+            text.contains("Data Center"),
+            "missing Data Center badge:\n{text}"
+        );
         assert!(text.contains('●'), "missing enabled dot:\n{text}");
         assert!(text.contains('○'), "missing disabled dot:\n{text}");
         assert!(text.contains('✓'), "missing active checkmark:\n{text}");
@@ -933,8 +962,12 @@ mod tests {
         assert!(hitmap.region_of(HitTarget::OverlayItem(0)).is_some());
         assert!(hitmap.region_of(HitTarget::OverlayItem(3)).is_some());
         assert!(hitmap.region_of(HitTarget::OverlayItemToggle(1)).is_some());
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::OverlayDiscoverSites)).is_some());
-        assert!(hitmap.region_of(HitTarget::Button(ButtonId::SyncAll)).is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::OverlayDiscoverSites))
+            .is_some());
+        assert!(hitmap
+            .region_of(HitTarget::Button(ButtonId::SyncAll))
+            .is_some());
 
         // Narrow viewport + NoColor preset should render cleanly without panic
         ui.theme = Theme::detect(ThemePreset::NoColor);

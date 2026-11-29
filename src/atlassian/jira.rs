@@ -1,9 +1,6 @@
 //! Jira Platform REST API (Cloud v3 `/rest/api/3/search/jql` + ADF, Data Center v2 `/rest/api/2/search` + Wiki Markup).
 
-use std::{
-    collections::HashSet,
-    sync::atomic::Ordering,
-};
+use std::{collections::HashSet, sync::atomic::Ordering};
 
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::DateTime;
@@ -295,12 +292,16 @@ impl AtlassianClient {
         let base = self.require_site_url()?;
         let ver = self.jira_api_version();
         let encoded_key = urlencoding::encode(key.trim());
-        let url = format!("{base}/rest/api/{ver}/issue/{encoded_key}?fields={ISSUE_REVISION_FIELDS}");
+        let url =
+            format!("{base}/rest/api/{ver}/issue/{encoded_key}?fields={ISSUE_REVISION_FIELDS}");
         let val: Value = self.get_json(&url).await?;
         Ok(normalize_issue_summary(&val, &base, self.deployment()))
     }
 
-    pub async fn list_issue_attachments(&self, key: &str) -> Result<Vec<crate::models::AttachmentItem>> {
+    pub async fn list_issue_attachments(
+        &self,
+        key: &str,
+    ) -> Result<Vec<crate::models::AttachmentItem>> {
         let base = self.require_site_url()?;
         let ver = self.jira_api_version();
         let encoded_key = urlencoding::encode(key.trim());
@@ -472,7 +473,12 @@ impl AtlassianClient {
             },
         );
 
-        if let Some(ref p) = req.priority.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(ref p) = req
+            .priority
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             fields.insert("priority".into(), json!({ "name": p }));
         }
         if let Some(ref aid) = req
@@ -499,9 +505,7 @@ impl AtlassianClient {
             fields.insert("parent".into(), json!({ "key": parent }));
         }
 
-        let created: Value = self
-            .post_json(&url, &json!({ "fields": fields }))
-            .await?;
+        let created: Value = self.post_json(&url, &json!({ "fields": fields })).await?;
         let created_key = first_nonempty_str(&created, &["key", "id"]);
         if created_key.is_empty() {
             bail!("Issue creation response is missing a key.");
@@ -581,7 +585,11 @@ impl AtlassianClient {
             fields.insert("priority".into(), json!({ "name": priority }));
         }
         if let Some(ref assignee_opt) = patch.assignee_id {
-            let val = match assignee_opt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let val = match assignee_opt
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 Some(aid) => match self.deployment() {
                     DeploymentKind::Cloud => json!({ "id": aid }),
                     DeploymentKind::DataCenter => json!({ "name": aid }),
@@ -956,9 +964,7 @@ impl AtlassianClient {
                 match matches.as_slice() {
                     [only] => (*only).clone(),
                     [] => {
-                        return Err(anyhow!(
-                            "Transition '{target}' not found on issue {key}."
-                        ));
+                        return Err(anyhow!("Transition '{target}' not found on issue {key}."));
                     }
                     many => {
                         let list = many
@@ -1143,10 +1149,7 @@ impl AtlassianClient {
             let obj = item.get("object").unwrap_or(&Value::Null);
             let web_url = first_nonempty_str(obj, &["url"]);
             let title = first_nonempty_str(obj, &["title"]);
-            let global_id = item
-                .get("globalId")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let global_id = item.get("globalId").and_then(|v| v.as_str()).unwrap_or("");
 
             if app_type.contains("confluence")
                 || web_url.contains("/pages/")
@@ -1259,7 +1262,11 @@ pub(crate) fn normalize_issue_summary(
             c.get("total")
                 .and_then(|v| v.as_u64())
                 .map(|n| n as usize)
-                .or_else(|| c.get("comments").and_then(|v| v.as_array()).map(|a| a.len()))
+                .or_else(|| {
+                    c.get("comments")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.len())
+                })
         })
         .unwrap_or(0);
 
@@ -1435,10 +1442,7 @@ fn extract_single_sprint(val: &Value) -> (Option<i64>, Option<String>) {
     });
     if let Some(obj) = val.as_object() {
         let id = obj.get("id").and_then(|v| v.as_i64());
-        let name = obj
-            .get("name")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
+        let name = obj.get("name").and_then(|v| v.as_str()).map(str::to_string);
         return (id, name);
     }
     // Data Center GreenHopper legacy string format: `...Sprint@...[id=42,rapidViewId=1,state=ACTIVE,name=Sprint 42,...]`
@@ -1588,10 +1592,8 @@ fn collect_confluence_links_from_text(
     comments: &[IssueComment],
     out: &mut Vec<LinkedConfluencePage>,
 ) {
-    let mut scan_sources: Vec<(&[crate::models::DocBlock], &str)> = vec![
-        (desc_blocks, desc_raw),
-        (&[], desc_md),
-    ];
+    let mut scan_sources: Vec<(&[crate::models::DocBlock], &str)> =
+        vec![(desc_blocks, desc_raw), (&[], desc_md)];
     for c in comments {
         scan_sources.push((&c.blocks, &c.body_raw));
         scan_sources.push((&[], &c.body_markdown));
@@ -2017,7 +2019,10 @@ mod tests {
         assert_eq!(created.summary.key, "ENG-42");
         assert_eq!(created.fix_versions, vec!["v1.0"]);
         assert_eq!(created.components, vec!["API"]);
-        assert!(created.linked_pages.iter().any(|p| p.page_id == "112233" && p.title == "Architecture Spec"));
+        assert!(created
+            .linked_pages
+            .iter()
+            .any(|p| p.page_id == "112233" && p.title == "Architecture Spec"));
         assert!(created.linked_pages.iter().any(|p| p.page_id == "998877"));
 
         // Transition by status name ("done") + comment
@@ -2026,7 +2031,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(by_name.as_ref().map(|t| t.id.as_str()), Some("21"));
-        assert_eq!(by_name.as_ref().map(|t| t.to_status.name.as_str()), Some("Done"));
+        assert_eq!(
+            by_name.as_ref().map(|t| t.to_status.name.as_str()),
+            Some("Done")
+        );
         // Transition by numeric ID without comment
         let by_id = client.transition_issue("ENG-42", "11", None).await.unwrap();
         assert!(by_id.is_none());
@@ -2037,7 +2045,10 @@ mod tests {
         assert_eq!(comment_called.lock().unwrap().len(), 1);
 
         client.assign_issue("ENG-42", Some("acc-77")).await.unwrap();
-        assert_eq!(assigned_to.lock().unwrap().as_ref().unwrap()["accountId"], "acc-77");
+        assert_eq!(
+            assigned_to.lock().unwrap().as_ref().unwrap()["accountId"],
+            "acc-77"
+        );
         client.assign_issue("ENG-42", None).await.unwrap();
         assert!(assigned_to.lock().unwrap().as_ref().unwrap()["accountId"].is_null());
 
@@ -2100,7 +2111,10 @@ mod tests {
             payload["message"],
             "Multiple transitions (2) match 'Review' on issue KAN-10. Specify a transition ID: [41] Submit for Review -> Review, [42] Fast-Track Review -> Review"
         );
-        assert_eq!(payload["details"]["candidates"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            payload["details"]["candidates"].as_array().unwrap().len(),
+            2
+        );
         assert_eq!(payload["details"]["candidates"][0]["id"], "41");
         assert_eq!(payload["details"]["candidates"][1]["id"], "42");
         assert!(posted.lock().unwrap().is_empty());
@@ -2149,20 +2163,13 @@ mod tests {
                 let all_projects = all_projects.clone();
                 async move {
                     sq.lock().unwrap().push(q.get("startAt").cloned());
-                    let start: usize = q
-                        .get("startAt")
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(0);
+                    let start: usize = q.get("startAt").and_then(|s| s.parse().ok()).unwrap_or(0);
                     let max: usize = q
                         .get("maxResults")
                         .and_then(|s| s.parse().ok())
                         .unwrap_or(100);
-                    let slice: Vec<Value> = all_projects
-                        .iter()
-                        .skip(start)
-                        .take(max)
-                        .cloned()
-                        .collect();
+                    let slice: Vec<Value> =
+                        all_projects.iter().skip(start).take(max).cloned().collect();
                     let is_last = start + slice.len() >= all_projects.len();
                     Json(json!({
                         "startAt": start,
@@ -2353,11 +2360,11 @@ mod tests {
 
     #[tokio::test]
     async fn list_projects_cloud_remembers_project_search_fallback_per_client() {
+        use axum::http::StatusCode;
         use std::sync::{
             atomic::{AtomicUsize, Ordering},
             Arc,
         };
-        use axum::http::StatusCode;
 
         let search_hits = Arc::new(AtomicUsize::new(0));
         let fallback_hits = Arc::new(AtomicUsize::new(0));

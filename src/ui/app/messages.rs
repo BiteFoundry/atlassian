@@ -80,13 +80,12 @@ impl AppState {
                 }
                 if !columns.is_empty() {
                     if self.board_site_ids.len() == self.boards.len() {
-                        if let Some((b, _)) = self
-                            .boards
-                            .iter_mut()
-                            .zip(self.board_site_ids.iter())
-                            .find(|(b, b_sid)| {
-                                b.id == board_id && b_sid.eq_ignore_ascii_case(&site_id)
-                            })
+                        if let Some((b, _)) =
+                            self.boards.iter_mut().zip(self.board_site_ids.iter()).find(
+                                |(b, b_sid)| {
+                                    b.id == board_id && b_sid.eq_ignore_ascii_case(&site_id)
+                                },
+                            )
                         {
                             b.columns = columns;
                         }
@@ -160,7 +159,8 @@ impl AppState {
                 self.clamp_selections(ui);
             }
             UiMsg::IssuesLoadFailed { seq, label, error } => {
-                ui.tasks.finish(&format!("JQL: {label}"), Some(error.clone()));
+                ui.tasks
+                    .finish(&format!("JQL: {label}"), Some(error.clone()));
                 if seq != 0 && seq != self.issues_req_seq {
                     return;
                 }
@@ -443,8 +443,7 @@ impl AppState {
                     return;
                 }
                 if let Some(Overlay::Assignee(ov)) = ui.overlays.last_mut() {
-                    if ov.query.text == query
-                        && site_matches(ov.site_id.as_deref(), Some(&site_id))
+                    if ov.query.text == query && site_matches(ov.site_id.as_deref(), Some(&site_id))
                     {
                         match users {
                             Ok(list) => ov.set_users(list),
@@ -470,9 +469,12 @@ impl AppState {
                     ui.success("Comment posted");
                     if let Some(k) = issue_key {
                         self.notify_desktop_issue(&k, "Comment posted");
-                        if self.current_open_issue_identity().is_some_and(|(sid, cur_k)| {
-                            sid.eq_ignore_ascii_case(&site_id) && cur_k == k
-                        }) {
+                        if self
+                            .current_open_issue_identity()
+                            .is_some_and(|(sid, cur_k)| {
+                                sid.eq_ignore_ascii_case(&site_id) && cur_k == k
+                            })
+                        {
                             self.request_issue_detail_for_site(ui, Some(&site_id), &k);
                         }
                     }
@@ -490,9 +492,12 @@ impl AppState {
                             .map(|p| p.summary.title.clone())
                             .unwrap_or_else(|| format!("Page #{pid}"));
                         self.notify_desktop_page(&space, &format!("Comment posted on {title}"));
-                        if self.current_open_page_identity().is_some_and(|(sid, cur_p)| {
-                            sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
-                        }) {
+                        if self
+                            .current_open_page_identity()
+                            .is_some_and(|(sid, cur_p)| {
+                                sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
+                            })
+                        {
                             self.request_page_detail_for_site(ui, Some(&site_id), &pid);
                         }
                     }
@@ -557,7 +562,8 @@ impl AppState {
                                 .insert(SiteKey::new(&site_id, &space_key), list);
                             self.auto_expand_space_home(ui, &site_id, &space_key);
                             self.clamp_selections(ui);
-                            let active_pid = self.active_page.as_ref().map(|p| p.summary.id.clone());
+                            let active_pid =
+                                self.active_page.as_ref().map(|p| p.summary.id.clone());
                             self.prefetch_uncached_pages(
                                 &site_id,
                                 &prefetch_ids,
@@ -576,7 +582,8 @@ impl AppState {
             } => {
                 // Finish before the scope check: a site switch while the
                 // request was in flight must not leave the spinner running.
-                ui.tasks.finish(&task_label, children.as_ref().err().cloned());
+                ui.tasks
+                    .finish(&task_label, children.as_ref().err().cloned());
                 if !self.site_scope.matches(&site_id) {
                     return;
                 }
@@ -642,15 +649,19 @@ impl AppState {
                             .root_pages_by_space
                             .get_mut(&SiteKey::new(&site_id, &d.summary.space_key))
                         {
-                            if let Some(existing) = roots.iter_mut().find(|p| p.id == d.summary.id) {
+                            if let Some(existing) = roots.iter_mut().find(|p| p.id == d.summary.id)
+                            {
                                 keep_known_children_state(existing, &d.summary);
                             }
                         }
                         if let Some(ref parent_id) = d.summary.parent_id {
-                            if let Some(kids) =
-                                self.page_children_map.get_mut(&SiteKey::new(&site_id, parent_id))
+                            if let Some(kids) = self
+                                .page_children_map
+                                .get_mut(&SiteKey::new(&site_id, parent_id))
                             {
-                                if let Some(existing) = kids.iter_mut().find(|p| p.id == d.summary.id) {
+                                if let Some(existing) =
+                                    kids.iter_mut().find(|p| p.id == d.summary.id)
+                                {
                                     keep_known_children_state(existing, &d.summary);
                                 }
                             }
@@ -703,7 +714,9 @@ impl AppState {
                     if let Some(pid) = &detail.summary.parent_id {
                         let parent = SiteKey::new(&site_id, pid);
                         if let Some(kids) = self.page_children_map.get_mut(&parent) {
-                            if let Some(existing) = kids.iter_mut().find(|p| p.id == detail.summary.id) {
+                            if let Some(existing) =
+                                kids.iter_mut().find(|p| p.id == detail.summary.id)
+                            {
                                 let prev_has_children = existing.has_children;
                                 *existing = detail.summary.clone();
                                 if existing.has_children.is_none() {
@@ -743,7 +756,8 @@ impl AppState {
                             .root_pages_by_space
                             .entry(SiteKey::new(&site_id, &sk))
                             .or_default();
-                        if let Some(existing) = roots.iter_mut().find(|p| p.id == detail.summary.id) {
+                        if let Some(existing) = roots.iter_mut().find(|p| p.id == detail.summary.id)
+                        {
                             let prev_has_children = existing.has_children;
                             *existing = detail.summary.clone();
                             if existing.has_children.is_none() {
@@ -795,7 +809,13 @@ impl AppState {
                     }
                 }
                 if let Some((parent_id, parent_title)) = parent_to_fetch {
-                    self.request_page_children_for_site(ui, &site_id, &parent_id, &parent_title, true);
+                    self.request_page_children_for_site(
+                        ui,
+                        &site_id,
+                        &parent_id,
+                        &parent_title,
+                        true,
+                    );
                 }
                 self.refresh_scoped_cache_counts();
                 self.clamp_selections(ui);
@@ -820,7 +840,8 @@ impl AppState {
                 Ok(img) => {
                     let visible_key = match ui.overlays.last() {
                         Some(Overlay::ImagePreview(ov)) if !ov.protocol.is_pixel() => {
-                            let area = ratatui::layout::Rect::new(0, 0, ui.term_width, ui.term_height);
+                            let area =
+                                ratatui::layout::Rect::new(0, 0, ui.term_width, ui.term_height);
                             ov.lookup_cached(area, self).map(|(key, _)| key)
                         }
                         _ => None,
@@ -937,9 +958,12 @@ impl AppState {
                     if let Some(k) = issue_key {
                         let added_len = uploaded.len();
                         let mut reconciled_total: Option<usize> = None;
-                        if self.current_open_issue_identity().is_some_and(|(sid, cur_k)| {
-                            sid.eq_ignore_ascii_case(&site_id) && cur_k == k
-                        }) {
+                        if self
+                            .current_open_issue_identity()
+                            .is_some_and(|(sid, cur_k)| {
+                                sid.eq_ignore_ascii_case(&site_id) && cur_k == k
+                            })
+                        {
                             if let Some(ref mut detail) = self.active_issue {
                                 for att in &uploaded {
                                     let exists = !att.id.is_empty()
@@ -969,9 +993,12 @@ impl AppState {
                         });
                     }
                     if let Some(pid) = page_id {
-                        if self.current_open_page_identity().is_some_and(|(sid, cur_p)| {
-                            sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
-                        }) {
+                        if self
+                            .current_open_page_identity()
+                            .is_some_and(|(sid, cur_p)| {
+                                sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
+                            })
+                        {
                             if let Some(ref mut page) = self.active_page {
                                 for att in &uploaded {
                                     let exists = !att.id.is_empty()
@@ -1058,9 +1085,12 @@ impl AppState {
                         self.for_each_local_issue_mut(Some(&site_id), &key, |it| {
                             it.attachment_count = new_count;
                         });
-                        if self.current_open_issue_identity().is_some_and(|(sid, cur_k)| {
-                            sid.eq_ignore_ascii_case(&site_id) && cur_k == key
-                        }) {
+                        if self
+                            .current_open_issue_identity()
+                            .is_some_and(|(sid, cur_k)| {
+                                sid.eq_ignore_ascii_case(&site_id) && cur_k == key
+                            })
+                        {
                             if let Some(ref mut detail) = self.active_issue {
                                 detail.attachments = atts.clone();
                                 detail.summary.attachment_count = new_count;
@@ -1075,9 +1105,12 @@ impl AppState {
                             }
                         }
                     } else if let Some(pid) = page_id {
-                        if self.current_open_page_identity().is_some_and(|(sid, cur_p)| {
-                            sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
-                        }) {
+                        if self
+                            .current_open_page_identity()
+                            .is_some_and(|(sid, cur_p)| {
+                                sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
+                            })
+                        {
                             if let Some(ref mut page) = self.active_page {
                                 page.attachments = atts.clone();
                             }
@@ -1106,18 +1139,24 @@ impl AppState {
                     self.for_each_local_issue_mut(Some(&site_id), &key, |it| {
                         it.comment_count = count;
                     });
-                    if self.current_open_issue_identity().is_some_and(|(sid, cur_k)| {
-                        sid.eq_ignore_ascii_case(&site_id) && cur_k == key
-                    }) {
+                    if self
+                        .current_open_issue_identity()
+                        .is_some_and(|(sid, cur_k)| {
+                            sid.eq_ignore_ascii_case(&site_id) && cur_k == key
+                        })
+                    {
                         if let Some(ref mut detail) = self.active_issue {
                             detail.comments = comments;
                             detail.summary.comment_count = count;
                         }
                     }
                 } else if let (Some(pid), Some(Ok(comments))) = (page_id, page_comments) {
-                    if self.current_open_page_identity().is_some_and(|(sid, cur_p)| {
-                        sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
-                    }) {
+                    if self
+                        .current_open_page_identity()
+                        .is_some_and(|(sid, cur_p)| {
+                            sid.eq_ignore_ascii_case(&site_id) && cur_p == pid
+                        })
+                    {
                         if let Some(ref mut page) = self.active_page {
                             page.comments = comments;
                         }

@@ -70,13 +70,20 @@ fn draw_board_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
     } else {
         Style::default()
             .bg(theme.bg_sidebar)
-            .fg(if focused { theme.accent } else { theme.fg_secondary })
+            .fg(if focused {
+                theme.accent
+            } else {
+                theme.fg_secondary
+            })
             .add_modifier(Modifier::BOLD)
     };
     let focus_mark = if focused { "▸" } else { " " };
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            truncate_width(&format!("{focus_mark} Boards & Sprints"), area.width as usize),
+            truncate_width(
+                &format!("{focus_mark} Boards & Sprints"),
+                area.width as usize,
+            ),
             header_style,
         )))
         .style(sidebar_style),
@@ -111,8 +118,8 @@ fn draw_board_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
     } else {
         0
     };
-    let split_h = (app.boards.len() as u16 + 2 + extra_group_rows)
-        .clamp(3, (inner.height / 2).max(3));
+    let split_h =
+        (app.boards.len() as u16 + 2 + extra_group_rows).clamp(3, (inner.height / 2).max(3));
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(split_h), Constraint::Min(2)])
@@ -130,7 +137,10 @@ fn draw_board_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
             " AGILE BOARDS",
             theme.muted_style(),
         )));
-        b_lines.push(Line::from(Span::styled("  (no boards)", theme.muted_style())));
+        b_lines.push(Line::from(Span::styled(
+            "  (no boards)",
+            theme.muted_style(),
+        )));
         ui.board_ui.board_scroll = 0;
     } else if multi_site {
         enum BoardNavRow {
@@ -205,7 +215,11 @@ fn draw_board_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
         let mut title = " AGILE BOARDS".to_string();
         if window.start > 0 || window.end < nav_rows.len() {
             let up = if window.start > 0 { "▲" } else { "" };
-            let down = if window.end < nav_rows.len() { "▼" } else { "" };
+            let down = if window.end < nav_rows.len() {
+                "▼"
+            } else {
+                ""
+            };
             title.push_str(&format!(" {up}{down}"));
         }
         b_lines.push(Line::from(Span::styled(
@@ -260,12 +274,8 @@ fn draw_board_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
                         truncate_width(&format!("{pfx}[{tag}] {}", b.name), rows[0].width as usize),
                         style,
                     )));
-                    ui.hitmap.add_line(
-                        rows[0].x,
-                        y,
-                        rows[0].width,
-                        HitTarget::BoardItem(*idx),
-                    );
+                    ui.hitmap
+                        .add_line(rows[0].x, y, rows[0].width, HitTarget::BoardItem(*idx));
                 }
             }
         }
@@ -281,7 +291,11 @@ fn draw_board_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
         let mut title = " AGILE BOARDS".to_string();
         if window.start > 0 || window.end < app.boards.len() {
             let up = if window.start > 0 { "▲" } else { "" };
-            let down = if window.end < app.boards.len() { "▼" } else { "" };
+            let down = if window.end < app.boards.len() {
+                "▼"
+            } else {
+                ""
+            };
             title.push_str(&format!(" {up}{down}"));
         }
         b_lines.push(Line::from(Span::styled(
@@ -341,7 +355,11 @@ fn draw_board_nav(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiStat
         let mut title = " SPRINTS".to_string();
         if window.start > 0 || window.end < app.sprints.len() {
             let up = if window.start > 0 { "▲" } else { "" };
-            let down = if window.end < app.sprints.len() { "▼" } else { "" };
+            let down = if window.end < app.sprints.len() {
+                "▼"
+            } else {
+                ""
+            };
             title.push_str(&format!(" {up}{down}"));
         }
         s_lines.push(Line::from(Span::styled(
@@ -478,7 +496,8 @@ fn draw_kanban_canvas(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut Ui
                 let fw = fitted.width() as u16;
                 if let Some(btn_id) = btn {
                     if fw > 0 {
-                        ui.hitmap.add_line(cx, header_area.y, fw, HitTarget::Button(btn_id));
+                        ui.hitmap
+                            .add_line(cx, header_area.y, fw, HitTarget::Button(btn_id));
                     }
                 }
                 hdr_spans.push(Span::styled(fitted, theme.muted_style()));
@@ -487,7 +506,8 @@ fn draw_kanban_canvas(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut Ui
             break;
         }
         if let Some(btn_id) = btn {
-            ui.hitmap.add_line(cx, header_area.y, seg_w, HitTarget::Button(btn_id));
+            ui.hitmap
+                .add_line(cx, header_area.y, seg_w, HitTarget::Button(btn_id));
         }
         hdr_spans.push(Span::styled(seg, theme.muted_style()));
         cx = cx.saturating_add(seg_w);
@@ -587,13 +607,7 @@ fn draw_kanban_canvas(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut Ui
         if vis_idx + 1 < visible_count {
             let sep_rect = col_rects[vis_idx * 2 + 1];
             let sep_style = ui.theme.subtle_style();
-            draw_vertical_hairline(
-                frame,
-                sep_rect.x,
-                sep_rect.y,
-                sep_rect.height,
-                sep_style,
-            );
+            draw_vertical_hairline(frame, sep_rect.x, sep_rect.y, sep_rect.height, sep_style);
         }
     }
 }
@@ -806,10 +820,7 @@ fn draw_kanban_card(
             card_lines.push(Line::from(vec![
                 bar.clone(),
                 Span::styled(format!("{type_icon} "), Style::default().fg(type_color)),
-                Span::styled(
-                    issue.key.clone(),
-                    theme.accent_style().patch(card_surface),
-                ),
+                Span::styled(issue.key.clone(), theme.accent_style().patch(card_surface)),
                 Span::raw("  "),
                 Span::styled(prio_icon, Style::default().fg(prio_color)),
                 Span::styled(pts, theme.muted_style().patch(card_surface)),
@@ -964,7 +975,17 @@ mod tests {
         let height = 14u16;
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
-            .draw(|f| draw_kanban_column(f, Rect::new(0, 0, width, height), 0, &col, true, &app, &mut ui))
+            .draw(|f| {
+                draw_kanban_column(
+                    f,
+                    Rect::new(0, 0, width, height),
+                    0,
+                    &col,
+                    true,
+                    &app,
+                    &mut ui,
+                )
+            })
             .unwrap();
         let buf = terminal.backend().buffer();
         let rows: Vec<String> = (0..height)

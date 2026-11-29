@@ -7,11 +7,7 @@ use futures_util::{stream, StreamExt};
 use serde_json::{json, Map, Value};
 
 use crate::{
-    atlassian::{
-        body::BodyEdit,
-        client::is_not_found_error,
-        AtlassianClient,
-    },
+    atlassian::{body::BodyEdit, client::is_not_found_error, AtlassianClient},
     config::{self, AppConfig},
     img_preview,
     models::{parse_offset_cursor, slice_page, BoardSummary, IssueUpdate, OutgoingIssue},
@@ -31,7 +27,10 @@ use super::{
     open_client, open_runtime,
 };
 
-pub(super) async fn dispatch_jira_subcommand(cfg: &AppConfig, command: JiraSubcommand) -> Result<()> {
+pub(super) async fn dispatch_jira_subcommand(
+    cfg: &AppConfig,
+    command: JiraSubcommand,
+) -> Result<()> {
     match command {
         JiraSubcommand::Projects {
             refresh,
@@ -252,7 +251,6 @@ async fn refresh_cli_issue_cache(client: &AtlassianClient, storage: &Storage, ke
         );
     }
 }
-
 
 async fn cmd_projects(
     cfg: &AppConfig,
@@ -548,7 +546,9 @@ pub(super) fn offline_issue_filter<'a>(
         None
     };
     Ok(IssueListFilter {
-        project: project.or(cfg.default_project.as_deref()).and_then(nonempty),
+        project: project
+            .or(cfg.default_project.as_deref())
+            .and_then(nonempty),
         status_contains: status.and_then(nonempty),
         assignee_id,
         open_only: false,
@@ -582,7 +582,10 @@ async fn cmd_issues(
             None
         };
         let filter = offline_issue_filter(cfg, project, jql, mine, status, me.as_deref())?;
-        (storage.list_issues_filtered_for_site(site_id, &filter, limit)?, None)
+        (
+            storage.list_issues_filtered_for_site(site_id, &filter, limit)?,
+            None,
+        )
     } else {
         let effective_jql = if let Some(raw) = jql {
             raw.to_string()
@@ -625,7 +628,10 @@ async fn cmd_issues(
                 }))?
             );
         } else {
-            println!("{}", serde_json::to_string_pretty(&json!({ "issues": issues }))?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({ "issues": issues }))?
+            );
         }
     } else if issues.is_empty() {
         println!("No issues found.");
@@ -723,7 +729,9 @@ async fn cmd_issue_view(
 
     print_issue_detail(&detail);
     if detail_stale {
-        println!("\n[Note] Cached issue details are from an earlier revision. Fetch online to refresh.");
+        println!(
+            "\n[Note] Cached issue details are from an earlier revision. Fetch online to refresh."
+        );
     }
 
     if preview_images && !offline {
@@ -1125,10 +1133,7 @@ async fn cmd_issue_assign(
         }
         println!("{}", serde_json::to_string_pretty(&payload)?);
     } else if let Some(user) = resolved_assignee {
-        println!(
-            "{key}: assigned to '{}' ({}).",
-            user.display_name, user.id
-        );
+        println!("{key}: assigned to '{}' ({}).", user.display_name, user.id);
     } else if let Some(uid) = target_id {
         println!("{key}: assigned to '{uid}'.");
     } else {
@@ -1180,10 +1185,16 @@ async fn cmd_issue_attach(cfg: &AppConfig, key: &str, file: &Path, json_out: boo
     if json_out {
         println!(
             "{}",
-            serde_json::to_string_pretty(&json!({ "ok": true, "key": key, "attachments": uploaded }))?
+            serde_json::to_string_pretty(
+                &json!({ "ok": true, "key": key, "attachments": uploaded })
+            )?
         );
     } else {
-        println!("{key}: attached '{}' ({} file(s)).", file.display(), uploaded.len());
+        println!(
+            "{key}: attached '{}' ({} file(s)).",
+            file.display(),
+            uploaded.len()
+        );
     }
     Ok(())
 }
@@ -1206,7 +1217,8 @@ async fn cmd_issue_download(
 
     if json_out {
         let abs_path = crate::mcp::normalize_abs_path(&downloaded.path);
-        let is_image = img_preview::is_image_attachment(&downloaded.mime_type, &downloaded.filename);
+        let is_image =
+            img_preview::is_image_attachment(&downloaded.mime_type, &downloaded.filename);
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({
@@ -1231,9 +1243,7 @@ async fn cmd_issue_download(
 
 async fn cmd_issue_delete(cfg: &AppConfig, key: &str, yes: bool, json_out: bool) -> Result<()> {
     let answer = if !yes && !json_out {
-        Some(prompt_line(&format!(
-            "Delete Jira issue '{key}'? [y/N]: "
-        ))?)
+        Some(prompt_line(&format!("Delete Jira issue '{key}'? [y/N]: "))?)
     } else {
         None
     };
@@ -1368,5 +1378,3 @@ async fn cmd_issue_open(cfg: &AppConfig, key: &str) -> Result<()> {
 // ---------------------------------------------------------------------------
 // Confluence commands
 // ---------------------------------------------------------------------------
-
-

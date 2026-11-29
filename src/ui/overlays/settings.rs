@@ -252,7 +252,11 @@ impl SettingsOverlay {
             SettingsRow {
                 item: SettingsItem::DownloadFolder,
                 label: SettingsItem::DownloadFolder.label(),
-                value: app.config.resolved_download_dir().to_string_lossy().to_string(),
+                value: app
+                    .config
+                    .resolved_download_dir()
+                    .to_string_lossy()
+                    .to_string(),
                 is_toggle_on: None,
             },
             SettingsRow {
@@ -327,7 +331,9 @@ impl SettingsOverlay {
         let rect = centered_rect(
             area,
             76.min(area.width.saturating_sub(4)).max(30),
-            (SETTINGS_COUNT as u16 + 4).min(area.height.saturating_sub(2)).max(8),
+            (SETTINGS_COUNT as u16 + 4)
+                .min(area.height.saturating_sub(2))
+                .max(8),
         );
         frame.render_widget(Clear, rect);
 
@@ -361,7 +367,9 @@ impl SettingsOverlay {
                 theme.selection().remove_modifier(Modifier::BOLD)
             } else {
                 match row.is_toggle_on {
-                    Some(true) => Style::default().fg(theme.success).add_modifier(Modifier::BOLD),
+                    Some(true) => Style::default()
+                        .fg(theme.success)
+                        .add_modifier(Modifier::BOLD),
                     Some(false) => theme.muted_style(),
                     None => theme.muted_style(),
                 }
@@ -372,8 +380,8 @@ impl SettingsOverlay {
             let used = padded_label.width() + 2;
             let val_max = (inner.width as usize).saturating_sub(used);
             let val_text = truncate_width(&row.value, val_max);
-            let tail_pad = (inner.width as usize)
-                .saturating_sub(padded_label.width() + val_text.width() + 1);
+            let tail_pad =
+                (inner.width as usize).saturating_sub(padded_label.width() + val_text.width() + 1);
 
             let line = Line::from(vec![
                 Span::styled(padded_label, label_style),
@@ -381,10 +389,7 @@ impl SettingsOverlay {
                 Span::styled(val_text, value_style),
                 Span::styled(" ".repeat(tail_pad), label_style),
             ]);
-            frame.render_widget(
-                Paragraph::new(line),
-                Rect::new(inner.x, y, inner.width, 1),
-            );
+            frame.render_widget(Paragraph::new(line), Rect::new(inner.x, y, inner.width, 1));
             hitmap.add_line(inner.x, y, inner.width, HitTarget::OverlayItem(index));
         }
 

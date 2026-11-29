@@ -27,9 +27,17 @@ fn mcp_site_resolution_falls_back_to_active_site() {
     let client = AtlassianClient::new(cfg.clone(), AuthManager::new("scope-test")).unwrap();
     assert_eq!(resolve_mcp_site_id(&cfg, &client, None).unwrap(), None);
     cfg.active_site = Some("beta".into());
-    assert_eq!(resolve_mcp_site_id(&cfg, &client, None).unwrap().as_deref(), Some("beta"));
+    assert_eq!(
+        resolve_mcp_site_id(&cfg, &client, None).unwrap().as_deref(),
+        Some("beta")
+    );
     // A per-call site still wins.
-    assert_eq!(resolve_mcp_site_id(&cfg, &client, Some("ACME")).unwrap().as_deref(), Some("acme"));
+    assert_eq!(
+        resolve_mcp_site_id(&cfg, &client, Some("ACME"))
+            .unwrap()
+            .as_deref(),
+        Some("acme")
+    );
 }
 
 #[test]
@@ -37,15 +45,26 @@ fn mcp_unknown_site_is_an_error() {
     let cfg = site_scope_config();
     let client = AtlassianClient::new(cfg.clone(), AuthManager::new("scope-test")).unwrap();
     let err = resolve_mcp_site_id(&cfg, &client, Some("acmee")).unwrap_err();
-    assert!(err.contains("unknown site 'acmee'") && err.contains("acme, beta"), "{err}");
+    assert!(
+        err.contains("unknown site 'acmee'") && err.contains("acme, beta"),
+        "{err}"
+    );
     // The legacy "default" id is always accepted.
-    assert_eq!(resolve_mcp_site_id(&cfg, &client, Some("default")).unwrap().as_deref(), Some("default"));
+    assert_eq!(
+        resolve_mcp_site_id(&cfg, &client, Some("default"))
+            .unwrap()
+            .as_deref(),
+        Some("default")
+    );
 }
 
 #[test]
 fn mcp_bootstrap_runs_for_site_without_legacy_site_url() {
     let cfg = site_scope_config();
-    assert!(cfg.site_url.is_empty(), "a [[sites]]-only config has no legacy site_url");
+    assert!(
+        cfg.site_url.is_empty(),
+        "a [[sites]]-only config has no legacy site_url"
+    );
     let pool = crate::atlassian::SiteClientPool::from_config(&cfg).unwrap();
     let client = pool.client_for("acme").unwrap();
     let storage = Storage::open_in_memory().unwrap();
@@ -61,14 +80,20 @@ fn mcp_bootstrap_runs_for_site_without_legacy_site_url() {
             }],
         )
         .unwrap();
-    assert!(!needs_bootstrap(&client, &storage), "a cached site is not bootstrapped again");
+    assert!(
+        !needs_bootstrap(&client, &storage),
+        "a cached site is not bootstrapped again"
+    );
 }
 
 #[tokio::test]
 async fn assign_requires_explicit_assignee_id() {
     let (cfg, client, storage) = test_ctx();
     let missing = json!({ "key": "ENG-1" });
-    assert_eq!(validate_tool_args("assign_jira_issue", &missing).unwrap_err(), ASSIGNEE_REQUIRED);
+    assert_eq!(
+        validate_tool_args("assign_jira_issue", &missing).unwrap_err(),
+        ASSIGNEE_REQUIRED
+    );
 
     // The call fails before storage or the network is touched.
     let line = json!({
@@ -93,17 +118,29 @@ async fn assign_requires_explicit_assignee_id() {
     assert!(text.contains("assignee_id is required"), "{text}");
 
     // The handler refuses it as well, for a caller that skips validation.
-    let err = Box::pin(call_tool(&cfg, &client, &storage, "assign_jira_issue", &missing))
-        .await
-        .unwrap_err();
+    let err = Box::pin(call_tool(
+        &cfg,
+        &client,
+        &storage,
+        "assign_jira_issue",
+        &missing,
+    ))
+    .await
+    .unwrap_err();
     assert_eq!(err, ASSIGNEE_REQUIRED);
 
     let schema = tool_catalog()
         .into_iter()
         .find(|tool| tool["name"] == "assign_jira_issue")
         .unwrap();
-    assert_eq!(schema["inputSchema"]["required"], json!(["key", "assignee_id"]));
-    assert!(schema["description"].as_str().unwrap().contains("null to unassign"));
+    assert_eq!(
+        schema["inputSchema"]["required"],
+        json!(["key", "assignee_id"])
+    );
+    assert!(schema["description"]
+        .as_str()
+        .unwrap()
+        .contains("null to unassign"));
 }
 
 #[tokio::test]
@@ -156,7 +193,9 @@ async fn assign_null_unassigns() {
         "params": { "name": "assign_jira_issue", "arguments": unassign }
     })
     .to_string();
-    let resp = handle_rpc_line(&cfg, &client, &storage, &line).await.unwrap();
+    let resp = handle_rpc_line(&cfg, &client, &storage, &line)
+        .await
+        .unwrap();
     assert_eq!(resp["result"]["isError"], false, "{resp}");
     let payload: Value =
         serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
@@ -231,7 +270,11 @@ async fn every_tool_schema_declares_every_argument_its_validator_reads() {
             "download_attachment" => json!({ "issue_key": "ENG-1" }),
             _ => json!({}),
         };
-        for key in tool["inputSchema"]["required"].as_array().into_iter().flatten() {
+        for key in tool["inputSchema"]["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
             let key = key.as_str().unwrap();
             assert!(declared.contains(key), "{name} requires undeclared {key}");
             base[key] = sample_argument(key, &properties[key]);
@@ -245,7 +288,10 @@ async fn every_tool_schema_declares_every_argument_its_validator_reads() {
         let read = ARGS_READ.with(|read| read.borrow_mut().take()).unwrap();
         assert_eq!(validated, Ok(()), "{name}: {base}");
         let undeclared: Vec<&String> = read.difference(&declared).collect();
-        assert!(undeclared.is_empty(), "{name} reads undeclared arguments {undeclared:?}");
+        assert!(
+            undeclared.is_empty(),
+            "{name} reads undeclared arguments {undeclared:?}"
+        );
 
         for key in &declared {
             let mut args = base.clone();
@@ -258,7 +304,9 @@ async fn every_tool_schema_declares_every_argument_its_validator_reads() {
         extra["not_an_argument"] = json!(true);
         let err = validate_tool_args(name, &extra).unwrap_err();
         assert!(
-            err.starts_with(&format!("unknown argument 'not_an_argument' for {name}; allowed: ")),
+            err.starts_with(&format!(
+                "unknown argument 'not_an_argument' for {name}; allowed: "
+            )),
             "{err}"
         );
     }
@@ -267,7 +315,10 @@ async fn every_tool_schema_declares_every_argument_its_validator_reads() {
 #[test]
 fn tool_descriptions_carry_cost_hints() {
     let catalog = tool_catalog();
-    let sync = catalog.iter().find(|tool| tool["name"] == "sync_workspace").unwrap();
+    let sync = catalog
+        .iter()
+        .find(|tool| tool["name"] == "sync_workspace")
+        .unwrap();
     assert!(sync["description"].as_str().unwrap().contains("Cost:"));
     let mut with_refresh = Vec::new();
     for tool in &catalog {
@@ -275,7 +326,9 @@ fn tool_descriptions_carry_cost_hints() {
         if let Some(refresh) = tool.pointer("/inputSchema/properties/refresh") {
             with_refresh.push(name);
             assert!(
-                refresh["description"].as_str().is_some_and(|d| !d.trim().is_empty()),
+                refresh["description"]
+                    .as_str()
+                    .is_some_and(|d| !d.trim().is_empty()),
                 "{name}: refresh has no description"
             );
             assert!(
@@ -287,7 +340,10 @@ fn tool_descriptions_carry_cost_hints() {
             );
         }
     }
-    assert_eq!(with_refresh, ["list_projects", "list_boards", "list_confluence_spaces"]);
+    assert_eq!(
+        with_refresh,
+        ["list_projects", "list_boards", "list_confluence_spaces"]
+    );
 }
 
 #[tokio::test]
@@ -303,7 +359,10 @@ async fn every_tool_property_in_tools_list_has_non_empty_description() {
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .unwrap_or_default();
-            assert!(!desc.is_empty(), "{prop_path} is missing a non-empty description");
+            assert!(
+                !desc.is_empty(),
+                "{prop_path} is missing a non-empty description"
+            );
             assert_properties_described(&prop_path, prop_schema);
         }
     }
@@ -328,7 +387,10 @@ async fn every_tool_property_in_tools_list_has_non_empty_description() {
             .and_then(Value::as_str)
             .map(str::trim)
             .unwrap_or_default();
-        assert!(!tool_desc.is_empty(), "{name} is missing a tool description");
+        assert!(
+            !tool_desc.is_empty(),
+            "{name} is missing a tool description"
+        );
         assert_properties_described(name, &tool["inputSchema"]);
     }
 }
@@ -439,7 +501,9 @@ async fn mcp_offline_search_filters_hits_by_project() {
         updated_at: "2026-11-01T00:00:00Z".into(),
         ..Default::default()
     });
-    storage.upsert_issues_for_site(client.site_id(), &issues).unwrap();
+    storage
+        .upsert_issues_for_site(client.site_id(), &issues)
+        .unwrap();
 
     let search = |arguments: Value| {
         let line = json!({
@@ -452,8 +516,14 @@ async fn mcp_offline_search_filters_hits_by_project() {
         let (cfg, client, storage) = (&cfg, &client, &storage);
         async move {
             let resp = handle_rpc_line(cfg, client, storage, &line).await.unwrap();
-            let text = resp["result"]["content"][0]["text"].as_str().unwrap().to_string();
-            (resp["result"]["isError"] == true, serde_json::from_str::<Value>(&text).unwrap())
+            let text = resp["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            (
+                resp["result"]["isError"] == true,
+                serde_json::from_str::<Value>(&text).unwrap(),
+            )
         }
     };
     let hit_keys = |payload: &Value| -> Vec<String> {
@@ -490,12 +560,14 @@ fn mcp_site_all_means_federated() {
     let mut cfg = site_scope_config();
     cfg.active_site = Some("beta".into());
     let client = AtlassianClient::new(cfg.clone(), AuthManager::new("scope-test")).unwrap();
-    assert_eq!(resolve_mcp_site_id(&cfg, &client, Some("all")).unwrap(), None);
+    assert_eq!(
+        resolve_mcp_site_id(&cfg, &client, Some("all")).unwrap(),
+        None
+    );
     assert!(cfg.reject_all_sites_for_write(Some("all")).is_err());
     assert!(cfg.reject_all_sites_for_write(Some("acme")).is_ok());
     assert!(WRITE_TOOLS.contains(&"create_jira_issue") && !WRITE_TOOLS.contains(&"search_all"));
 }
-
 
 fn test_ctx() -> (AppConfig, AtlassianClient, Storage) {
     let cfg = AppConfig {
@@ -592,7 +664,9 @@ async fn initialize_ping_and_notification_silence() {
         "params": { "protocolVersion": "2025-03-26" }
     })
     .to_string();
-    let resp = handle_rpc_line(&cfg, &client, &storage, &init).await.unwrap();
+    let resp = handle_rpc_line(&cfg, &client, &storage, &init)
+        .await
+        .unwrap();
     assert_eq!(resp["id"], 1);
     assert_eq!(resp["result"]["protocolVersion"], "2025-03-26");
     assert_eq!(resp["result"]["serverInfo"]["name"], "atlassian");
@@ -871,13 +945,31 @@ async fn offline_sqlite_tools_execute_cleanly() {
     for (tool, args) in [
         ("search_jira_issues", json!({ "offline": true })),
         ("get_jira_issue", json!({ "key": "ENG-7", "offline": true })),
-        ("list_space_pages", json!({ "space_key": "ENG", "offline": true })),
-        ("get_confluence_page", json!({ "page_id": "501", "offline": true })),
-        ("list_child_pages", json!({ "page_id": "501", "offline": true })),
-        ("search_confluence_pages", json!({ "query": "Runbook", "remote": false })),
-        ("search_all", json!({ "query": "MCP", "scope": "all", "remote": false })),
+        (
+            "list_space_pages",
+            json!({ "space_key": "ENG", "offline": true }),
+        ),
+        (
+            "get_confluence_page",
+            json!({ "page_id": "501", "offline": true }),
+        ),
+        (
+            "list_child_pages",
+            json!({ "page_id": "501", "offline": true }),
+        ),
+        (
+            "search_confluence_pages",
+            json!({ "query": "Runbook", "remote": false }),
+        ),
+        (
+            "search_all",
+            json!({ "query": "MCP", "scope": "all", "remote": false }),
+        ),
         ("list_sprints", json!({ "board_id": 1, "offline": true })),
-        ("get_board_issues", json!({ "board_id": 1, "offline": true })),
+        (
+            "get_board_issues",
+            json!({ "board_id": 1, "offline": true }),
+        ),
     ] {
         let line = json!({
             "jsonrpc": "2.0",
@@ -894,8 +986,7 @@ async fn offline_sqlite_tools_execute_cleanly() {
             .unwrap();
         assert_eq!(resp["result"]["isError"], false, "{tool}: {resp}");
         let payload: Value =
-            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap())
-                .unwrap();
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         match tool {
             "get_jira_issue" => assert_eq!(payload["issue"]["key"], "ENG-7"),
             "get_confluence_page" => assert_eq!(payload["page"]["id"], "501"),
@@ -986,10 +1077,8 @@ async fn get_jira_issue_surfaces_custom_fields_and_projects_omitted_fields_by_ke
         .await
         .unwrap();
     assert_eq!(proj_resp["result"]["isError"], false);
-    let proj_payload: Value = serde_json::from_str(
-        proj_resp["result"]["content"][0]["text"].as_str().unwrap(),
-    )
-    .unwrap();
+    let proj_payload: Value =
+        serde_json::from_str(proj_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(proj_payload["issue"]["key"], "ENG-42");
     assert!(proj_payload["issue"].get("description_markdown").is_none());
     assert_eq!(
@@ -1016,24 +1105,14 @@ async fn read_only_mode_exposes_exact_15_tools_and_blocks_all_other_tools_before
     })
     .to_string();
 
-    let full_resp = handle_rpc_line_with_options(
-        &cfg,
-        &client,
-        &storage,
-        &list_req,
-        McpOptions::FULL,
-    )
-    .await
-    .unwrap();
-    let ro_resp = handle_rpc_line_with_options(
-        &cfg,
-        &client,
-        &storage,
-        &list_req,
-        McpOptions::READ_ONLY,
-    )
-    .await
-    .unwrap();
+    let full_resp =
+        handle_rpc_line_with_options(&cfg, &client, &storage, &list_req, McpOptions::FULL)
+            .await
+            .unwrap();
+    let ro_resp =
+        handle_rpc_line_with_options(&cfg, &client, &storage, &list_req, McpOptions::READ_ONLY)
+            .await
+            .unwrap();
 
     let full_names: std::collections::BTreeSet<String> = full_resp["result"]["tools"]
         .as_array()
@@ -1119,15 +1198,10 @@ async fn read_only_mode_exposes_exact_15_tools_and_blocks_all_other_tools_before
         .unwrap()
         .contains("--read-only"));
 
-    let unknown_full = handle_rpc_line_with_options(
-        &cfg,
-        &client,
-        &storage,
-        &unknown_call,
-        McpOptions::FULL,
-    )
-    .await
-    .unwrap();
+    let unknown_full =
+        handle_rpc_line_with_options(&cfg, &client, &storage, &unknown_call, McpOptions::FULL)
+            .await
+            .unwrap();
     assert_eq!(unknown_full["result"]["isError"], true);
     assert!(unknown_full["result"]["content"][0]["text"]
         .as_str()
@@ -1151,5 +1225,8 @@ async fn read_only_mode_exposes_exact_15_tools_and_blocks_all_other_tools_before
     )
     .await
     .unwrap();
-    assert_eq!(list_sites_resp["result"]["isError"], false, "{list_sites_resp}");
+    assert_eq!(
+        list_sites_resp["result"]["isError"], false,
+        "{list_sites_resp}"
+    );
 }

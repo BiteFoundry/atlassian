@@ -45,7 +45,8 @@ impl AppState {
         let seq = self.my_work_req_seq;
         self.last_my_work_refresh_at = Some(Instant::now());
         ui.tasks.begin("Loading My Work");
-        let clients: Vec<(String, String, Option<String>, AtlassianClient)> = match &self.site_scope {
+        let clients: Vec<(String, String, Option<String>, AtlassianClient)> = match &self.site_scope
+        {
             SiteScope::Only(id) => {
                 let c = self
                     .site_pool
@@ -204,73 +205,72 @@ impl AppState {
             let escaped = q.replace('"', "\\\"");
             let jql = format!("text ~ \"{escaped}\" ORDER BY updated DESC");
             let cql = format!("text ~ \"{escaped}\" AND type = page");
-            let per_site: Vec<(Vec<SiteTaggedHit>, Option<String>)> =
-                stream::iter(clients)
-                    .map(|(site_id, site_label, client)| {
-                        let jql = &jql;
-                        let cql = &cql;
-                        async move {
-                            let pill = show_pills.then_some(site_label);
-                            let (j_res, c_res) = tokio::join!(
-                                client.search_issues_jql(jql, 25, None, None),
-                                client.search_confluence_cql(cql, 25),
-                            );
-                            let mut hits = Vec::new();
-                            let mut site_err = None;
-                            match j_res {
-                                Ok(page) => {
-                                    for it in page.issues {
-                                        hits.push((
-                                            site_id.clone(),
-                                            pill.clone(),
-                                            UnifiedSearchHit {
-                                                kind: crate::models::SearchHitKind::JiraIssue,
-                                                id_or_key: it.key,
-                                                container: it.project_key,
-                                                title: it.summary,
-                                                snippet: it.status.name.clone(),
-                                                status_or_version: it.status.name,
-                                                updated_at: it.updated_at,
-                                                web_url: it.web_url,
-                                            },
-                                        ));
-                                    }
+            let per_site: Vec<(Vec<SiteTaggedHit>, Option<String>)> = stream::iter(clients)
+                .map(|(site_id, site_label, client)| {
+                    let jql = &jql;
+                    let cql = &cql;
+                    async move {
+                        let pill = show_pills.then_some(site_label);
+                        let (j_res, c_res) = tokio::join!(
+                            client.search_issues_jql(jql, 25, None, None),
+                            client.search_confluence_cql(cql, 25),
+                        );
+                        let mut hits = Vec::new();
+                        let mut site_err = None;
+                        match j_res {
+                            Ok(page) => {
+                                for it in page.issues {
+                                    hits.push((
+                                        site_id.clone(),
+                                        pill.clone(),
+                                        UnifiedSearchHit {
+                                            kind: crate::models::SearchHitKind::JiraIssue,
+                                            id_or_key: it.key,
+                                            container: it.project_key,
+                                            title: it.summary,
+                                            snippet: it.status.name.clone(),
+                                            status_or_version: it.status.name,
+                                            updated_at: it.updated_at,
+                                            web_url: it.web_url,
+                                        },
+                                    ));
                                 }
-                                Err(e) => {
+                            }
+                            Err(e) => {
+                                site_err = Some(e.to_string());
+                            }
+                        }
+                        match c_res {
+                            Ok(pages) => {
+                                for pg in pages {
+                                    hits.push((
+                                        site_id.clone(),
+                                        pill.clone(),
+                                        UnifiedSearchHit {
+                                            kind: crate::models::SearchHitKind::ConfluencePage,
+                                            id_or_key: pg.id,
+                                            container: pg.space_key,
+                                            title: pg.title,
+                                            snippet: format!("v{}", pg.version_number),
+                                            status_or_version: format!("v{}", pg.version_number),
+                                            updated_at: pg.updated_at,
+                                            web_url: pg.web_url,
+                                        },
+                                    ));
+                                }
+                            }
+                            Err(e) => {
+                                if site_err.is_none() {
                                     site_err = Some(e.to_string());
                                 }
                             }
-                            match c_res {
-                                Ok(pages) => {
-                                    for pg in pages {
-                                        hits.push((
-                                            site_id.clone(),
-                                            pill.clone(),
-                                            UnifiedSearchHit {
-                                                kind: crate::models::SearchHitKind::ConfluencePage,
-                                                id_or_key: pg.id,
-                                                container: pg.space_key,
-                                                title: pg.title,
-                                                snippet: format!("v{}", pg.version_number),
-                                                status_or_version: format!("v{}", pg.version_number),
-                                                updated_at: pg.updated_at,
-                                                web_url: pg.web_url,
-                                            },
-                                        ));
-                                    }
-                                }
-                                Err(e) => {
-                                    if site_err.is_none() {
-                                        site_err = Some(e.to_string());
-                                    }
-                                }
-                            }
-                            (hits, site_err)
                         }
-                    })
-                    .buffered(sync::DEFAULT_MULTI_SITE_CONCURRENCY)
-                    .collect()
-                    .await;
+                        (hits, site_err)
+                    }
+                })
+                .buffered(sync::DEFAULT_MULTI_SITE_CONCURRENCY)
+                .collect()
+                .await;
 
             let mut combined: Vec<(String, Option<String>, UnifiedSearchHit)> = Vec::new();
             let mut err_msg = None;
@@ -510,8 +510,7 @@ impl AppState {
                 tokio::spawn(async move {
                     let res = match client.upload_page_attachment(&id, &path).await {
                         Ok(atts) => {
-                            let _ =
-                                storage.append_page_attachments_for_site(&site_id, &id, &atts);
+                            let _ = storage.append_page_attachments_for_site(&site_id, &id, &atts);
                             Ok(atts)
                         }
                         Err(e) => Err(e.to_string()),
@@ -570,10 +569,8 @@ impl AppState {
         let (_, client) = self.site_id_and_client_for(ov.site_id.as_deref());
         let tx = self.ui_tx.clone();
         let caps = ov.graphics_caps();
-        let bg_rgb = img_preview::color_to_rgb(
-            ui.theme.bg_elevated,
-            img_preview::DEFAULT_PREVIEW_BG_RGB,
-        );
+        let bg_rgb =
+            img_preview::color_to_rgb(ui.theme.bg_elevated, img_preview::DEFAULT_PREVIEW_BG_RGB);
         tokio::spawn(async move {
             match client.fetch_attachment_bytes(&att).await {
                 Ok(bytes) => {
@@ -666,12 +663,7 @@ impl AppState {
     }
 
     /// Lazily starts `NativeHtmlServer` and serves the given HTML document for external browser viewing.
-    pub fn request_serve_html_in_browser(
-        &self,
-        ui: &mut UiState,
-        title: String,
-        html: String,
-    ) {
+    pub fn request_serve_html_in_browser(&self, ui: &mut UiState, title: String, html: String) {
         if tokio::runtime::Handle::try_current().is_err() {
             ui.error("Async runtime unavailable for native HTML server");
             return;
@@ -702,5 +694,4 @@ impl AppState {
             let _ = tx.send(UiMsg::UpdateChecked(res));
         });
     }
-
 }

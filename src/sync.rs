@@ -22,15 +22,16 @@ use tokio::{
 
 use crate::{
     atlassian::{
-        SiteClientPool,
         client::HttpStatusError,
-        collect::{SYNC_BOARD_ISSUE_CAP, SYNC_MY_ISSUE_CAP, SYNC_PROJECT_ISSUE_CAP, SYNC_ROOT_PAGE_CAP},
-        AtlassianClient,
+        collect::{
+            SYNC_BOARD_ISSUE_CAP, SYNC_MY_ISSUE_CAP, SYNC_PROJECT_ISSUE_CAP, SYNC_ROOT_PAGE_CAP,
+        },
+        AtlassianClient, SiteClientPool,
     },
     config::AppConfig,
     models::{
-        BoardSummary, Collected, CoreEvent, IssueSummary, OpenItemTarget, PageSummary, SpaceSummary,
-        SprintSummary,
+        BoardSummary, Collected, CoreEvent, IssueSummary, OpenItemTarget, PageSummary,
+        SpaceSummary, SprintSummary,
     },
     storage::Storage,
 };
@@ -351,7 +352,10 @@ impl EndpointCircuitBreaker {
                     self.consecutive_failures,
                     jitter_factor,
                 );
-                (CircuitOpenReason::TransientBackoff, Duration::from_millis(ms))
+                (
+                    CircuitOpenReason::TransientBackoff,
+                    Duration::from_millis(ms),
+                )
             }
         };
 
@@ -424,7 +428,9 @@ impl CircuitBreakerState {
     }
 
     fn is_auth_paused(&self, site: &str, now: Instant) -> bool {
-        self.auth_pause_until.get(site).is_some_and(|until| now < *until)
+        self.auth_pause_until
+            .get(site)
+            .is_some_and(|until| now < *until)
     }
 }
 
@@ -501,7 +507,8 @@ impl CircuitBreakerRegistry {
             site_id: site,
             endpoint: key.endpoint,
         };
-        state.breakers
+        state
+            .breakers
             .get(&normalized_key)
             .map(|b| b.state_at(now))
             .unwrap_or(CircuitState::Closed)
@@ -672,7 +679,8 @@ impl CircuitBreakerRegistry {
 
     pub fn open_count_for_site(&self, site_id: &str, now: Instant) -> usize {
         let site = normalize_site_id(site_id);
-        self.state().breakers
+        self.state()
+            .breakers
             .iter()
             .filter(|(k, b)| {
                 k.site_id == site && matches!(b.state_at(now), CircuitState::Open { .. })
@@ -685,13 +693,12 @@ impl CircuitBreakerRegistry {
     }
 
     pub fn open_count(&self, now: Instant) -> usize {
-        self.state().breakers
+        self.state()
+            .breakers
             .values()
             .filter(|b| matches!(b.state_at(now), CircuitState::Open { .. }))
             .count()
     }
-
-
 }
 
 struct SyncSharedActivity {
@@ -792,7 +799,10 @@ fn refresh_target<'a>(
             .find(|t| t.site_id.eq_ignore_ascii_case(id))
             .ok_or_else(|| {
                 let ids: Vec<&str> = targets.iter().map(|t| t.site_id.as_str()).collect();
-                format!("Cannot sync {what}: unknown site '{id}' (syncing: {})", ids.join(", "))
+                format!(
+                    "Cannot sync {what}: unknown site '{id}' (syncing: {})",
+                    ids.join(", ")
+                )
             }),
         None => targets
             .first()
@@ -2044,21 +2054,18 @@ async fn run_full_sync_for_site(
                 let storage_err = {
                     let sid = site_id.to_string();
                     let to_store = boards.clone();
-                    run_db(storage, move |st| st.upsert_boards_for_site(&sid, &to_store))
-                        .await
-                        .err()
+                    run_db(storage, move |st| {
+                        st.upsert_boards_for_site(&sid, &to_store)
+                    })
+                    .await
+                    .err()
                 };
                 if let Some(target_board) = select_default_board(&boards, client.config()) {
                     let board_id = target_board.id;
                     let (cols_res, details_res) = tokio::join!(
                         Box::pin(client.get_board_columns(board_id)),
                         Box::pin(sync_board_details_for_site(
-                            site_id,
-                            client,
-                            storage,
-                            board_id,
-                            None,
-                            core_tx,
+                            site_id, client, storage, board_id, None, core_tx,
                         )),
                     );
                     if let Ok(cols) = cols_res {
@@ -2067,9 +2074,10 @@ async fn run_full_sync_for_site(
                         }
                         let sid = site_id.to_string();
                         let to_store = boards.clone();
-                        let _ =
-                            run_db(storage, move |st| st.upsert_boards_for_site(&sid, &to_store))
-                                .await;
+                        let _ = run_db(storage, move |st| {
+                            st.upsert_boards_for_site(&sid, &to_store)
+                        })
+                        .await;
                     }
                     if let Ok((_, fetched_count)) = details_res {
                         board_issues += fetched_count;
@@ -2130,57 +2138,59 @@ async fn run_full_sync_for_site(
         }
         // Every space, not the first 50: the space list has no prune, so a partial
         // listing would simply hide the rest.
-        Some(match client.list_all_spaces_collected().await.map(|all| all.items) {
-            Ok(spaces) => {
-                let count = spaces.len();
-                let default_space_key =
-                    select_default_space(&spaces, client.config()).map(|s| s.key.clone());
-                let sid = site_id.to_string();
-                let want_stored = core_tx.is_some();
-                let storage_err = match run_db(storage, move |st| {
-                    st.upsert_spaces_for_site(&sid, &spaces)?;
-                    if want_stored {
-                        Ok(Some(st.list_spaces_for_site(&sid).unwrap_or(spaces)))
-                    } else {
-                        Ok(None)
-                    }
-                })
+        Some(
+            match client
+                .list_all_spaces_collected()
                 .await
-                {
-                    Ok(stored_opt) => {
-                        if let (Some(tx), Some(stored)) = (core_tx, stored_opt) {
-                            let _ = tx.send(CoreEvent::SpacesUpdated {
-                                site_id: site_id.to_string(),
-                                items: stored,
-                            });
+                .map(|all| all.items)
+            {
+                Ok(spaces) => {
+                    let count = spaces.len();
+                    let default_space_key =
+                        select_default_space(&spaces, client.config()).map(|s| s.key.clone());
+                    let sid = site_id.to_string();
+                    let want_stored = core_tx.is_some();
+                    let storage_err = match run_db(storage, move |st| {
+                        st.upsert_spaces_for_site(&sid, &spaces)?;
+                        if want_stored {
+                            Ok(Some(st.list_spaces_for_site(&sid).unwrap_or(spaces)))
+                        } else {
+                            Ok(None)
                         }
-                        None
-                    }
-                    Err(err) => Some(err),
-                };
-                let pages_outcome = if let Some(space_key) = default_space_key {
-                    if allow_pages {
-                        Some(
-                            sync_space_pages_for_site(
-                                site_id,
-                                client,
-                                storage,
-                                &space_key,
-                                core_tx,
+                    })
+                    .await
+                    {
+                        Ok(stored_opt) => {
+                            if let (Some(tx), Some(stored)) = (core_tx, stored_opt) {
+                                let _ = tx.send(CoreEvent::SpacesUpdated {
+                                    site_id: site_id.to_string(),
+                                    items: stored,
+                                });
+                            }
+                            None
+                        }
+                        Err(err) => Some(err),
+                    };
+                    let pages_outcome = if let Some(space_key) = default_space_key {
+                        if allow_pages {
+                            Some(
+                                sync_space_pages_for_site(
+                                    site_id, client, storage, &space_key, core_tx,
+                                )
+                                .await
+                                .map(|_| ()),
                             )
-                            .await
-                            .map(|_| ()),
-                        )
+                        } else {
+                            None
+                        }
                     } else {
                         None
-                    }
-                } else {
-                    None
-                };
-                Ok((count, storage_err, pages_outcome))
-            }
-            Err(err) => Err(err),
-        })
+                    };
+                    Ok((count, storage_err, pages_outcome))
+                }
+                Err(err) => Err(err),
+            },
+        )
     });
 
     let (projects_res, boards_res, issues_res, spaces_res) =
@@ -2400,7 +2410,10 @@ async fn sync_board_details_for_site(
         }
         (sprints, Some(sid), collected_res?)
     } else {
-        let sprints = client.list_board_sprints(board_id).await.unwrap_or_default();
+        let sprints = client
+            .list_board_sprints(board_id)
+            .await
+            .unwrap_or_default();
         if !sprints.is_empty() {
             let site_owned = site_id.to_string();
             let to_store = sprints.clone();
@@ -2419,8 +2432,8 @@ async fn sync_board_details_for_site(
         (sprints, target_sprint_id, collected)
     };
 
-    let active_sprint = target_sprint_id
-        .and_then(|sid| sprints.iter().find(|s| s.id == sid).cloned());
+    let active_sprint =
+        target_sprint_id.and_then(|sid| sprints.iter().find(|s| s.id == sid).cloned());
 
     let collected = {
         let site_owned = site_id.to_string();
@@ -2681,7 +2694,12 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     use anyhow::anyhow;
-    use axum::{http::StatusCode as AxumStatus, response::IntoResponse, routing::{get, post}, Json, Router};
+    use axum::{
+        http::StatusCode as AxumStatus,
+        response::IntoResponse,
+        routing::{get, post},
+        Json, Router,
+    };
     use serde_json::json;
     use tokio::net::TcpListener;
 
@@ -2737,7 +2755,10 @@ mod tests {
             body: String::new(),
         }
         .into();
-        assert_eq!(classify_sync_error(&err_401), SyncErrorKind::Unauthorized401);
+        assert_eq!(
+            classify_sync_error(&err_401),
+            SyncErrorKind::Unauthorized401
+        );
 
         let err_403: anyhow::Error = HttpStatusError {
             status: StatusCode::FORBIDDEN,
@@ -2855,7 +2876,10 @@ mod tests {
             base,
             1.0,
         );
-        assert_eq!(t_clamped.cooldown, Duration::from_secs(MAX_RETRY_AFTER_SECS));
+        assert_eq!(
+            t_clamped.cooldown,
+            Duration::from_secs(MAX_RETRY_AFTER_SECS)
+        );
 
         // Reset and check exponential backoff on repeated transient / 5xx errors.
         breaker.reset();
@@ -3295,7 +3319,10 @@ mod tests {
 
         // Site B MUST remain completely unaffected.
         assert!(breakers.should_allow_key(&key_b_boards, now));
-        assert_eq!(breakers.state_at_key(&key_b_boards, now), CircuitState::Closed);
+        assert_eq!(
+            breakers.state_at_key(&key_b_boards, now),
+            CircuitState::Closed
+        );
         assert_eq!(breakers.open_count_for_site("acme-cloud", now), 1);
         assert_eq!(breakers.open_count_for_site("corp-dc", now), 0);
         assert!(breakers.has_open_circuit_for_site("acme-cloud", now));
@@ -3453,14 +3480,25 @@ mod tests {
     fn sync_command_site_id_defaults_when_absent_on_wire() {
         // The shape an older client sends over the daemon pipe.
         let old: SyncCommand =
-            serde_json::from_str(r#"{"type":"refresh_board","board_id":7,"sprint_id":null}"#).unwrap();
+            serde_json::from_str(r#"{"type":"refresh_board","board_id":7,"sprint_id":null}"#)
+                .unwrap();
         assert_eq!(
             old,
-            SyncCommand::RefreshBoard { board_id: 7, sprint_id: None, site_id: None }
+            SyncCommand::RefreshBoard {
+                board_id: 7,
+                sprint_id: None,
+                site_id: None
+            }
         );
         let space: SyncCommand =
             serde_json::from_str(r#"{"type":"refresh_space","space_key":"ENG"}"#).unwrap();
-        assert_eq!(space, SyncCommand::RefreshSpace { space_key: "ENG".into(), site_id: None });
+        assert_eq!(
+            space,
+            SyncCommand::RefreshSpace {
+                space_key: "ENG".into(),
+                site_id: None
+            }
+        );
         // And a command without a site serializes exactly as before.
         let wire = serde_json::to_string(&SyncCommand::RefreshProjectIssues {
             project_key: "ENG".into(),
@@ -3492,17 +3530,36 @@ mod tests {
         let (url_a, srv_a) = counting_site(hits_a.clone()).await;
         let (url_b, srv_b) = counting_site(hits_b.clone()).await;
         let targets = vec![
-            SiteSyncTarget { site_id: "acme-cloud".into(), site_name: "Acme".into(), client: make_mock_client(&url_a) },
-            SiteSyncTarget { site_id: "corp-dc".into(), site_name: "Corp".into(), client: make_mock_client(&url_b) },
+            SiteSyncTarget {
+                site_id: "acme-cloud".into(),
+                site_name: "Acme".into(),
+                client: make_mock_client(&url_a),
+            },
+            SiteSyncTarget {
+                site_id: "corp-dc".into(),
+                site_name: "Corp".into(),
+                client: make_mock_client(&url_b),
+            },
         ];
-        let cfg = AppConfig { sync_interval_secs: 300, ..Default::default() };
+        let cfg = AppConfig {
+            sync_interval_secs: 300,
+            ..Default::default()
+        };
         let (core_tx, mut core_rx) = mpsc::unbounded_channel();
-        let ctrl = spawn_multi_site_sync_engine(cfg, targets, Storage::open_in_memory().unwrap(), 2, core_tx);
+        let ctrl = spawn_multi_site_sync_engine(
+            cfg,
+            targets,
+            Storage::open_in_memory().unwrap(),
+            2,
+            core_tx,
+        );
 
         async fn next_outcome(rx: &mut mpsc::UnboundedReceiver<CoreEvent>) -> CoreEvent {
             let deadline = Instant::now() + Duration::from_secs(3);
             while Instant::now() < deadline {
-                if let Ok(Some(ev)) = tokio::time::timeout(Duration::from_millis(200), rx.recv()).await {
+                if let Ok(Some(ev)) =
+                    tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
+                {
                     if matches!(ev, CoreEvent::SyncError(_) | CoreEvent::SyncFinished { .. }) {
                         return ev;
                     }
@@ -3511,12 +3568,27 @@ mod tests {
             panic!("no sync outcome");
         }
 
-        assert!(ctrl.request(SyncCommand::RefreshBoard { board_id: 5, sprint_id: None, site_id: Some("CORP-DC".into()) }));
+        assert!(ctrl.request(SyncCommand::RefreshBoard {
+            board_id: 5,
+            sprint_id: None,
+            site_id: Some("CORP-DC".into())
+        }));
         next_outcome(&mut core_rx).await;
-        assert!(hits_b.load(Ordering::SeqCst) > 0, "the named site is refreshed");
-        assert_eq!(hits_a.load(Ordering::SeqCst), 0, "the first site is not touched");
+        assert!(
+            hits_b.load(Ordering::SeqCst) > 0,
+            "the named site is refreshed"
+        );
+        assert_eq!(
+            hits_a.load(Ordering::SeqCst),
+            0,
+            "the first site is not touched"
+        );
 
-        assert!(ctrl.request(SyncCommand::RefreshBoard { board_id: 5, sprint_id: None, site_id: Some("nope".into()) }));
+        assert!(ctrl.request(SyncCommand::RefreshBoard {
+            board_id: 5,
+            sprint_id: None,
+            site_id: Some("nope".into())
+        }));
         match next_outcome(&mut core_rx).await {
             CoreEvent::SyncError(msg) => assert!(msg.contains("unknown site 'nope'"), "{msg}"),
             other => panic!("expected SyncError, got {other:?}"),
@@ -3698,14 +3770,18 @@ mod tests {
             assert!(ctrl.request(SyncCommand::WatchOpenItem {
                 target: Some(target.clone()),
             }));
-            assert!(ctrl.request(SyncCommand::CheckOpenItemNow { target: target.clone() }));
+            assert!(ctrl.request(SyncCommand::CheckOpenItemNow {
+                target: target.clone()
+            }));
             tokio::time::timeout(Duration::from_millis(500), issue_started.notified())
                 .await
                 .expect("focused issue must start before the board responds");
 
             // Rapid focus messages for the same target must fold into the active request.
             for _ in 0..16 {
-                assert!(ctrl.request(SyncCommand::CheckOpenItemNow { target: target.clone() }));
+                assert!(ctrl.request(SyncCommand::CheckOpenItemNow {
+                    target: target.clone()
+                }));
             }
             issue_release.notify_one();
             tokio::time::timeout(Duration::from_millis(500), async {
@@ -3719,9 +3795,11 @@ mod tests {
             })
             .await
             .expect("revision should arrive before the board responds");
-            assert!(tokio::time::timeout(Duration::from_millis(70), issue_started.notified())
-                .await
-                .is_err());
+            assert!(
+                tokio::time::timeout(Duration::from_millis(70), issue_started.notified())
+                    .await
+                    .is_err()
+            );
             assert_eq!(issue_hits.load(Ordering::SeqCst), 1);
 
             // The watched item keeps polling while there is no further input and the board
@@ -3746,15 +3824,22 @@ mod tests {
         let mut background = CircuitBreakerRegistry::new();
         let mut open_item = background.clone();
         background.record_failure_kind_site(
-            "selected", SyncEndpoint::JiraIssues,
-            SyncErrorKind::RateLimited429 { retry_after_secs: Some(30) }, now,
+            "selected",
+            SyncEndpoint::JiraIssues,
+            SyncErrorKind::RateLimited429 {
+                retry_after_secs: Some(30),
+            },
+            now,
         );
         assert!(!open_item.record_success_site("selected", SyncEndpoint::JiraIssues));
         assert!(!open_item.should_allow_site("selected", SyncEndpoint::JiraIssues, now));
         assert!(open_item.should_allow_site("other", SyncEndpoint::JiraIssues, now));
 
         open_item.record_failure_kind_site(
-            "selected", SyncEndpoint::ConfluencePages, SyncErrorKind::Unauthorized401, now,
+            "selected",
+            SyncEndpoint::ConfluencePages,
+            SyncErrorKind::Unauthorized401,
+            now,
         );
         assert!(!background.record_success_site("selected", SyncEndpoint::JiraAgileBoards));
         assert!(!background.should_allow_site("selected", SyncEndpoint::JiraAgileBoards, now));
@@ -3882,8 +3967,8 @@ mod tests {
 
         let cloud_client = make_mock_client(&cloud_url).with_site_id("cloud-site");
         let dc_dir = tempfile::tempdir().unwrap();
-        let dc_auth = AuthManager::new("dc-test")
-            .with_fallback_path(dc_dir.path().join("creds.json"));
+        let dc_auth =
+            AuthManager::new("dc-test").with_fallback_path(dc_dir.path().join("creds.json"));
         dc_auth
             .save_credentials(&StoredCredentials::BearerPat {
                 site_url: dc_url.clone(),
@@ -4026,13 +4111,16 @@ mod tests {
 
     #[tokio::test]
     async fn run_full_sync_overlaps_four_domains_and_board_subrequests() {
-        use axum::{routing::{get, post}, Json, Router};
-        use serde_json::json;
-        use tokio::{net::TcpListener, sync::Barrier};
         use crate::{
             auth::{AuthManager, StoredCredentials},
             config::DeploymentKind,
         };
+        use axum::{
+            routing::{get, post},
+            Json, Router,
+        };
+        use serde_json::json;
+        use tokio::{net::TcpListener, sync::Barrier};
 
         let domain_barrier = Arc::new(Barrier::new(4));
         let board_barrier = Arc::new(Barrier::new(2));
@@ -4158,13 +4246,13 @@ mod tests {
 
     #[tokio::test]
     async fn sync_board_with_explicit_sprint_overlaps_columns_sprints_and_issues() {
-        use axum::{routing::get, Json, Router};
-        use serde_json::json;
-        use tokio::{net::TcpListener, sync::Barrier};
         use crate::{
             auth::{AuthManager, StoredCredentials},
             config::DeploymentKind,
         };
+        use axum::{routing::get, Json, Router};
+        use serde_json::json;
+        use tokio::{net::TcpListener, sync::Barrier};
 
         let barrier = Arc::new(Barrier::new(3));
         let b1 = barrier.clone();

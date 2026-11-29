@@ -182,9 +182,7 @@ pub fn validate_alias_name(name: &str, role: &str) -> Result<String> {
     let mut chars = trimmed.chars();
     let first = chars.next().unwrap();
     if !(first.is_ascii_alphabetic() || first == '_') {
-        bail!(
-            "Invalid alias name '{trimmed}' for {role}: must start with an ASCII letter or '_'."
-        );
+        bail!("Invalid alias name '{trimmed}' for {role}: must start with an ASCII letter or '_'.");
     }
     if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
         bail!(
@@ -200,11 +198,7 @@ pub fn validate_alias_name(name: &str, role: &str) -> Result<String> {
     Ok(trimmed.to_string())
 }
 
-pub fn validate_alias_name_for_shell(
-    name: &str,
-    role: &str,
-    shell: ShellKind,
-) -> Result<String> {
+pub fn validate_alias_name_for_shell(name: &str, role: &str, shell: ShellKind) -> Result<String> {
     let validated = validate_alias_name(name, role)?;
     if shell == ShellKind::Sh && validated.contains('-') {
         bail!(
@@ -921,7 +915,10 @@ mod tests {
 
     #[test]
     fn validates_alias_names_and_rejects_reserved_or_duplicate() {
-        assert_eq!(validate_alias_pair("j", "cf").unwrap(), ("j".into(), "cf".into()));
+        assert_eq!(
+            validate_alias_pair("j", "cf").unwrap(),
+            ("j".into(), "cf".into())
+        );
         assert_eq!(
             validate_alias_pair("my_jira", "my-conf").unwrap(),
             ("my_jira".into(), "my-conf".into())
@@ -965,10 +962,11 @@ mod tests {
             let removal_at = script
                 .find(&removal)
                 .unwrap_or_else(|| panic!("missing `{removal}` in:\n{script}"));
-            let function_at = script
-                .find(&format!("function global:{name} {{"))
-                .unwrap();
-            assert!(removal_at < function_at, "alias removal must precede the function:\n{script}");
+            let function_at = script.find(&format!("function global:{name} {{")).unwrap();
+            assert!(
+                removal_at < function_at,
+                "alias removal must precede the function:\n{script}"
+            );
         }
     }
 
@@ -1037,7 +1035,10 @@ mod tests {
             json: false,
         })
         .unwrap();
-        assert_eq!(fs::read_to_string(&profile).unwrap(), "# existing profile\n");
+        assert_eq!(
+            fs::read_to_string(&profile).unwrap(),
+            "# existing profile\n"
+        );
 
         cmd_alias(AliasCommand::Install {
             shell: Some(ShellKind::Powershell),
@@ -1060,21 +1061,36 @@ mod tests {
             json: false,
         })
         .unwrap();
-        assert_eq!(fs::read_to_string(&profile).unwrap(), "# existing profile\n");
+        assert_eq!(
+            fs::read_to_string(&profile).unwrap(),
+            "# existing profile\n"
+        );
     }
 
     #[test]
     fn detect_shell_from_handles_basenames_login_shells_and_rejects_unsupported() {
-        assert_eq!(detect_shell_from(Some("/bin/tcsh")).unwrap(), ShellKind::Tcsh);
+        assert_eq!(
+            detect_shell_from(Some("/bin/tcsh")).unwrap(),
+            ShellKind::Tcsh
+        );
         assert_eq!(detect_shell_from(Some("/bin/csh")).unwrap(), ShellKind::Csh);
         assert_eq!(detect_shell_from(Some("/bin/sh")).unwrap(), ShellKind::Sh);
-        assert_eq!(detect_shell_from(Some("/usr/bin/dash")).unwrap(), ShellKind::Sh);
+        assert_eq!(
+            detect_shell_from(Some("/usr/bin/dash")).unwrap(),
+            ShellKind::Sh
+        );
         assert_eq!(detect_shell_from(Some("/bin/ash")).unwrap(), ShellKind::Sh);
         assert_eq!(detect_shell_from(Some("/bin/ksh")).unwrap(), ShellKind::Sh);
         assert_eq!(detect_shell_from(Some("/bin/mksh")).unwrap(), ShellKind::Sh);
-        assert_eq!(detect_shell_from(Some("/bin/bash")).unwrap(), ShellKind::Bash);
+        assert_eq!(
+            detect_shell_from(Some("/bin/bash")).unwrap(),
+            ShellKind::Bash
+        );
         assert_eq!(detect_shell_from(Some("/bin/zsh")).unwrap(), ShellKind::Zsh);
-        assert_eq!(detect_shell_from(Some("/usr/bin/fish")).unwrap(), ShellKind::Fish);
+        assert_eq!(
+            detect_shell_from(Some("/usr/bin/fish")).unwrap(),
+            ShellKind::Fish
+        );
 
         // Login shells prefixed with '-'
         assert_eq!(detect_shell_from(Some("-tcsh")).unwrap(), ShellKind::Tcsh);
@@ -1131,9 +1147,15 @@ mod tests {
         }
 
         let sh_guarded = render_init_script(ShellKind::Sh, "j", "cf", false);
-        assert_eq!(sh_guarded, render_init_script(ShellKind::Bash, "j", "cf", false));
+        assert_eq!(
+            sh_guarded,
+            render_init_script(ShellKind::Bash, "j", "cf", false)
+        );
         let sh_forced = render_init_script(ShellKind::Sh, "j", "cf", true);
-        assert_eq!(sh_forced, render_init_script(ShellKind::Bash, "j", "cf", true));
+        assert_eq!(
+            sh_forced,
+            render_init_script(ShellKind::Bash, "j", "cf", true)
+        );
         assert!(reload_instruction(ShellKind::Sh, Path::new("/tmp/.profile")).starts_with(". "));
         assert!(reload_instruction(ShellKind::Powershell, Path::new("p.ps1")).starts_with(". "));
 
@@ -1177,7 +1199,10 @@ mod tests {
 
         // Sh honors ENV override if non-empty, else ~/.profile
         assert_eq!(
-            sh_profile_path(bash_home.path(), Some(std::ffi::OsStr::new("/tmp/custom.sh"))),
+            sh_profile_path(
+                bash_home.path(),
+                Some(std::ffi::OsStr::new("/tmp/custom.sh"))
+            ),
             PathBuf::from("/tmp/custom.sh")
         );
         assert_eq!(

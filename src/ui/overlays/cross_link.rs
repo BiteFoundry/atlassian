@@ -181,7 +181,12 @@ impl CrossLinkOverlay {
             }
         }
 
-        let list_area = Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(1));
+        let list_area = Rect::new(
+            inner.x,
+            inner.y,
+            inner.width,
+            inner.height.saturating_sub(1),
+        );
         frame.render_widget(Paragraph::new(lines), list_area);
 
         let footer_area = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);

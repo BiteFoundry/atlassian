@@ -6,11 +6,7 @@ use futures_util::{stream, StreamExt};
 use serde_json::{json, Value};
 
 use crate::{
-    atlassian::{
-        body::BodyEdit,
-        client::is_not_found_error,
-        AtlassianClient,
-    },
+    atlassian::{body::BodyEdit, client::is_not_found_error, AtlassianClient},
     models::{parse_offset_cursor, slice_page, FederatedSearchHit, IssueUpdate, OutgoingIssue},
     resolver::resolve_rejected_assignee,
     serve::{clamp_limit, escape_jql_str, looks_like_jql_expr},
@@ -128,8 +124,7 @@ pub(super) async fn list_sprints(ctx: &McpContext<'_>) -> Result<Value, String> 
             .map_err(format_error)?;
         slice_page(rows, offset, limit)
     } else {
-        let (target_site, target_client) =
-            resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
         let fetched = target_client
             .list_board_sprints_page(board_id, limit, offset)
             .await
@@ -172,8 +167,7 @@ pub(super) async fn get_board_issues(ctx: &McpContext<'_>) -> Result<Value, Stri
             .map_err(format_error)?;
         slice_page(rows, offset, limit)
     } else {
-        let (target_site, target_client) =
-            resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
         let fetched = target_client
             .list_board_issues_page(board_id, sprint_id, limit, offset)
             .await
@@ -223,15 +217,19 @@ pub(super) async fn search_jira_issues(ctx: &McpContext<'_>) -> Result<Value, St
             let key_prefix = project
                 .as_deref()
                 .map(|p| format!("{}-", p.to_ascii_lowercase()));
-            let fetch = if key_prefix.is_some() { clamp_limit(usize::MAX) } else { limit };
+            let fetch = if key_prefix.is_some() {
+                clamp_limit(usize::MAX)
+            } else {
+                limit
+            };
             let hits: Vec<FederatedSearchHit> = storage
                 .search_issues_scoped(q, scoped_site.as_deref(), fetch)
                 .map_err(format_error)?
                 .into_iter()
                 .filter(|(_, hit)| {
-                    key_prefix.as_deref().is_none_or(|prefix| {
-                        hit.id_or_key.to_ascii_lowercase().starts_with(prefix)
-                    })
+                    key_prefix
+                        .as_deref()
+                        .is_none_or(|prefix| hit.id_or_key.to_ascii_lowercase().starts_with(prefix))
                 })
                 .take(limit)
                 .map(|(sid, hit)| {
@@ -251,8 +249,7 @@ pub(super) async fn search_jira_issues(ctx: &McpContext<'_>) -> Result<Value, St
         if jql.is_some() {
             return Err(OFFLINE_JQL_ERROR.to_string());
         }
-        let target_site =
-            resolve_mcp_single_site_id(config, client, site_arg.as_deref())?;
+        let target_site = resolve_mcp_single_site_id(config, client, site_arg.as_deref())?;
         let issues = storage
             .list_issues_for_site(&target_site, project.as_deref(), limit)
             .map_err(format_error)?;
@@ -263,8 +260,7 @@ pub(super) async fn search_jira_issues(ctx: &McpContext<'_>) -> Result<Value, St
         }));
     }
 
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let effective_jql = if let Some(raw_jql) = jql {
         raw_jql
     } else if let Some(q) = query {
@@ -325,8 +321,7 @@ pub(super) async fn get_jira_issue(ctx: &McpContext<'_>) -> Result<Value, String
         }
     };
     if offline {
-        let target_site =
-            resolve_mcp_single_site_id(config, client, site_arg.as_deref())?;
+        let target_site = resolve_mcp_single_site_id(config, client, site_arg.as_deref())?;
         let detail = storage
             .get_issue_detail_for_site(&target_site, &key)
             .map_err(format_error)?
@@ -340,8 +335,7 @@ pub(super) async fn get_jira_issue(ctx: &McpContext<'_>) -> Result<Value, String
             "issue": format_issue(&detail),
         }));
     }
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let (mut fetched, meta) = match target_client.get_issue_with_meta(&key).await {
         Ok(res) => res,
         Err(err) => {
@@ -374,15 +368,16 @@ pub(super) async fn create_jira_issue(ctx: &McpContext<'_>) -> Result<Value, Str
     let issue_type = args
         .optional_str("issue_type")?
         .unwrap_or_else(|| "Task".to_string());
-    let description_markdown = args.optional_text("description_markdown")?.unwrap_or_default();
+    let description_markdown = args
+        .optional_text("description_markdown")?
+        .unwrap_or_default();
     let priority = args.optional_str("priority")?;
     let raw_assignee = args.optional_str("assignee_id")?;
     let labels = args.optional_str_array("labels")?;
     let parent_key = args.optional_str("parent_key")?;
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let (assignee_id, raw_for_fallback) = match raw_assignee.as_deref() {
         Some(v) if v.eq_ignore_ascii_case("me") => {
             let me = target_client
@@ -469,8 +464,7 @@ pub(super) async fn update_jira_issue(ctx: &McpContext<'_>) -> Result<Value, Str
     let labels = args.optional_str_array_opt("labels")?;
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let (assignee_id, raw_for_fallback) = match raw_assignee {
         Some(Some(v)) if v.eq_ignore_ascii_case("me") => {
             let me = target_client
@@ -548,8 +542,7 @@ pub(super) async fn list_jira_transitions(ctx: &McpContext<'_>) -> Result<Value,
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let key = args.required_str("key")?;
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let transitions = target_client
         .list_transitions(&key)
         .await
@@ -566,8 +559,7 @@ pub(super) async fn transition_jira_issue(ctx: &McpContext<'_>) -> Result<Value,
     let key = args.required_str("key")?;
     let transition = args.required_str("transition")?;
     let comment = args.optional_text("comment_markdown")?;
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let executed = target_client
         .transition_issue(&key, &transition, comment.as_deref())
         .await
@@ -601,8 +593,7 @@ pub(super) async fn assign_jira_issue(ctx: &McpContext<'_>) -> Result<Value, Str
     let raw_assignee = args
         .optional_nullable_str("assignee_id")?
         .ok_or_else(|| ASSIGNEE_REQUIRED.to_string())?;
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let (mut resolved, raw_for_fallback) = match raw_assignee.as_deref() {
         None => (None, None),
         Some(v) if v.eq_ignore_ascii_case("me") => {
@@ -615,8 +606,7 @@ pub(super) async fn assign_jira_issue(ctx: &McpContext<'_>) -> Result<Value, Str
         Some(v) => (Some(v.to_string()), Some(v.to_string())),
     };
     let mut resolved_assignee = None;
-    if let Err(err) = Box::pin(target_client.assign_issue(&key, resolved.as_deref())).await
-    {
+    if let Err(err) = Box::pin(target_client.assign_issue(&key, resolved.as_deref())).await {
         if let Some(raw) = raw_for_fallback.as_deref() {
             match Box::pin(resolve_rejected_assignee(
                 &target_client,
@@ -665,8 +655,7 @@ pub(super) async fn add_jira_comment(ctx: &McpContext<'_>) -> Result<Value, Stri
     let site_arg = &ctx.site_arg;
     let key = args.required_str("key")?;
     let body_markdown = args.required_text("body_markdown")?;
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let comment = target_client
         .add_issue_comment(&key, &body_markdown)
         .await
@@ -762,9 +751,7 @@ pub(super) async fn move_jira_issues_to_sprint(ctx: &McpContext<'_>) -> Result<V
             .for_each(|()| async {}),
     )
     .await;
-    Ok(
-        json!({"ok": true, "site_id": site, "sprint_id": sprint_id, "issue_keys": confirmed}),
-    )
+    Ok(json!({"ok": true, "site_id": site, "sprint_id": sprint_id, "issue_keys": confirmed}))
 }
 
 pub(super) async fn add_jira_worklog(ctx: &McpContext<'_>) -> Result<Value, String> {
@@ -792,8 +779,7 @@ pub(super) async fn upload_jira_attachment(ctx: &McpContext<'_>) -> Result<Value
     let site_arg = &ctx.site_arg;
     let key = args.required_str("key")?;
     let path = args.required_str("path")?;
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     let uploaded = target_client
         .upload_issue_attachment(&key, Path::new(&path))
         .await
@@ -809,8 +795,7 @@ pub(super) async fn delete_jira_issue(ctx: &McpContext<'_>) -> Result<Value, Str
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let key = args.required_str("key")?;
-    let (target_site, target_client) =
-        resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
     target_client
         .delete_issue(&key)
         .await

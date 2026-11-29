@@ -191,7 +191,12 @@ fn buffer_to_rows(buf: &Buffer, width: u16, height: u16) -> Vec<Value> {
                 cur_text.push(ch);
             } else {
                 if let Some((fg, bg, flags)) = cur_style {
-                    runs.push(json!([cur_text, color_to_json(fg), color_to_json(bg), flags]));
+                    runs.push(json!([
+                        cur_text,
+                        color_to_json(fg),
+                        color_to_json(bg),
+                        flags
+                    ]));
                     cur_text = String::new();
                 }
                 cur_text.push(ch);
@@ -199,7 +204,12 @@ fn buffer_to_rows(buf: &Buffer, width: u16, height: u16) -> Vec<Value> {
             }
         }
         if let Some((fg, bg, flags)) = cur_style {
-            runs.push(json!([cur_text, color_to_json(fg), color_to_json(bg), flags]));
+            runs.push(json!([
+                cur_text,
+                color_to_json(fg),
+                color_to_json(bg),
+                flags
+            ]));
         }
         rows.push(Value::Array(runs));
     }
@@ -353,7 +363,10 @@ fn build_demo_state() -> (AppState, UiState) {
         cloud_id: Some("a1b2c3d4-acme-cloud".into()),
         account_id: "acme-oauth".into(),
         enabled: true,
-        scopes: vec!["read:jira-work".into(), "read:confluence-content.all".into()],
+        scopes: vec![
+            "read:jira-work".into(),
+            "read:confluence-content.all".into(),
+        ],
         confluence_account_id: None,
     };
     let dc_site = SiteProfile {
@@ -974,7 +987,9 @@ fn build_demo_state() -> (AppState, UiState) {
             },
             DocBlock::CodeBlock {
                 language: Some("bash".into()),
-                code: "jira transition ENG-101 \"In Review\"\nconf view 40211 --json | jq '.version'".into(),
+                code:
+                    "jira transition ENG-101 \"In Review\"\nconf view 40211 --json | jq '.version'"
+                        .into(),
             },
             DocBlock::Heading {
                 level: 2,
@@ -1072,7 +1087,8 @@ async fn main() {
     ui.show_nav_rail = true;
     ui.focus = PaneFocus::Main;
     ui.issue_ui.selected_issue = 0;
-    ui.issue_ui.jql.text = "project = ENG AND sprint in openSprints() ORDER BY priority DESC".into();
+    ui.issue_ui.jql.text =
+        "project = ENG AND sprint in openSprints() ORDER BY priority DESC".into();
     ui.overlays.clear();
     frames.push(capture_frame(
         &app,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::models::IssueStatus;
 use crate::{
     atlassian::AtlassianClient,
     auth::{AuthManager, StoredCredentials},
@@ -27,7 +28,6 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 use tokio::sync::mpsc;
-use crate::models::IssueStatus;
 
 fn sample_issue(key: &str, status_name: &str, cat: StatusCategory) -> IssueSummary {
     IssueSummary {
@@ -64,8 +64,7 @@ fn two_site_app() -> (AppState, UiState) {
     let client = AtlassianClient::new(cfg.clone(), auth.clone()).unwrap();
     let storage = Storage::open_in_memory().unwrap();
     let (core_tx, _core_rx) = mpsc::unbounded_channel();
-    let sync_ctrl =
-        sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
+    let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
     let (ui_tx, _ui_rx) = mpsc::unbounded_channel();
     let app = AppState::new_with_persona(
         cfg.clone(),
@@ -165,7 +164,13 @@ async fn optimistic_assignee_update_is_site_scoped() {
     app.request_assign_user(&mut ui, Some("site-b"), "SHARED-1", Some(bob));
     assert_eq!(app.issues[1].assignee.as_ref().unwrap().id, "bob-b");
     assert!(app.issues[0].assignee.is_none());
-    assert!(app.active_issue.as_ref().unwrap().summary.assignee.is_none());
+    assert!(app
+        .active_issue
+        .as_ref()
+        .unwrap()
+        .summary
+        .assignee
+        .is_none());
 
     app.handle_ui_msg(
         &mut ui,
@@ -186,10 +191,14 @@ async fn tree_cache_does_not_collide_across_sites_with_same_space_key() {
     app.site_scope = SiteScope::All;
     app.spaces = vec![space("ENG"), space("ENG")];
     app.space_site_ids = vec!["site-a".into(), "site-b".into()];
-    app.root_pages_by_space
-        .insert(SiteKey::new("site-a", "ENG"), vec![page("1", "ENG", "A root")]);
-    app.root_pages_by_space
-        .insert(SiteKey::new("SITE-B", "ENG"), vec![page("1", "ENG", "B root")]);
+    app.root_pages_by_space.insert(
+        SiteKey::new("site-a", "ENG"),
+        vec![page("1", "ENG", "A root")],
+    );
+    app.root_pages_by_space.insert(
+        SiteKey::new("SITE-B", "ENG"),
+        vec![page("1", "ENG", "B root")],
+    );
 
     ui.confluence_ui.selected_space = 0;
     assert_eq!(app.current_confluence_tree(&ui)[0].page.title, "A root");
@@ -305,7 +314,9 @@ async fn child_pages_loaded_finishes_task_even_when_scope_changed() {
         ui.tasks.first_running().is_none(),
         "out-of-scope child-pages result must still finish its task"
     );
-    assert!(!app.page_children_map.contains_key(&SiteKey::new("site-b", "42")));
+    assert!(!app
+        .page_children_map
+        .contains_key(&SiteKey::new("site-b", "42")));
 }
 
 #[tokio::test]
@@ -447,15 +458,23 @@ fn confluence_tree_flattens_and_expands_children() {
     children_map.insert(SiteKey::new("default", "100"), vec![child]);
 
     let mut expanded = HashSet::new();
-    let collapsed =
-        flatten_page_tree(std::slice::from_ref(&root), "default", &children_map, &expanded);
+    let collapsed = flatten_page_tree(
+        std::slice::from_ref(&root),
+        "default",
+        &children_map,
+        &expanded,
+    );
     assert_eq!(collapsed.len(), 1);
     assert!(!collapsed[0].expanded);
     assert!(collapsed[0].has_children);
 
     expanded.insert(SiteKey::new("DEFAULT", "100"));
-    let open =
-        flatten_page_tree(std::slice::from_ref(&root), "default", &children_map, &expanded);
+    let open = flatten_page_tree(
+        std::slice::from_ref(&root),
+        "default",
+        &children_map,
+        &expanded,
+    );
     assert_eq!(open.len(), 2);
     assert_eq!(open[0].depth, 0);
     assert!(open[0].expanded);
@@ -520,7 +539,10 @@ async fn root_pages_loaded_auto_expands_space_homepage_or_sole_root() {
         .upsert_pages_for_site("site-a", &[cached_child])
         .unwrap();
 
-    let roots = vec![page("other", "ENG", "Archive"), page("home", "ENG", "ENG Home")];
+    let roots = vec![
+        page("other", "ENG", "Archive"),
+        page("home", "ENG", "ENG Home"),
+    ];
     let eng_roots_loaded = |pages: Vec<PageSummary>| UiMsg::RootPagesLoaded {
         site_id: "site-a".into(),
         space_key: "ENG".into(),
@@ -528,7 +550,10 @@ async fn root_pages_loaded_auto_expands_space_homepage_or_sole_root() {
     };
     app.handle_ui_msg(&mut ui, eng_roots_loaded(roots.clone()));
     let home = SiteKey::new("site-a", "home");
-    assert!(app.expanded_pages.contains(&home), "homepage root auto-expands");
+    assert!(
+        app.expanded_pages.contains(&home),
+        "homepage root auto-expands"
+    );
     assert!(!app
         .expanded_pages
         .contains(&SiteKey::new("site-a", "other")));
@@ -679,8 +704,7 @@ async fn optimistic_transition_assign_and_comment_rollback_on_failure() {
     let client = AtlassianClient::new(cfg.clone(), auth.clone()).unwrap();
     let storage = Storage::open_in_memory().unwrap();
     let (core_tx, _) = mpsc::unbounded_channel();
-    let sync_ctrl =
-        sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
+    let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
     let (ui_tx, _ui_rx) = mpsc::unbounded_channel();
 
     let mut app = AppState::new_with_persona(
@@ -771,7 +795,13 @@ async fn optimistic_transition_assign_and_comment_rollback_on_failure() {
             error: "HTTP 403".into(),
         },
     );
-    assert!(app.active_issue.as_ref().unwrap().summary.assignee.is_none());
+    assert!(app
+        .active_issue
+        .as_ref()
+        .unwrap()
+        .summary
+        .assignee
+        .is_none());
 
     // 3. Optimistic comment -> rollback on failure
     app.request_add_comment(
@@ -836,8 +866,12 @@ async fn tui_async_detail_sequence_and_multisite_sync_preserve_open_issue_and_40
 
     let d1 = mk("ATL-1", "First issue", "2026-11-18T10:00:00Z");
     let d2 = mk("ATL-2", "Second issue", "2026-11-17T10:00:00Z");
-    storage.upsert_issue_detail_for_site("default", &d1).unwrap();
-    storage.upsert_issue_detail_for_site("default", &d2).unwrap();
+    storage
+        .upsert_issue_detail_for_site("default", &d1)
+        .unwrap();
+    storage
+        .upsert_issue_detail_for_site("default", &d2)
+        .unwrap();
 
     app.active_issue = Some(d2.clone());
     app.active_issue_site_id = Some("default".into());
@@ -885,12 +919,12 @@ async fn tui_async_detail_sequence_and_multisite_sync_preserve_open_issue_and_40
 
 #[tokio::test]
 async fn cached_detail_reconciled_summary_still_fetches_changed_revision_and_deduplicates() {
+    use axum::{routing::get, Json, Router};
+    use serde_json::json;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
-    use axum::{routing::get, Json, Router};
-    use serde_json::json;
     use tokio::net::TcpListener;
 
     let issue_detail_hits = Arc::new(AtomicUsize::new(0));
@@ -967,8 +1001,7 @@ async fn cached_detail_reconciled_summary_still_fetches_changed_revision_and_ded
         ..AppConfig::default()
     };
     let tmp_dir = tempfile::tempdir().unwrap();
-    let auth = AuthManager::new("dedup-test")
-        .with_fallback_path(tmp_dir.path().join("creds.json"));
+    let auth = AuthManager::new("dedup-test").with_fallback_path(tmp_dir.path().join("creds.json"));
     auth.save_credentials(&StoredCredentials::ApiToken {
         site_url: base_url.clone(),
         email: "bob@example.com".into(),
@@ -1006,11 +1039,15 @@ async fn cached_detail_reconciled_summary_still_fetches_changed_revision_and_ded
         description_markdown: "OLD_V1_DESC".into(),
         ..Default::default()
     };
-    storage.upsert_issue_detail_for_site("default", &old_issue_detail).unwrap();
+    storage
+        .upsert_issue_detail_for_site("default", &old_issue_detail)
+        .unwrap();
     let mut new_issue_summary = old_issue_detail.summary.clone();
     new_issue_summary.summary = "Remote Issue V2".into();
     new_issue_summary.updated_at = "2026-11-20T12:05:00.000+0000".into();
-    storage.upsert_issues_for_site("default", std::slice::from_ref(&new_issue_summary)).unwrap();
+    storage
+        .upsert_issues_for_site("default", std::slice::from_ref(&new_issue_summary))
+        .unwrap();
 
     let old_page_detail = PageDetail {
         summary: PageSummary {
@@ -1024,21 +1061,34 @@ async fn cached_detail_reconciled_summary_still_fetches_changed_revision_and_ded
         body_markdown: "OLD_V1_BODY".into(),
         ..Default::default()
     };
-    storage.upsert_page_detail_for_site("default", &old_page_detail).unwrap();
+    storage
+        .upsert_page_detail_for_site("default", &old_page_detail)
+        .unwrap();
     let mut new_page_summary = old_page_detail.summary.clone();
     new_page_summary.title = "Remote Page V2".into();
     new_page_summary.version_number = 2;
     new_page_summary.updated_at = "2026-11-20T12:05:00.000Z".into();
-    storage.upsert_pages_for_site("default", std::slice::from_ref(&new_page_summary)).unwrap();
+    storage
+        .upsert_pages_for_site("default", std::slice::from_ref(&new_page_summary))
+        .unwrap();
 
     // Load from cache: reconciled summary now reads v2, yet body is still v1!
     app.active_page = Some(old_page_detail);
     app.active_page_site_id = Some("default".into());
     app.load_cached_initial();
-    assert_eq!(app.active_issue.as_ref().unwrap().summary.updated_at, "2026-11-20T12:05:00.000+0000");
-    assert_eq!(app.active_issue.as_ref().unwrap().description_markdown, "OLD_V1_DESC");
+    assert_eq!(
+        app.active_issue.as_ref().unwrap().summary.updated_at,
+        "2026-11-20T12:05:00.000+0000"
+    );
+    assert_eq!(
+        app.active_issue.as_ref().unwrap().description_markdown,
+        "OLD_V1_DESC"
+    );
     assert_eq!(app.active_page.as_ref().unwrap().summary.version_number, 2);
-    assert_eq!(app.active_page.as_ref().unwrap().body_markdown, "OLD_V1_BODY");
+    assert_eq!(
+        app.active_page.as_ref().unwrap().body_markdown,
+        "OLD_V1_BODY"
+    );
 
     // Concurrent OpenIssueRevision + IssuesUpdated + SyncFinished for the same v2 revision
     // must STILL trigger remote fetch (not blocked by reconciled summary!) AND deduplicate to 1 call!
@@ -1082,7 +1132,8 @@ async fn cached_detail_reconciled_summary_still_fetches_changed_revision_and_ded
     let mut got_page = false;
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline && (!got_issue || !got_page) {
-        if let Ok(Some(msg)) = tokio::time::timeout(Duration::from_millis(250), ui_rx.recv()).await {
+        if let Ok(Some(msg)) = tokio::time::timeout(Duration::from_millis(250), ui_rx.recv()).await
+        {
             if matches!(msg, UiMsg::IssueDetailLoaded { .. }) {
                 got_issue = true;
             }
@@ -1092,11 +1143,32 @@ async fn cached_detail_reconciled_summary_still_fetches_changed_revision_and_ded
             app.handle_ui_msg(&mut ui, msg);
         }
     }
-    assert!(got_issue && got_page, "both details must be fetched remotely");
-    assert_eq!(issue_detail_hits.load(Ordering::SeqCst), 1, "issue detail must be deduplicated to 1 HTTP call");
-    assert_eq!(page_detail_hits.load(Ordering::SeqCst), 1, "page detail must be deduplicated to 1 HTTP call");
-    assert!(app.active_issue.as_ref().unwrap().description_markdown.contains("REMOTE_ISSUE_BODY_V2"));
-    assert!(app.active_page.as_ref().unwrap().body_markdown.contains("REMOTE_PAGE_BODY_V2"));
+    assert!(
+        got_issue && got_page,
+        "both details must be fetched remotely"
+    );
+    assert_eq!(
+        issue_detail_hits.load(Ordering::SeqCst),
+        1,
+        "issue detail must be deduplicated to 1 HTTP call"
+    );
+    assert_eq!(
+        page_detail_hits.load(Ordering::SeqCst),
+        1,
+        "page detail must be deduplicated to 1 HTTP call"
+    );
+    assert!(app
+        .active_issue
+        .as_ref()
+        .unwrap()
+        .description_markdown
+        .contains("REMOTE_ISSUE_BODY_V2"));
+    assert!(app
+        .active_page
+        .as_ref()
+        .unwrap()
+        .body_markdown
+        .contains("REMOTE_PAGE_BODY_V2"));
 
     srv.abort();
 }
@@ -1198,18 +1270,32 @@ async fn multisite_same_key_id_late_response_isolated_and_open_edit_forms_preser
         body_markdown: "SITE_B_PAGE_BODY".into(),
         ..Default::default()
     };
-    storage.upsert_issue_detail_for_site("site-a", &issue_a).unwrap();
-    storage.upsert_issue_detail_for_site("site-b", &issue_b).unwrap();
-    storage.upsert_page_detail_for_site("site-a", &page_a).unwrap();
-    storage.upsert_page_detail_for_site("site-b", &page_b).unwrap();
+    storage
+        .upsert_issue_detail_for_site("site-a", &issue_a)
+        .unwrap();
+    storage
+        .upsert_issue_detail_for_site("site-b", &issue_b)
+        .unwrap();
+    storage
+        .upsert_page_detail_for_site("site-a", &page_a)
+        .unwrap();
+    storage
+        .upsert_page_detail_for_site("site-b", &page_b)
+        .unwrap();
 
     app.load_cached_initial();
     let seq_a_before_switch = app.issue_detail_req_seq;
-    assert_eq!(app.active_issue.as_ref().unwrap().summary.summary, "Site A Issue");
+    assert_eq!(
+        app.active_issue.as_ref().unwrap().summary.summary,
+        "Site A Issue"
+    );
 
     // Switch from site-a to site-b
     app.apply_site_switcher_command(SiteSwitcherCommand::SelectSite("site-b".into()), &mut ui);
-    assert_eq!(app.active_issue.as_ref().unwrap().summary.summary, "Site B Issue");
+    assert_eq!(
+        app.active_issue.as_ref().unwrap().summary.summary,
+        "Site B Issue"
+    );
     assert_eq!(app.active_issue_site_id.as_deref(), Some("site-b"));
 
     // Late OpenIssueRevision and IssueDetailLoaded from site-a must NOT overwrite site-b's active_issue,
@@ -1234,13 +1320,26 @@ async fn multisite_same_key_id_late_response_isolated_and_open_edit_forms_preser
             not_found: false,
         },
     );
-    assert_eq!(app.active_issue.as_ref().unwrap().summary.summary, "Site B Issue");
     assert_eq!(
-        storage.get_issue_detail_for_site("site-a", "SHARED-1").unwrap().unwrap().summary.summary,
+        app.active_issue.as_ref().unwrap().summary.summary,
+        "Site B Issue"
+    );
+    assert_eq!(
+        storage
+            .get_issue_detail_for_site("site-a", "SHARED-1")
+            .unwrap()
+            .unwrap()
+            .summary
+            .summary,
         "Site A Late V2"
     );
     assert_eq!(
-        storage.get_issue_detail_for_site("site-b", "SHARED-1").unwrap().unwrap().summary.summary,
+        storage
+            .get_issue_detail_for_site("site-b", "SHARED-1")
+            .unwrap()
+            .unwrap()
+            .summary
+            .summary,
         "Site B Issue"
     );
 
@@ -1262,7 +1361,10 @@ async fn multisite_same_key_id_late_response_isolated_and_open_edit_forms_preser
             not_found: false,
         },
     );
-    assert_eq!(app.active_issue.as_ref().unwrap().description_markdown, "REMOTE_UPDATED_SITE_B");
+    assert_eq!(
+        app.active_issue.as_ref().unwrap().description_markdown,
+        "REMOTE_UPDATED_SITE_B"
+    );
     match ui.overlays.last() {
         Some(Overlay::IssueForm(ov)) => {
             assert_eq!(ov.description.text, "UNSAVED_USER_ISSUE_DRAFT");
@@ -1292,11 +1394,17 @@ async fn multisite_same_key_id_late_response_isolated_and_open_edit_forms_preser
             not_found: false,
         },
     );
-    assert_eq!(app.active_page.as_ref().unwrap().body_markdown, "REMOTE_PAGE_B_V2");
+    assert_eq!(
+        app.active_page.as_ref().unwrap().body_markdown,
+        "REMOTE_PAGE_B_V2"
+    );
     match ui.overlays.last() {
         Some(Overlay::PageForm(ov)) => {
             assert_eq!(ov.body.text, "UNSAVED_USER_PAGE_DRAFT");
-            assert_eq!(ov.prev_version, 1, "base version remains pinned for 409 conflict safety");
+            assert_eq!(
+                ov.prev_version, 1,
+                "base version remains pinned for 409 conflict safety"
+            );
         }
         other => panic!("expected PageForm overlay intact, got {other:?}"),
     }
@@ -1352,8 +1460,8 @@ async fn panel_attachment_and_comment_refresh_updates_independently_of_page_vers
         ..AppConfig::default()
     };
     let tmp_dir = tempfile::tempdir().unwrap();
-    let auth = AuthManager::new("panel-refresh")
-        .with_fallback_path(tmp_dir.path().join("creds.json"));
+    let auth =
+        AuthManager::new("panel-refresh").with_fallback_path(tmp_dir.path().join("creds.json"));
     auth.save_credentials(&StoredCredentials::ApiToken {
         site_url: base_url.clone(),
         email: "bob@example.com".into(),
@@ -1389,16 +1497,16 @@ async fn panel_attachment_and_comment_refresh_updates_independently_of_page_vers
         body_markdown: "BODY_V1".into(),
         ..Default::default()
     };
-    storage.upsert_page_detail_for_site("default", &page).unwrap();
+    storage
+        .upsert_page_detail_for_site("default", &page)
+        .unwrap();
     app.active_page = Some(page);
     app.active_page_site_id = Some("default".into());
     app.active_page_target = Some(("default".into(), "1001".into()));
     app.active_page_detail_version = Some(1);
 
     // 1) Attachments panel open + focus return refreshes attachments even though page version stays 1
-    ui.push_overlay(Overlay::Attachments(
-        app.build_attachments_overlay(&ui),
-    ));
+    ui.push_overlay(Overlay::Attachments(app.build_attachments_overlay(&ui)));
     app.request_attachments_refresh(&ui);
     let msg = tokio::time::timeout(Duration::from_secs(2), ui_rx.recv())
         .await
@@ -1406,7 +1514,10 @@ async fn panel_attachment_and_comment_refresh_updates_independently_of_page_vers
         .unwrap();
     app.handle_ui_msg(&mut ui, msg);
     assert_eq!(app.active_page.as_ref().unwrap().attachments.len(), 1);
-    assert_eq!(app.active_page.as_ref().unwrap().attachments[0].filename, "spec-v2.pdf");
+    assert_eq!(
+        app.active_page.as_ref().unwrap().attachments[0].filename,
+        "spec-v2.pdf"
+    );
     match ui.overlays.last() {
         Some(Overlay::Attachments(ov)) => assert_eq!(ov.items.len(), 1),
         other => panic!("expected AttachmentsOverlay updated, got {other:?}"),
@@ -1466,17 +1577,33 @@ async fn my_work_404_removal_keeps_site_vectors_aligned() {
     app.remove_my_issue("site-b", "SHARED-1");
     let keys: Vec<&str> = app.my_issues.iter().map(|i| i.key.as_str()).collect();
     assert_eq!(keys, vec!["SHARED-1", "B-2"]);
-    assert_eq!(app.my_issue_site_ids, vec!["site-a".to_string(), "site-b".to_string()]);
-    assert_eq!(app.my_issue_site_labels, vec![Some("A".to_string()), Some("B".to_string())]);
+    assert_eq!(
+        app.my_issue_site_ids,
+        vec!["site-a".to_string(), "site-b".to_string()]
+    );
+    assert_eq!(
+        app.my_issue_site_labels,
+        vec![Some("A".to_string()), Some("B".to_string())]
+    );
 
-    app.my_pages = vec![page("1", "ENG", "A"), page("1", "ENG", "B"), page("2", "ENG", "B2")];
+    app.my_pages = vec![
+        page("1", "ENG", "A"),
+        page("1", "ENG", "B"),
+        page("2", "ENG", "B2"),
+    ];
     app.my_page_site_ids = vec!["site-a".into(), "site-b".into(), "site-b".into()];
     app.my_page_site_labels = vec![Some("A".into()), Some("B".into()), Some("B".into())];
     app.remove_my_page("site-b", "1");
     let titles: Vec<&str> = app.my_pages.iter().map(|p| p.title.as_str()).collect();
     assert_eq!(titles, vec!["A", "B2"]);
-    assert_eq!(app.my_page_site_ids, vec!["site-a".to_string(), "site-b".to_string()]);
-    assert_eq!(app.my_page_site_labels, vec![Some("A".to_string()), Some("B".to_string())]);
+    assert_eq!(
+        app.my_page_site_ids,
+        vec!["site-a".to_string(), "site-b".to_string()]
+    );
+    assert_eq!(
+        app.my_page_site_labels,
+        vec![Some("A".to_string()), Some("B".to_string())]
+    );
 }
 
 #[tokio::test]
@@ -1493,7 +1620,10 @@ async fn boards_updated_for_other_site_is_ignored_in_single_site_scope() {
             items: vec![named_board(2, "B board")],
         },
     );
-    assert_eq!(app.boards[0].name, "A board", "site B list must not replace site A's");
+    assert_eq!(
+        app.boards[0].name, "A board",
+        "site B list must not replace site A's"
+    );
     app.handle_core_event(
         &mut ui,
         CoreEvent::ProjectsUpdated {
@@ -1549,7 +1679,9 @@ async fn pin_toggle_writes_to_row_site() {
         app.storage
             .upsert_projects_for_site(sid, std::slice::from_ref(&proj))
             .unwrap();
-        app.storage.upsert_spaces_for_site(sid, &[space("DOC")]).unwrap();
+        app.storage
+            .upsert_spaces_for_site(sid, &[space("DOC")])
+            .unwrap();
     }
     app.site_scope = SiteScope::All;
     app.reload_projects_all_sites();
@@ -1567,7 +1699,10 @@ async fn pin_toggle_writes_to_row_site() {
     crate::ui::action::dispatch(crate::ui::keymap::Action::TogglePin, &mut app, &mut ui);
     let pinned = |sid: &str| app.storage.list_projects_for_site(sid).unwrap()[0].pinned;
     assert!(pinned("site-b"), "site B row pinned");
-    assert!(!pinned("site-a"), "site A project with the same key untouched");
+    assert!(
+        !pinned("site-a"),
+        "site A project with the same key untouched"
+    );
 
     ui.directory_ui.section = 1;
     ui.directory_ui.selected_space = 1;
@@ -1651,9 +1786,16 @@ async fn image_preview_is_keyed_and_fetched_by_owner_site() {
         mime_type: "image/png".into(),
         ..Default::default()
     }];
-    crate::ui::action::dispatch(crate::ui::keymap::Action::OpenImagePreview, &mut app, &mut ui);
+    crate::ui::action::dispatch(
+        crate::ui::keymap::Action::OpenImagePreview,
+        &mut app,
+        &mut ui,
+    );
     let Some(Overlay::ImagePreview(ov)) = ui.overlays.last() else {
-        panic!("expected image preview overlay, got {:?}", ui.overlays.last());
+        panic!(
+            "expected image preview overlay, got {:?}",
+            ui.overlays.last()
+        );
     };
     assert_eq!(ov.site_id.as_deref(), Some("site-b"));
     let att = ov.current().unwrap().clone();
@@ -1815,9 +1957,12 @@ async fn preload_reads_root_pages_of_default_space() {
 
 #[tokio::test]
 async fn spawn_bootstrap_overlaps_identity_sync_and_filters() {
-    use std::sync::Arc;
-    use axum::{routing::{get, post}, Json, Router};
+    use axum::{
+        routing::{get, post},
+        Json, Router,
+    };
     use serde_json::json;
+    use std::sync::Arc;
     use tokio::{net::TcpListener, sync::Barrier};
 
     let barrier = Arc::new(Barrier::new(3));
@@ -1893,8 +2038,7 @@ async fn spawn_bootstrap_overlaps_identity_sync_and_filters() {
     let client = AtlassianClient::new(cfg.clone(), auth.clone()).unwrap();
     let storage = Storage::open_in_memory().unwrap();
     let (core_tx, _core_rx) = mpsc::unbounded_channel();
-    let sync_ctrl =
-        sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
+    let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
     let (ui_tx, mut ui_rx) = mpsc::unbounded_channel();
     let app = AppState::new_with_persona(
         cfg.clone(),
@@ -1914,8 +2058,7 @@ async fn spawn_bootstrap_overlaps_identity_sync_and_filters() {
     let mut got_filters = false;
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline && !(got_me && got_boot && got_filters) {
-        if let Ok(Some(msg)) =
-            tokio::time::timeout(Duration::from_millis(500), ui_rx.recv()).await
+        if let Ok(Some(msg)) = tokio::time::timeout(Duration::from_millis(500), ui_rx.recv()).await
         {
             match msg {
                 UiMsg::MeLoaded(Ok(_)) => got_me = true,
@@ -1934,9 +2077,12 @@ async fn spawn_bootstrap_overlaps_identity_sync_and_filters() {
 
 #[tokio::test]
 async fn request_board_load_and_my_work_overlap_independent_requests() {
-    use std::sync::Arc;
-    use axum::{routing::{get, post}, Json, Router};
+    use axum::{
+        routing::{get, post},
+        Json, Router,
+    };
     use serde_json::json;
+    use std::sync::Arc;
     use tokio::{net::TcpListener, sync::Barrier};
 
     let board_barrier = Arc::new(Barrier::new(3));
@@ -2023,8 +2169,7 @@ async fn request_board_load_and_my_work_overlap_independent_requests() {
     let client = AtlassianClient::new(cfg.clone(), auth.clone()).unwrap();
     let storage = Storage::open_in_memory().unwrap();
     let (core_tx, _core_rx) = mpsc::unbounded_channel();
-    let sync_ctrl =
-        sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
+    let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
     let (ui_tx, mut ui_rx) = mpsc::unbounded_channel();
     let mut app = AppState::new_with_persona(
         cfg.clone(),
@@ -2046,8 +2191,7 @@ async fn request_board_load_and_my_work_overlap_independent_requests() {
     let mut got_my_work = false;
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline && !(got_board && got_my_work) {
-        if let Ok(Some(msg)) =
-            tokio::time::timeout(Duration::from_millis(500), ui_rx.recv()).await
+        if let Ok(Some(msg)) = tokio::time::timeout(Duration::from_millis(500), ui_rx.recv()).await
         {
             match msg {
                 UiMsg::BoardDataLoaded { board_id: 11, .. } => got_board = true,
@@ -2056,18 +2200,21 @@ async fn request_board_load_and_my_work_overlap_independent_requests() {
             }
         }
     }
-    assert!(got_board && got_my_work, "board={got_board}, my_work={got_my_work}");
+    assert!(
+        got_board && got_my_work,
+        "board={got_board}, my_work={got_my_work}"
+    );
     srv.abort();
 }
 
 #[tokio::test]
 async fn interactive_sibling_prefetch_respects_budget_and_skips_cached_items() {
+    use axum::{extract::Path, routing::get, Json, Router};
+    use serde_json::json;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
     };
-    use axum::{extract::Path, routing::get, Json, Router};
-    use serde_json::json;
     use tokio::net::TcpListener;
 
     let fetched_keys = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -2136,8 +2283,7 @@ async fn interactive_sibling_prefetch_respects_budget_and_skips_cached_items() {
         )
         .unwrap();
     let (core_tx, _core_rx) = mpsc::unbounded_channel();
-    let sync_ctrl =
-        sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
+    let sync_ctrl = sync::spawn_sync_engine(cfg.clone(), client.clone(), storage.clone(), core_tx);
     let (ui_tx, _ui_rx) = mpsc::unbounded_channel();
     let app = AppState::new_with_persona(
         cfg.clone(),
@@ -2156,16 +2302,27 @@ async fn interactive_sibling_prefetch_respects_budget_and_skips_cached_items() {
     app.prefetch_uncached_issues("default", &keys, Some("ENG-1"));
 
     let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline && hits.load(Ordering::SeqCst) < INTERACTIVE_SIBLING_PREFETCH_LIMIT {
+    while Instant::now() < deadline
+        && hits.load(Ordering::SeqCst) < INTERACTIVE_SIBLING_PREFETCH_LIMIT
+    {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     tokio::time::sleep(Duration::from_millis(80)).await;
 
-    assert_eq!(hits.load(Ordering::SeqCst), INTERACTIVE_SIBLING_PREFETCH_LIMIT);
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        INTERACTIVE_SIBLING_PREFETCH_LIMIT
+    );
     let mut seen = fetched_keys.lock().unwrap().clone();
     seen.sort();
     assert_eq!(seen, vec!["ENG-3", "ENG-4", "ENG-5"]);
-    assert!(storage.get_issue_detail_for_site("default", "ENG-3").unwrap().is_some());
-    assert!(storage.get_issue_detail_for_site("default", "ENG-6").unwrap().is_none());
+    assert!(storage
+        .get_issue_detail_for_site("default", "ENG-3")
+        .unwrap()
+        .is_some());
+    assert!(storage
+        .get_issue_detail_for_site("default", "ENG-6")
+        .unwrap()
+        .is_none());
     srv.abort();
 }

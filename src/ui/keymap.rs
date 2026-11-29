@@ -152,7 +152,8 @@ impl Keymap {
             return Some(Action::ExternalEditor);
         }
 
-        if ctrl && matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V'))
+        if ctrl
+            && matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V'))
             && (accepts_text || !has_overlay)
         {
             return Some(Action::PasteClipboard);
@@ -328,47 +329,113 @@ mod tests {
     fn keymap_maps_jira_and_confluence_shortcuts() {
         let km = Keymap;
         assert_eq!(
-            km.resolve(key(KeyCode::Char('i')), WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('i')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::AssignToMe)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('m')), WorkspaceTab::Board, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('m')),
+                WorkspaceTab::Board,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenTransition)
         );
         assert_eq!(
-            km.resolve(ctrl(KeyCode::Char('s')), WorkspaceTab::Board, PaneFocus::Main, false, false),
+            km.resolve(
+                ctrl(KeyCode::Char('s')),
+                WorkspaceTab::Board,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenSiteSwitcher)
         );
         assert_eq!(
-            km.resolve(ctrl(KeyCode::Char('s')), WorkspaceTab::Issues, PaneFocus::Main, true, true),
+            km.resolve(
+                ctrl(KeyCode::Char('s')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                true,
+                true
+            ),
             Some(Action::Submit)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('g')), WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('g')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenCrossLinks)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('v')), WorkspaceTab::Confluence, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('v')),
+                WorkspaceTab::Confluence,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenImagePreview)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('J')), WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('J')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::FocusJql)
         );
         assert_eq!(
-            km.resolve(ctrl(KeyCode::Char('4')), WorkspaceTab::Board, PaneFocus::Main, false, false),
+            km.resolve(
+                ctrl(KeyCode::Char('4')),
+                WorkspaceTab::Board,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::SwitchTab(3))
         );
         assert_eq!(
-            km.resolve(ctrl(KeyCode::Char(',')), WorkspaceTab::Board, PaneFocus::Main, false, false),
+            km.resolve(
+                ctrl(KeyCode::Char(',')),
+                WorkspaceTab::Board,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenSettings)
         );
         assert_eq!(
-            km.resolve(ctrl(KeyCode::Char('b')), WorkspaceTab::Board, PaneFocus::Main, false, false),
+            km.resolve(
+                ctrl(KeyCode::Char('b')),
+                WorkspaceTab::Board,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::ToggleNavRail)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('.')), WorkspaceTab::Board, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('.')),
+                WorkspaceTab::Board,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenContextMenu)
         );
         assert_eq!(
@@ -382,55 +449,133 @@ mod tests {
             Some(Action::OpenContextMenu)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('A')), WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('A')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenAttachments)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('u')), WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('u')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenLinks)
         );
         assert_eq!(
-            km.resolve(ctrl(KeyCode::Char('f')), WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            km.resolve(
+                ctrl(KeyCode::Char('f')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenFilePicker)
         );
         assert_eq!(
-            km.resolve(ctrl(KeyCode::Char('v')), WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            km.resolve(
+                ctrl(KeyCode::Char('v')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::PasteClipboard)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('h')), WorkspaceTab::Confluence, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('h')),
+                WorkspaceTab::Confluence,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::ToggleHrefDisplay)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('h')), WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('h')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::ToggleHrefDisplay)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('h')), WorkspaceTab::Board, PaneFocus::Detail, false, false),
+            km.resolve(
+                key(KeyCode::Char('h')),
+                WorkspaceTab::Board,
+                PaneFocus::Detail,
+                false,
+                false
+            ),
             Some(Action::ToggleHrefDisplay)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('h')), WorkspaceTab::Board, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('h')),
+                WorkspaceTab::Board,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::MoveLeft)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('h')), WorkspaceTab::Confluence, PaneFocus::Nav, false, false),
+            km.resolve(
+                key(KeyCode::Char('h')),
+                WorkspaceTab::Confluence,
+                PaneFocus::Nav,
+                false,
+                false
+            ),
             Some(Action::CollapseNode)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('H')), WorkspaceTab::Confluence, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('H')),
+                WorkspaceTab::Confluence,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenHtmlPreview)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('H')), WorkspaceTab::Issues, PaneFocus::Main, false, false),
+            km.resolve(
+                key(KeyCode::Char('H')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
             Some(Action::OpenHtmlPreview)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Tab), WorkspaceTab::Confluence, PaneFocus::Main, true, false),
+            km.resolve(
+                key(KeyCode::Tab),
+                WorkspaceTab::Confluence,
+                PaneFocus::Main,
+                true,
+                false
+            ),
             Some(Action::NextField)
         );
         assert_eq!(
-            km.resolve(key(KeyCode::BackTab), WorkspaceTab::Confluence, PaneFocus::Main, true, false),
+            km.resolve(
+                key(KeyCode::BackTab),
+                WorkspaceTab::Confluence,
+                PaneFocus::Main,
+                true,
+                false
+            ),
             Some(Action::PrevField)
         );
     }
@@ -439,19 +584,43 @@ mod tests {
     fn keymap_sends_plain_letters_as_input_when_accepting_text() {
         let km = Keymap;
         assert_eq!(
-            km.resolve(key(KeyCode::Char('i')), WorkspaceTab::Issues, PaneFocus::JqlBar, false, true),
+            km.resolve(
+                key(KeyCode::Char('i')),
+                WorkspaceTab::Issues,
+                PaneFocus::JqlBar,
+                false,
+                true
+            ),
             Some(Action::Input('i'))
         );
         assert_eq!(
-            km.resolve(key(KeyCode::Char('J')), WorkspaceTab::Issues, PaneFocus::JqlBar, false, true),
+            km.resolve(
+                key(KeyCode::Char('J')),
+                WorkspaceTab::Issues,
+                PaneFocus::JqlBar,
+                false,
+                true
+            ),
             Some(Action::Input('J'))
         );
         assert_eq!(
-            km.resolve(ctrl(KeyCode::Char('e')), WorkspaceTab::Issues, PaneFocus::Main, true, true),
+            km.resolve(
+                ctrl(KeyCode::Char('e')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                true,
+                true
+            ),
             Some(Action::ExternalEditor)
         );
         assert_eq!(
-            km.resolve(ctrl(KeyCode::Char('v')), WorkspaceTab::Issues, PaneFocus::Main, true, true),
+            km.resolve(
+                ctrl(KeyCode::Char('v')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                true,
+                true
+            ),
             Some(Action::PasteClipboard)
         );
     }

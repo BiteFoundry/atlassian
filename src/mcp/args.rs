@@ -256,7 +256,10 @@ pub(crate) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
         "search_all" => {
             let _ = args.required_str("query")?;
             if let Some(scope) = args.optional_str("scope")? {
-                if !matches!(scope.to_ascii_lowercase().as_str(), "all" | "jira" | "confluence") {
+                if !matches!(
+                    scope.to_ascii_lowercase().as_str(),
+                    "all" | "jira" | "confluence"
+                ) {
                     return Err(format!(
                         "invalid scope '{scope}' (expected all, jira, or confluence)"
                     ));
@@ -334,8 +337,12 @@ pub(crate) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
     }
 }
 
-
-pub(super) fn validate_range(field: &str, value: usize, min: usize, max: usize) -> Result<usize, String> {
+pub(super) fn validate_range(
+    field: &str,
+    value: usize,
+    min: usize,
+    max: usize,
+) -> Result<usize, String> {
     if value < min || value > max {
         Err(format!("{field} must be between {min} and {max}"))
     } else {
@@ -401,7 +408,10 @@ impl<'a> Args<'a> {
         }
     }
 
-    pub(super) fn optional_nullable_str(&self, key: &str) -> Result<Option<Option<String>>, String> {
+    pub(super) fn optional_nullable_str(
+        &self,
+        key: &str,
+    ) -> Result<Option<Option<String>>, String> {
         match self.get(key)? {
             None => Ok(None),
             Some(Value::Null) => Ok(Some(None)),
@@ -596,4 +606,3 @@ impl<'a> Args<'a> {
         }
     }
 }
-

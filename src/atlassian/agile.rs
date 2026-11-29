@@ -220,7 +220,10 @@ impl AtlassianClient {
                     .downcast_ref::<HttpStatusError>()
                     .map(|e| {
                         e.status == StatusCode::BAD_REQUEST
-                            && (e.body.to_ascii_lowercase().contains("does not support sprints")
+                            && (e
+                                .body
+                                .to_ascii_lowercase()
+                                .contains("does not support sprints")
                                 || e.message.to_ascii_lowercase().contains("sprint")
                                 || e.body.trim().is_empty())
                             || e.status == StatusCode::NOT_FOUND
@@ -582,7 +585,10 @@ mod tests {
         let client =
             AtlassianClient::with_base_urls(&base_url, "", DeploymentKind::Cloud, auth).unwrap();
 
-        let p1 = client.list_board_issues_page(7, None, 500, 0).await.unwrap();
+        let p1 = client
+            .list_board_issues_page(7, None, 500, 0)
+            .await
+            .unwrap();
         assert_eq!(p1.items.len(), 100);
         assert_eq!(p1.has_more, Some(true));
         assert_eq!(p1.next_cursor.as_deref(), Some("100"));
@@ -748,8 +754,8 @@ mod tests {
 
     #[tokio::test]
     async fn move_issues_to_sprint_verifies_memberships_concurrently_in_order() {
-        use std::{sync::Arc, time::Duration};
         use axum::{extract::Path, http::StatusCode, routing::post};
+        use std::{sync::Arc, time::Duration};
         use tokio::sync::Barrier;
 
         let barrier = Arc::new(Barrier::new(3));

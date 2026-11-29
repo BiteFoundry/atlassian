@@ -449,8 +449,13 @@ impl Storage {
                 }
             }
 
-            let applied =
-                upsert_issue_row(&tx, site_id, &detail.summary, None, detail.summary.sprint_id)?;
+            let applied = upsert_issue_row(
+                &tx,
+                site_id,
+                &detail.summary,
+                None,
+                detail.summary.sprint_id,
+            )?;
             if !applied {
                 if let Some(raw) = existing_detail_raw.as_deref() {
                     if let Ok(newer) = serde_json::from_str::<IssueDetail>(raw) {
@@ -566,7 +571,11 @@ impl Storage {
         let Some((row_updated, detail_updated, detail_json)) = row_opt else {
             return Ok(false);
         };
-        let Some(raw_json) = detail_json.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(raw_json) = detail_json
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return Ok(false);
         };
         let effective_detail_updated = detail_updated
@@ -606,7 +615,11 @@ impl Storage {
         let Some((detail_updated, detail_json)) = row_opt else {
             return Ok(None);
         };
-        let Some(raw_json) = detail_json.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(raw_json) = detail_json
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             return Ok(None);
         };
         Ok(detail_updated
@@ -629,9 +642,8 @@ impl Storage {
         key: &str,
     ) -> Result<Option<String>> {
         let conn = self.read_conn()?;
-        let mut stmt = conn.prepare_cached(
-            "SELECT updated_at FROM issues WHERE site_id = ?1 AND key = ?2",
-        )?;
+        let mut stmt =
+            conn.prepare_cached("SELECT updated_at FROM issues WHERE site_id = ?1 AND key = ?2")?;
         let updated: Option<String> = stmt
             .query_row(params![site_id, key], |row| row.get(0))
             .optional()?;
@@ -894,8 +906,8 @@ impl Storage {
             let prev = prev_count.max(0) as usize;
             if let Some(raw) = raw_opt.as_deref().filter(|s| !s.trim().is_empty()) {
                 if let Ok(mut detail) = serde_json::from_str::<IssueDetail>(raw) {
-                    let already_exists =
-                        !comment.id.is_empty() && detail.comments.iter().any(|c| c.id == comment.id);
+                    let already_exists = !comment.id.is_empty()
+                        && detail.comments.iter().any(|c| c.id == comment.id);
                     if !already_exists {
                         detail.comments.push(comment.clone());
                         new_count = prev.saturating_add(1).max(detail.comments.len());
@@ -952,7 +964,10 @@ impl Storage {
                     let mut added = 0usize;
                     for att in new_atts {
                         let exists = !att.id.is_empty()
-                            && detail.attachments.iter().any(|existing| existing.id == att.id);
+                            && detail
+                                .attachments
+                                .iter()
+                                .any(|existing| existing.id == att.id);
                         if !exists {
                             detail.attachments.push(att.clone());
                             added += 1;
@@ -1107,11 +1122,7 @@ impl Storage {
         }
     }
 
-    pub fn count_issues_for_site(
-        &self,
-        site_id: &str,
-        project_key: Option<&str>,
-    ) -> Result<usize> {
+    pub fn count_issues_for_site(&self, site_id: &str, project_key: Option<&str>) -> Result<usize> {
         let conn = self.read_conn()?;
         let count: i64 = if let Some(pk) = project_key {
             conn.prepare_cached(
@@ -1195,7 +1206,12 @@ impl Storage {
             ORDER BY updated_at DESC, key ASC
             ",
         )?;
-        let mut rows = stmt.query(params![site_id, filter.project, filter.assignee_id, open_flag])?;
+        let mut rows = stmt.query(params![
+            site_id,
+            filter.project,
+            filter.assignee_id,
+            open_flag
+        ])?;
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
             let issue = map_issue_summary_row(row, 0)?;
@@ -1255,7 +1271,12 @@ impl Storage {
                   AND (?4 = 0 OR COALESCE(json_extract(status_json, '$.category'), '') != 'done')
                 ",
             )?;
-            let mut rows = stmt.query(params![site_id, filter.project, filter.assignee_id, open_flag])?;
+            let mut rows = stmt.query(params![
+                site_id,
+                filter.project,
+                filter.assignee_id,
+                open_flag
+            ])?;
             let mut count = 0usize;
             while let Some(row) = rows.next()? {
                 let status_name: String = row.get(0)?;
@@ -2257,7 +2278,9 @@ mod tests {
     fn test_issue_detail_preserved_on_summary_upsert_and_korean_2char_search() {
         let storage = Storage::open_in_memory().unwrap();
         let summary = sample_issue("PROJ-1", "PROJ", "OAuth2 로그인 개선", Some(42));
-        storage.upsert_issues(std::slice::from_ref(&summary)).unwrap();
+        storage
+            .upsert_issues(std::slice::from_ref(&summary))
+            .unwrap();
 
         let detail = IssueDetail {
             summary: summary.clone(),
@@ -2398,7 +2421,9 @@ mod tests {
         assert_eq!(corp[0].summary, "Corp issue");
 
         // Deleting ENG-1 on acme-cloud must leave corp-dc ENG-1 intact
-        storage.delete_issue_for_site("acme-cloud", "ENG-1").unwrap();
+        storage
+            .delete_issue_for_site("acme-cloud", "ENG-1")
+            .unwrap();
         assert!(storage
             .list_board_issues_for_site("acme-cloud", 1, Some(10), 20)
             .unwrap()
@@ -2468,9 +2493,7 @@ mod tests {
 
         // Older v1 upsert must NOT regress v2
         storage.upsert_issues_for_site("site-a", &[v1]).unwrap();
-        let after_old = storage
-            .list_issues_for_site("site-a", None, 10)
-            .unwrap();
+        let after_old = storage.list_issues_for_site("site-a", None, 10).unwrap();
         assert_eq!(after_old[0].summary, "v2 remote summary");
 
         // Transient /remotelink failure preserves cached linked_pages when merging
@@ -2513,7 +2536,10 @@ mod tests {
             1
         );
         assert_eq!(
-            storage.list_issues_for_site("site-b", None, 10).unwrap().len(),
+            storage
+                .list_issues_for_site("site-b", None, 10)
+                .unwrap()
+                .len(),
             1
         );
     }
@@ -2578,7 +2604,9 @@ mod tests {
             10
         );
         assert_eq!(
-            storage.count_issues_for_site("default", Some("ENG")).unwrap(),
+            storage
+                .count_issues_for_site("default", Some("ENG"))
+                .unwrap(),
             120
         );
     }
@@ -2614,7 +2642,10 @@ mod tests {
             ("site-b", Some("ENG")),
             ("site-b", Some("NONE")),
         ] {
-            let expected = storage.list_issues_for_site(site, proj, 1000).unwrap().len();
+            let expected = storage
+                .list_issues_for_site(site, proj, 1000)
+                .unwrap()
+                .len();
             assert_eq!(storage.count_issues_for_site(site, proj).unwrap(), expected);
         }
     }
@@ -2625,7 +2656,8 @@ mod tests {
         // ENG-11..=ENG-60 are the 50 newest rows and Done; ENG-1..=ENG-10 are older and open.
         let issues: Vec<IssueSummary> = (1..=60)
             .map(|i| {
-                let mut issue = sample_issue(&format!("ENG-{i}"), "ENG", &format!("Issue {i}"), None);
+                let mut issue =
+                    sample_issue(&format!("ENG-{i}"), "ENG", &format!("Issue {i}"), None);
                 issue.updated_at = format!("2026-11-20T10:{:02}:{:02}Z", i / 60, i % 60);
                 if i > 10 {
                     issue.status = IssueStatus {
@@ -2658,21 +2690,41 @@ mod tests {
             .list_issues_filtered_for_site("site-a", &in_progress, 50)
             .unwrap();
         assert_eq!(open.len(), 10);
-        assert_eq!(storage.count_issues_filtered_for_site("site-a", &in_progress).unwrap(), 10);
         assert_eq!(
-            storage.count_issues_filtered_for_site("site-a", &IssueListFilter::default()).unwrap(),
+            storage
+                .count_issues_filtered_for_site("site-a", &in_progress)
+                .unwrap(),
+            10
+        );
+        assert_eq!(
+            storage
+                .count_issues_filtered_for_site("site-a", &IssueListFilter::default())
+                .unwrap(),
             60
         );
         assert!(open.iter().all(|i| i.status.name == "In Progress"));
         let keys = |rows: &[IssueSummary]| rows.iter().map(|i| i.key.clone()).collect::<Vec<_>>();
         assert_eq!(
-            keys(&storage.list_issues_filtered_for_site("site-a", &in_progress, 3).unwrap()),
+            keys(
+                &storage
+                    .list_issues_filtered_for_site("site-a", &in_progress, 3)
+                    .unwrap()
+            ),
             ["ENG-10", "ENG-9", "ENG-8"],
             "newest matches first, limit counts matches"
         );
 
-        let open_only = IssueListFilter { open_only: true, ..Default::default() };
-        assert_eq!(storage.list_issues_filtered_for_site("site-a", &open_only, 50).unwrap().len(), 10);
+        let open_only = IssueListFilter {
+            open_only: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            storage
+                .list_issues_filtered_for_site("site-a", &open_only, 50)
+                .unwrap()
+                .len(),
+            10
+        );
 
         let mine = IssueListFilter {
             project: Some("ENG"),
@@ -2680,12 +2732,25 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            keys(&storage.list_issues_filtered_for_site("site-a", &mine, 50).unwrap()),
+            keys(
+                &storage
+                    .list_issues_filtered_for_site("site-a", &mine, 50)
+                    .unwrap()
+            ),
             ["ENG-3", "ENG-2", "ENG-1"]
         );
-        let other_project = IssueListFilter { project: Some("OPS"), ..Default::default() };
-        assert!(storage.list_issues_filtered_for_site("site-a", &other_project, 50).unwrap().is_empty());
-        assert!(storage.list_issues_filtered_for_site("site-b", &open_only, 50).unwrap().is_empty());
+        let other_project = IssueListFilter {
+            project: Some("OPS"),
+            ..Default::default()
+        };
+        assert!(storage
+            .list_issues_filtered_for_site("site-a", &other_project, 50)
+            .unwrap()
+            .is_empty());
+        assert!(storage
+            .list_issues_filtered_for_site("site-b", &open_only, 50)
+            .unwrap()
+            .is_empty());
     }
 
     /// `(board_id, sprint_id, sprint_name)` of a cached issue row, or `None` when the row is gone.
@@ -2856,9 +2921,18 @@ mod tests {
             assert_eq!(listed[0].board_id, board);
             assert_eq!(listed[0].origin_board_id, Some(10));
         }
-        assert!(storage.list_sprints_for_site("site-a", 30).unwrap().is_empty());
-        assert!(storage.list_sprints_for_site("site-b", 10).unwrap().is_empty());
-        assert_eq!(board_sprint_links(&storage, "site-a"), vec![(10, 7), (20, 7)]);
+        assert!(storage
+            .list_sprints_for_site("site-a", 30)
+            .unwrap()
+            .is_empty());
+        assert!(storage
+            .list_sprints_for_site("site-b", 10)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            board_sprint_links(&storage, "site-a"),
+            vec![(10, 7), (20, 7)]
+        );
 
         // A sprint seen only through a borrowing board is linked to its owning board as well.
         storage
@@ -2921,7 +2995,10 @@ mod tests {
         // Re-opening repeats the backfill without duplicating links.
         drop(storage);
         let reopened = Storage::open(&db_path).unwrap();
-        assert_eq!(board_sprint_links(&reopened, DEFAULT_SITE_ID), vec![(7, 77)]);
+        assert_eq!(
+            board_sprint_links(&reopened, DEFAULT_SITE_ID),
+            vec![(7, 77)]
+        );
         assert_eq!(board_sprint_links(&reopened, "site-a"), vec![(9, 78)]);
     }
 
@@ -2936,8 +3013,14 @@ mod tests {
         assert_eq!(compare_updated_at("", ""), Ordering::Greater);
         assert_eq!(compare_updated_at(ts, ""), Ordering::Greater);
         assert_eq!(compare_updated_at(ts, ts), Ordering::Equal);
-        assert_eq!(compare_updated_at("2026-11-14T10:00:00Z", ts), Ordering::Less);
-        assert_eq!(compare_updated_at("2026-11-16T10:00:00Z", ts), Ordering::Greater);
+        assert_eq!(
+            compare_updated_at("2026-11-14T10:00:00Z", ts),
+            Ordering::Less
+        );
+        assert_eq!(
+            compare_updated_at("2026-11-16T10:00:00Z", ts),
+            Ordering::Greater
+        );
     }
 
     #[test]
@@ -3041,7 +3124,8 @@ mod tests {
                 .get_issue_detail_for_site("site-a", "ENG-1")
                 .unwrap()
                 .unwrap();
-            let row_count = storage.list_issues_for_site("site-a", None, 10).unwrap()[0].comment_count;
+            let row_count =
+                storage.list_issues_for_site("site-a", None, 10).unwrap()[0].comment_count;
             assert_eq!(detail.summary.comment_count, row_count);
             (detail.comments.len(), row_count)
         };
@@ -3158,7 +3242,10 @@ mod tests {
                     |r| r.get(0),
                 )
                 .unwrap();
-            assert_eq!(fts_rowid, issue_rowid, "migration must align issues_fts.rowid to issues.rowid");
+            assert_eq!(
+                fts_rowid, issue_rowid,
+                "migration must align issues_fts.rowid to issues.rowid"
+            );
         }
         let hits = reopened
             .search_issues_scoped("rocket", Some("site-a"), 10)
@@ -3190,11 +3277,29 @@ mod tests {
         };
 
         let items = vec![
-            make("ENG-1", "ENG", "In Progress", StatusCategory::InProgress, Some("u1")),
+            make(
+                "ENG-1",
+                "ENG",
+                "In Progress",
+                StatusCategory::InProgress,
+                Some("u1"),
+            ),
             make("ENG-2", "ENG", "Done", StatusCategory::Done, Some("u1")),
-            make("ENG-3", "ENG", "진행 중", StatusCategory::InProgress, Some("u2")),
+            make(
+                "ENG-3",
+                "ENG",
+                "진행 중",
+                StatusCategory::InProgress,
+                Some("u2"),
+            ),
             make("ENG-4", "ENG", "To Do", StatusCategory::Todo, None),
-            make("OPS-1", "OPS", "In Review", StatusCategory::InProgress, Some("u1")),
+            make(
+                "OPS-1",
+                "OPS",
+                "In Review",
+                StatusCategory::InProgress,
+                Some("u1"),
+            ),
             make("OPS-2", "OPS", "완료", StatusCategory::Done, Some("u2")),
         ];
         storage.upsert_issues_for_site("site-a", &items).unwrap();
@@ -3248,7 +3353,11 @@ mod tests {
             let counted = storage
                 .count_issues_filtered_for_site("site-a", filter)
                 .unwrap();
-            assert_eq!(counted, listed.len(), "parity mismatch for filter {filter:?}");
+            assert_eq!(
+                counted,
+                listed.len(),
+                "parity mismatch for filter {filter:?}"
+            );
         }
     }
 }

@@ -218,7 +218,12 @@ impl AssigneeOverlay {
                     theme.muted_style()
                 },
             )));
-            hitmap.add_line(chunks[1].x, chunks[1].y, chunks[1].width, HitTarget::OverlayItem(0));
+            hitmap.add_line(
+                chunks[1].x,
+                chunks[1].y,
+                chunks[1].width,
+                HitTarget::OverlayItem(0),
+            );
             lines.push(Line::from(Span::styled(
                 "  Searching assignable users…",
                 theme.muted_style(),
@@ -233,7 +238,12 @@ impl AssigneeOverlay {
                     theme.muted_style()
                 },
             )));
-            hitmap.add_line(chunks[1].x, chunks[1].y, chunks[1].width, HitTarget::OverlayItem(0));
+            hitmap.add_line(
+                chunks[1].x,
+                chunks[1].y,
+                chunks[1].width,
+                HitTarget::OverlayItem(0),
+            );
             lines.push(Line::from(Span::styled(
                 format!("  Error: {err}"),
                 Style::default().fg(theme.error),
@@ -328,7 +338,10 @@ mod tests {
         assert!(matches!(ov.selected_assignee(), Some(None)));
 
         ov.handle(&Action::MoveDown);
-        assert_eq!(ov.selected_assignee().unwrap().unwrap().display_name, "Jane Doe");
+        assert_eq!(
+            ov.selected_assignee().unwrap().unwrap().display_name,
+            "Jane Doe"
+        );
 
         assert_eq!(
             ov.handle(&Action::Paste("alice\n".into())),

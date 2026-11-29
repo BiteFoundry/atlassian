@@ -129,10 +129,7 @@ pub enum StoredCredentials {
         scopes: Vec<String>,
     },
     /// Account-level Atlassian Cloud API Token shared across unlimited `*.atlassian.net` sites.
-    CloudAccountToken {
-        email: String,
-        api_token: String,
-    },
+    CloudAccountToken { email: String, api_token: String },
 }
 
 impl StoredCredentials {
@@ -218,10 +215,12 @@ impl StoredCredentials {
                 DeploymentKind::Cloud => "Signed in (Cloud Bearer PAT)".to_string(),
                 DeploymentKind::DataCenter => "Signed in (Data Center PAT)".to_string(),
             },
-            Self::CloudOAuth { email, .. } => match email.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(e) => format!("Signed in (Cloud OAuth 2.0: {e})"),
-                None => "Signed in (Cloud OAuth 2.0)".to_string(),
-            },
+            Self::CloudOAuth { email, .. } => {
+                match email.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    Some(e) => format!("Signed in (Cloud OAuth 2.0: {e})"),
+                    None => "Signed in (Cloud OAuth 2.0)".to_string(),
+                }
+            }
             Self::CloudAccountToken { email, .. } => {
                 format!("Signed in (Cloud Shared API Token: {email})")
             }
@@ -307,10 +306,7 @@ impl OAuthLoopbackSession {
         )
         .await?;
 
-        let access_token = creds
-            .oauth_access_token()
-            .unwrap_or_default()
-            .to_string();
+        let access_token = creds.oauth_access_token().unwrap_or_default().to_string();
 
         if let Ok(Some(email)) = fetch_oauth_me_email(http, &opts.api_base, &access_token).await {
             if let StoredCredentials::CloudOAuth {
@@ -467,7 +463,11 @@ pub async fn refresh_oauth_token(
         "client_id": client_id.trim(),
         "refresh_token": current_refresh,
     });
-    if let Some(secret) = client_secret.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(secret) = client_secret
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         payload["client_secret"] = Value::String(secret.to_string());
     }
 
@@ -784,7 +784,11 @@ async fn parse_oauth_token_response(
 
 fn extract_oauth_error(body: &str) -> String {
     if let Ok(val) = serde_json::from_str::<Value>(body) {
-        let err = val.get("error").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let err = val
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
         let desc = val
             .get("error_description")
             .or_else(|| val.get("message"))
@@ -1346,11 +1350,7 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{
-        http::HeaderMap,
-        routing::post,
-        Json,
-    };
+    use axum::{http::HeaderMap, routing::post, Json};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tempfile::tempdir;
 
@@ -1436,10 +1436,7 @@ mod tests {
             deployment: DeploymentKind::DataCenter,
         };
         let mgr = AuthManager::with_credentials("work", creds);
-        assert_eq!(
-            mgr.authorization_header().unwrap(),
-            "Bearer pat-secret-xyz"
-        );
+        assert_eq!(mgr.authorization_header().unwrap(), "Bearer pat-secret-xyz");
         let summary = mgr.status_summary();
         assert_eq!(summary, "Signed in (Data Center PAT)");
         assert!(!summary.contains("pat-secret-xyz"));
@@ -1454,7 +1451,10 @@ mod tests {
         assert_eq!(shared.deployment(), DeploymentKind::Cloud);
         assert_eq!(
             shared.authorization_header(),
-            format!("Basic {}", BASE64_STANDARD.encode("dev@acme.com:shared-tok"))
+            format!(
+                "Basic {}",
+                BASE64_STANDARD.encode("dev@acme.com:shared-tok")
+            )
         );
         assert_eq!(
             shared.status_summary(),
@@ -1588,9 +1588,18 @@ mod tests {
         assert_eq!(parsed.host_str(), Some("auth.atlassian.com"));
         assert_eq!(parsed.path(), "/authorize");
         let params: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
-        assert_eq!(params.get("audience").map(String::as_str), Some("api.atlassian.com"));
-        assert_eq!(params.get("client_id").map(String::as_str), Some("my-client-id"));
-        assert_eq!(params.get("response_type").map(String::as_str), Some("code"));
+        assert_eq!(
+            params.get("audience").map(String::as_str),
+            Some("api.atlassian.com")
+        );
+        assert_eq!(
+            params.get("client_id").map(String::as_str),
+            Some("my-client-id")
+        );
+        assert_eq!(
+            params.get("response_type").map(String::as_str),
+            Some("code")
+        );
         assert_eq!(params.get("prompt").map(String::as_str), Some("consent"));
         assert_eq!(params.get("state").map(String::as_str), Some("state-xyz"));
         assert_eq!(
@@ -1632,7 +1641,10 @@ mod tests {
             .route(
                 "/oauth/token",
                 post(|Json(body): Json<Value>| async move {
-                    let grant = body.get("grant_type").and_then(|v| v.as_str()).unwrap_or("");
+                    let grant = body
+                        .get("grant_type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
                     if grant == "authorization_code" {
                         assert_eq!(body["client_id"], "cid-1");
                         assert_eq!(body["client_secret"], "csec-1");
@@ -1904,10 +1916,16 @@ mod tests {
         let dir = tempdir().unwrap();
         let mgr = manager_with_env_pat(dir.path(), EnvCredentialPolicy::Primary);
         assert_eq!(mgr.env_policy(), EnvCredentialPolicy::Primary);
-        assert_eq!(AuthManager::new("x").env_policy(), EnvCredentialPolicy::Primary);
+        assert_eq!(
+            AuthManager::new("x").env_policy(),
+            EnvCredentialPolicy::Primary
+        );
         mgr.save_credentials(&stored_api_token()).unwrap();
         // Primary: the environment wins over the stored credential (unchanged behaviour).
-        assert_eq!(mgr.load_credentials_with_env(true).unwrap(), Some(env_pat()));
+        assert_eq!(
+            mgr.load_credentials_with_env(true).unwrap(),
+            Some(env_pat())
+        );
     }
 
     #[test]
@@ -1929,7 +1947,10 @@ mod tests {
         let _guard = EnvGuard::clear(ALL_AUTH_ENVS);
         let dir = tempdir().unwrap();
         let mgr = manager_with_env_pat(dir.path(), EnvCredentialPolicy::FallbackOnly);
-        assert_eq!(mgr.load_credentials_with_env(true).unwrap(), Some(env_pat()));
+        assert_eq!(
+            mgr.load_credentials_with_env(true).unwrap(),
+            Some(env_pat())
+        );
     }
 
     #[test]
@@ -1946,7 +1967,10 @@ mod tests {
         );
         // An isolated fallback file never consults the environment, whatever the policy.
         let isolated = manager_with_env_pat(dir.path(), EnvCredentialPolicy::Primary);
-        assert_eq!(isolated.load_credentials().unwrap(), Some(stored_api_token()));
+        assert_eq!(
+            isolated.load_credentials().unwrap(),
+            Some(stored_api_token())
+        );
     }
 
     #[test]

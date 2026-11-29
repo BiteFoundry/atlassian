@@ -458,7 +458,13 @@ mod tests {
         }
     }
 
-    fn make_page(id: &str, space_key: &str, title: &str, updated_at: &str, site_host: &str) -> PageSummary {
+    fn make_page(
+        id: &str,
+        space_key: &str,
+        title: &str,
+        updated_at: &str,
+        site_host: &str,
+    ) -> PageSummary {
         PageSummary {
             id: id.to_string(),
             space_id: format!("sp-{space_key}"),
@@ -562,11 +568,19 @@ mod tests {
 
         storage.delete_site_data("acme-cloud").unwrap();
         assert!(storage.get_site("acme-cloud").unwrap().is_none());
-        assert_eq!(storage.cache_counts_for_site("acme-cloud").unwrap().issues, 0);
+        assert_eq!(
+            storage.cache_counts_for_site("acme-cloud").unwrap().issues,
+            0
+        );
         assert_eq!(storage.cache_counts_for_site("corp-dc").unwrap().issues, 1);
-        assert_eq!(storage.cache_counts_for_site("corp-dc").unwrap().projects, 1);
+        assert_eq!(
+            storage.cache_counts_for_site("corp-dc").unwrap().projects,
+            1
+        );
 
-        let hits = storage.unified_search_scoped("deployment", None, 10).unwrap();
+        let hits = storage
+            .unified_search_scoped("deployment", None, 10)
+            .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].0, "corp-dc");
     }
@@ -670,10 +684,16 @@ mod tests {
             .unwrap();
 
         storage
-            .upsert_spaces_for_site("acme-cloud", &[make_space("DOCS", "Acme Docs", "acme.atlassian.net")])
+            .upsert_spaces_for_site(
+                "acme-cloud",
+                &[make_space("DOCS", "Acme Docs", "acme.atlassian.net")],
+            )
             .unwrap();
         storage
-            .upsert_spaces_for_site("corp-dc", &[make_space("DOCS", "Corp Docs", "jira.corp.internal")])
+            .upsert_spaces_for_site(
+                "corp-dc",
+                &[make_space("DOCS", "Corp Docs", "jira.corp.internal")],
+            )
             .unwrap();
 
         let acme_page = make_page(
@@ -918,7 +938,10 @@ mod tests {
         let all_hits = storage.unified_search_scoped("배포", None, 20).unwrap();
         assert_eq!(all_hits.len(), 4);
         assert_eq!(
-            all_hits.iter().filter(|(sid, _)| sid == "acme-cloud").count(),
+            all_hits
+                .iter()
+                .filter(|(sid, _)| sid == "acme-cloud")
+                .count(),
             2
         );
         assert_eq!(
@@ -967,11 +990,20 @@ mod tests {
         storage.delete_site_data("acme-cloud").unwrap();
 
         assert_eq!(links("acme-cloud"), 0);
-        assert!(storage.list_sprints_for_site("acme-cloud", 1).unwrap().is_empty());
-        assert!(storage.list_sprints_for_site("acme-cloud", 2).unwrap().is_empty());
+        assert!(storage
+            .list_sprints_for_site("acme-cloud", 1)
+            .unwrap()
+            .is_empty());
+        assert!(storage
+            .list_sprints_for_site("acme-cloud", 2)
+            .unwrap()
+            .is_empty());
         // The other site keeps its sprint and both board links.
         assert_eq!(links("corp-dc"), 2);
-        assert_eq!(storage.list_sprints_for_site("corp-dc", 2).unwrap().len(), 1);
+        assert_eq!(
+            storage.list_sprints_for_site("corp-dc", 2).unwrap().len(),
+            1
+        );
     }
 
     #[test]
@@ -983,10 +1015,17 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(storage.identity_for_site("acme").unwrap(), None);
-        storage.save_identity_for_site("acme", &me("acct-1")).unwrap();
-        storage.save_identity_for_site("acme", &me("acct-2")).unwrap();
+        storage
+            .save_identity_for_site("acme", &me("acct-1"))
+            .unwrap();
+        storage
+            .save_identity_for_site("acme", &me("acct-2"))
+            .unwrap();
         storage.save_identity_for_site("corp", &me("jdoe")).unwrap();
-        assert_eq!(storage.identity_for_site("acme").unwrap(), Some(me("acct-2")));
+        assert_eq!(
+            storage.identity_for_site("acme").unwrap(),
+            Some(me("acct-2"))
+        );
 
         storage.delete_site_data("acme").unwrap();
         assert_eq!(storage.identity_for_site("acme").unwrap(), None);

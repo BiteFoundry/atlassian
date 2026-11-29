@@ -310,7 +310,6 @@ async fn confluence_workflows_keep_native_body_and_use_versioned_metadata_on_dc(
     }
 }
 
-
 #[tokio::test]
 async fn detail_defaults_to_compact_on_cli_and_mcp_for_live_and_offline() {
     for cloud in [true, false] {
@@ -842,8 +841,11 @@ async fn built_cli_handles_hyphen_text_payloads_and_rejects_missing_value_before
     // Missing value before --dry-run MUST fail with 0 writes.
     mock.cli(&["edit", "ATL-1", "--append", "--dry-run"], false)
         .await;
-    mock.cli(&["edit", "ATL-1", "--replace", "Fixture", "--dry-run"], false)
-        .await;
+    mock.cli(
+        &["edit", "ATL-1", "--replace", "Fixture", "--dry-run"],
+        false,
+    )
+    .await;
     mock.cli(
         &[
             "wiki",
@@ -892,12 +894,26 @@ async fn built_cli_handles_hyphen_text_payloads_and_rejects_missing_value_before
 
     // Jira --replace with hyphen-leading OLD and NEW values in order.
     mock.cli(
-        &["edit", "ATL-1", "--replace", "첫째 항목", "- 바뀐 항목", "--json"],
+        &[
+            "edit",
+            "ATL-1",
+            "--replace",
+            "첫째 항목",
+            "- 바뀐 항목",
+            "--json",
+        ],
         true,
     )
     .await;
     mock.cli(
-        &["edit", "ATL-1", "--replace", "- 바뀐 항목", "- 최종 항목", "--json"],
+        &[
+            "edit",
+            "ATL-1",
+            "--replace",
+            "- 바뀐 항목",
+            "- 최종 항목",
+            "--json",
+        ],
         true,
     )
     .await;
@@ -924,7 +940,10 @@ async fn built_cli_handles_hyphen_text_payloads_and_rejects_missing_value_before
         )
         .await;
     assert_eq!(worklog["worklog"]["timeSpentSeconds"], 60);
-    assert_eq!(worklog["worklog"]["comment"]["content"][0]["type"], "bulletList");
+    assert_eq!(
+        worklog["worklog"]["comment"]["content"][0]["type"],
+        "bulletList"
+    );
 
     // Confluence wiki edit with hyphen title and two-line list append.
     let updated_page = mock
@@ -965,9 +984,7 @@ async fn mcp_read_only_filters_catalog_blocks_writes_and_keeps_default_mode_work
     let (ro_jira_resp, ro_jira_line) = mock
         .mcp_rpc("jira", &["--read-only"], list_req.clone())
         .await;
-    let (ro_conf_resp, ro_conf_line) = mock
-        .mcp_rpc("confluence", &["--read-only"], list_req)
-        .await;
+    let (ro_conf_resp, ro_conf_line) = mock.mcp_rpc("confluence", &["--read-only"], list_req).await;
 
     let full_tools = full_resp["result"]["tools"].as_array().unwrap();
     let ro_jira_tools = ro_jira_resp["result"]["tools"].as_array().unwrap();
@@ -1051,7 +1068,9 @@ async fn mcp_read_only_filters_catalog_blocks_writes_and_keeps_default_mode_work
             true,
         )
         .await;
-    assert_eq!(updated["issue"]["summary"]["summary"], "Allowed in full mode");
+    assert_eq!(
+        updated["issue"]["summary"]["summary"],
+        "Allowed in full mode"
+    );
     assert_eq!(mock.state.lock().unwrap().writes.len(), 1);
 }
-

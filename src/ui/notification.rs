@@ -165,8 +165,8 @@ pub fn show(_summary: &str, _body: &str) {}
 #[cfg(test)]
 mod tests {
     use super::{
-        issue_body, linux_desktop_notifications_available_with, page_body, should_notify,
-        truncate, InFlightGuard, MAX_BODY_CHARS, MAX_IN_FLIGHT_NOTIFICATIONS,
+        issue_body, linux_desktop_notifications_available_with, page_body, should_notify, truncate,
+        InFlightGuard, MAX_BODY_CHARS, MAX_IN_FLIGHT_NOTIFICATIONS,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
 

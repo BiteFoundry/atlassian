@@ -593,14 +593,21 @@ impl AppState {
 
     pub fn current_cross_ref(&self, tab: WorkspaceTab) -> Option<CrossRefTarget> {
         match tab {
-            WorkspaceTab::Confluence => self.active_page.as_ref().map(|p| CrossRefTarget::ConfluencePage {
-                page_id: p.summary.id.clone(),
-                title: Some(p.summary.title.clone()),
-            }),
-            _ => self.active_issue.as_ref().map(|i| CrossRefTarget::JiraIssue {
-                key: i.summary.key.clone(),
-                label: Some(i.summary.summary.clone()),
-            }),
+            WorkspaceTab::Confluence => {
+                self.active_page
+                    .as_ref()
+                    .map(|p| CrossRefTarget::ConfluencePage {
+                        page_id: p.summary.id.clone(),
+                        title: Some(p.summary.title.clone()),
+                    })
+            }
+            _ => self
+                .active_issue
+                .as_ref()
+                .map(|i| CrossRefTarget::JiraIssue {
+                    key: i.summary.key.clone(),
+                    label: Some(i.summary.summary.clone()),
+                }),
         }
     }
 
@@ -608,7 +615,9 @@ impl AppState {
         let mut out: Vec<CrossRefTarget> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
 
-        let push_unique = |out: &mut Vec<CrossRefTarget>, seen: &mut HashSet<String>, item: CrossRefTarget| {
+        let push_unique = |out: &mut Vec<CrossRefTarget>,
+                           seen: &mut HashSet<String>,
+                           item: CrossRefTarget| {
             let key = match &item {
                 CrossRefTarget::JiraIssue { key, .. } => format!("J:{}", key.to_ascii_uppercase()),
                 CrossRefTarget::ConfluencePage { page_id, .. } => format!("C:{page_id}"),
@@ -639,7 +648,10 @@ impl AppState {
                 push_unique(
                     &mut out,
                     &mut seen,
-                    CrossRefTarget::JiraIssue { key: k, label: None },
+                    CrossRefTarget::JiraIssue {
+                        key: k,
+                        label: None,
+                    },
                 );
             }
             return (page.summary.title.clone(), out);
@@ -684,7 +696,10 @@ impl AppState {
                 push_unique(
                     &mut out,
                     &mut seen,
-                    CrossRefTarget::JiraIssue { key: k, label: None },
+                    CrossRefTarget::JiraIssue {
+                        key: k,
+                        label: None,
+                    },
                 );
             }
         }
@@ -783,9 +798,7 @@ impl AppState {
         {
             let filtered: Vec<(String, UnifiedSearchHit)> = scoped_hits
                 .into_iter()
-                .filter(|(sid, _)| {
-                    !self.site_scope.is_all() || self.site_is_enabled_in_config(sid)
-                })
+                .filter(|(sid, _)| !self.site_scope.is_all() || self.site_is_enabled_in_config(sid))
                 .collect();
             let show_pills = self.site_scope.is_all()
                 && (self.config.enabled_sites().len() > 1

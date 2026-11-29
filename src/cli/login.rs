@@ -70,11 +70,7 @@ pub(super) async fn cmd_login(
         .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all"));
     let target_site = if let Some(raw) = explicit_site_ref {
         let Some(found) = cfg.find_effective_site(raw) else {
-            let available: Vec<String> = cfg
-                .effective_sites()
-                .into_iter()
-                .map(|s| s.id)
-                .collect();
+            let available: Vec<String> = cfg.effective_sites().into_iter().map(|s| s.id).collect();
             if available.is_empty() {
                 bail!(
                     "Site '{raw}' not found (no sites configured). Run `atlassian sites add <URL>` or `atlassian login --oauth` first."
@@ -96,7 +92,12 @@ pub(super) async fn cmd_login(
         .or_else(|| cfg.resolved_site_profile().map(|s| s.site_url))
         .unwrap_or_else(|| cfg.site_url.clone());
 
-    let raw_url = match params.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let raw_url = match params
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(u) => u.to_string(),
         None => {
             if !default_url_hint.trim().is_empty()
@@ -295,11 +296,8 @@ pub(super) async fn cmd_login(
             (sid, acct, name)
         } else {
             let base_id = config::slugify_site_id(&site_url);
-            let existing_ids: Vec<String> = cfg
-                .effective_sites()
-                .into_iter()
-                .map(|s| s.id)
-                .collect();
+            let existing_ids: Vec<String> =
+                cfg.effective_sites().into_iter().map(|s| s.id).collect();
             let mut sid = base_id.clone();
             let mut suffix = 2usize;
             while existing_ids.iter().any(|id| id.eq_ignore_ascii_case(&sid)) {
@@ -364,29 +362,30 @@ pub(super) async fn cmd_login(
     // Validate credentials against the target site BEFORE persisting config or credentials.
     let probe_auth = AuthManager::with_credentials(&account_id, creds.clone());
     let mut probe_client = AtlassianClient::for_site(&candidate_profile, probe_auth, None)?;
-    let new_confluence_credential = match (&confluence_pat, &candidate_profile.confluence_account_id)
-    {
-        (Some(token), Some(conf_account)) => {
-            let conf_creds = StoredCredentials::BearerPat {
-                site_url: candidate_profile.effective_confluence_root(),
-                token: token.clone(),
-                deployment,
-            };
-            probe_client = probe_client.with_confluence_auth(AuthManager::with_credentials(
-                conf_account,
-                conf_creds.clone(),
-            ));
-            Some((conf_account.clone(), conf_creds))
-        }
-        (None, Some(conf_account)) => {
-            // The site already has a separate Confluence credential: probe with that one.
-            probe_client = probe_client.with_confluence_auth(
-                AuthManager::for_account(conf_account).with_env_policy(EnvCredentialPolicy::Never),
-            );
-            None
-        }
-        _ => None,
-    };
+    let new_confluence_credential =
+        match (&confluence_pat, &candidate_profile.confluence_account_id) {
+            (Some(token), Some(conf_account)) => {
+                let conf_creds = StoredCredentials::BearerPat {
+                    site_url: candidate_profile.effective_confluence_root(),
+                    token: token.clone(),
+                    deployment,
+                };
+                probe_client = probe_client.with_confluence_auth(AuthManager::with_credentials(
+                    conf_account,
+                    conf_creds.clone(),
+                ));
+                Some((conf_account.clone(), conf_creds))
+            }
+            (None, Some(conf_account)) => {
+                // The site already has a separate Confluence credential: probe with that one.
+                probe_client = probe_client.with_confluence_auth(
+                    AuthManager::for_account(conf_account)
+                        .with_env_policy(EnvCredentialPolicy::Never),
+                );
+                None
+            }
+            _ => None,
+        };
     let probe = probe_client.probe_identity().await;
     let me = decide_login_identity(persona, &probe).map_err(|err| with_login_help(err, &help))?;
     if new_confluence_credential.is_some() {
@@ -480,7 +479,10 @@ pub(super) async fn cmd_login(
 
 /// Picks the user a login belongs to from the per-product probe (see
 /// [IdentityProbe::login_user]).
-pub(super) fn decide_login_identity(persona: Persona, probe: &IdentityProbe) -> Result<crate::models::UserSummary> {
+pub(super) fn decide_login_identity(
+    persona: Persona,
+    probe: &IdentityProbe,
+) -> Result<crate::models::UserSummary> {
     probe.login_user(persona)
 }
 
@@ -512,7 +514,11 @@ pub(super) fn identity_json(probe: &IdentityProbe) -> Value {
 
 /// Next steps appended to a login failure (credential rejected, or the hidden prompt
 /// returned nothing — common when pasting into Windows consoles).
-pub(super) fn login_failure_help(persona: Persona, site_url: &str, deployment: DeploymentKind) -> String {
+pub(super) fn login_failure_help(
+    persona: Persona,
+    site_url: &str,
+    deployment: DeploymentKind,
+) -> String {
     let cmd = persona.command_name();
     let url = if site_url.trim().is_empty() {
         "<URL>"
@@ -546,11 +552,7 @@ pub(super) fn with_login_help(err: anyhow::Error, help: &str) -> anyhow::Error {
     }
 }
 
-async fn cmd_login_oauth(
-    cfg: &mut AppConfig,
-    params: LoginParams,
-    json_out: bool,
-) -> Result<()> {
+async fn cmd_login_oauth(cfg: &mut AppConfig, params: LoginParams, json_out: bool) -> Result<()> {
     let client_id = match params
         .client_id
         .as_deref()
@@ -723,7 +725,12 @@ async fn cmd_login_cloud_account(
     auth.save_credentials(&creds)?;
 
     let mut added_site: Option<SiteProfile> = None;
-    if let Some(raw_url) = params.url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(raw_url) = params
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let site_url = config::normalize_base_url(raw_url);
         let site_id = config::slugify_site_id(&site_url);
         let name = params
@@ -786,7 +793,10 @@ async fn cmd_login_cloud_account(
     } else {
         println!("Saved shared Cloud account token '{account_id}' ({email}).");
         if let Some(site) = added_site {
-            println!("Registered site '{}' ({}) using account '{account_id}'.", site.id, site.site_url);
+            println!(
+                "Registered site '{}' ({}) using account '{account_id}'.",
+                site.id, site.site_url
+            );
         } else {
             println!(
                 "Attach any Cloud site with: atlassian sites add https://<site>.atlassian.net --account {account_id}"
@@ -811,7 +821,6 @@ pub(super) fn cmd_logout(cfg: &AppConfig, json_out: bool) -> Result<()> {
     Ok(())
 }
 
-
 pub(super) async fn cmd_whoami(cfg: &AppConfig, persona: Persona, json_out: bool) -> Result<()> {
     let (auth, client, storage) = open_runtime(cfg, true)?;
     let probe = client.probe_identity().await;
@@ -823,9 +832,11 @@ pub(super) async fn cmd_whoami(cfg: &AppConfig, persona: Persona, json_out: bool
     let me = match probe.jira_user().or(probe.confluence_user()) {
         Some(user) => user.clone(),
         None => {
-            return Err(decide_login_identity(persona, &probe).err().unwrap_or_else(|| {
-                anyhow::anyhow!("Neither Jira nor Confluence accepted the credential.")
-            }))
+            return Err(decide_login_identity(persona, &probe)
+                .err()
+                .unwrap_or_else(|| {
+                    anyhow::anyhow!("Neither Jira nor Confluence accepted the credential.")
+                }))
         }
     };
     let effective_site_url = client.site_url();
@@ -876,4 +887,3 @@ pub(super) async fn cmd_whoami(cfg: &AppConfig, persona: Persona, json_out: bool
     }
     Ok(())
 }
-

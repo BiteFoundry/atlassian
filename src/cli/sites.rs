@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use crate::{
     atlassian::client::IdentityProbe,
     auth::{
-        fetch_accessible_resources, run_oauth_loopback_login, AuthManager,
-        OAuthLoopbackOptions, StoredCredentials, DEFAULT_OAUTH_API_BASE, DEFAULT_OAUTH_AUTH_BASE,
+        fetch_accessible_resources, run_oauth_loopback_login, AuthManager, OAuthLoopbackOptions,
+        StoredCredentials, DEFAULT_OAUTH_API_BASE, DEFAULT_OAUTH_AUTH_BASE,
     },
     config::{self, AppConfig, DeploymentKind, Persona, SiteProfile},
     storage::{SiteRecord, Storage},
@@ -138,15 +138,20 @@ pub(super) async fn cmd_sites(cfg: &mut AppConfig, action: SitesCommand) -> Resu
                     token: pat.to_string(),
                     deployment,
                 })?;
-            } else if let Some(token) =
-                args.token.as_deref().map(str::trim).filter(|s| !s.is_empty())
+            } else if let Some(token) = args
+                .token
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
             {
                 let email = args
                     .email
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    .ok_or_else(|| anyhow::anyhow!("`--email` is required when passing `--token`."))?;
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("`--email` is required when passing `--token`.")
+                    })?;
                 let auth = AuthManager::for_account(&account_id);
                 auth.save_credentials(&StoredCredentials::ApiToken {
                     site_url: site_url.clone(),
@@ -451,7 +456,6 @@ pub(super) async fn cmd_sites(cfg: &mut AppConfig, action: SitesCommand) -> Resu
     }
 }
 
-
 pub(super) fn tls_report(sources: &[crate::atlassian::client::ExtraCaSource]) -> Value {
     json!({
         "native_roots": true,
@@ -603,9 +607,7 @@ pub(super) async fn cmd_doctor(
     let effective_deployment = client.deployment().as_str();
 
     let cache_counts = if db_path.exists() {
-        Storage::open(&db_path)
-            .and_then(|s| s.cache_counts())
-            .ok()
+        Storage::open(&db_path).and_then(|s| s.cache_counts()).ok()
     } else {
         None
     };
@@ -648,8 +650,15 @@ pub(super) async fn cmd_doctor(
         });
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        println!("atlassian-cli v{} ({})", env!("CARGO_PKG_VERSION"), persona.as_str());
-        println!("Profile: {} · Deployment: {effective_deployment}", cfg.profile);
+        println!(
+            "atlassian-cli v{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            persona.as_str()
+        );
+        println!(
+            "Profile: {} · Deployment: {effective_deployment}",
+            cfg.profile
+        );
         println!(
             "Jira URL: {}",
             if effective_site_url.is_empty() {
@@ -684,17 +693,29 @@ pub(super) async fn cmd_doctor(
         println!(
             "Config file: {} ({})",
             cfg_path.display(),
-            if cfg_path.exists() { "exists" } else { "missing" }
+            if cfg_path.exists() {
+                "exists"
+            } else {
+                "missing"
+            }
         );
         println!(
             "Credentials fallback: {} ({})",
             cred_path.display(),
-            if cred_path.exists() { "exists" } else { "missing" }
+            if cred_path.exists() {
+                "exists"
+            } else {
+                "missing"
+            }
         );
         println!(
             "SQLite DB: {} ({})",
             db_path.display(),
-            if db_path.exists() { "exists" } else { "missing" }
+            if db_path.exists() {
+                "exists"
+            } else {
+                "missing"
+            }
         );
         println!("Download dir: {}", dl_dir.display());
         if let Some(counts) = cache_counts {
@@ -732,5 +753,3 @@ pub(super) async fn cmd_doctor(
 // ---------------------------------------------------------------------------
 // Jira commands
 // ---------------------------------------------------------------------------
-
-

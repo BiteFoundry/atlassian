@@ -170,8 +170,8 @@ pub async fn check_or_apply_update_at(
         .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
     {
         let sums_bytes = download_asset_bytes(&client, sums_asset, &ua, token.as_deref()).await?;
-        let sums_text = String::from_utf8(sums_bytes)
-            .context("SHA256SUMS.txt is not valid UTF-8 text")?;
+        let sums_text =
+            String::from_utf8(sums_bytes).context("SHA256SUMS.txt is not valid UTF-8 text")?;
         verify_sha256_sums(&sums_text, &asset.name, &asset_bytes)?;
     }
 
@@ -286,7 +286,10 @@ async fn download_asset_bytes(
                 .with_context(|| format!("Failed to download asset body: {}", asset.name));
         }
         let status = resp.status();
-        bail!("Failed to download asset '{}' via API (HTTP {status})", asset.name);
+        bail!(
+            "Failed to download asset '{}' via API (HTTP {status})",
+            asset.name
+        );
     }
 
     bail!("Asset '{}' has no download URL", asset.name);
@@ -294,11 +297,7 @@ async fn download_asset_bytes(
 
 pub(crate) fn parse_semver(version: &str) -> Result<(u64, u64, u64)> {
     let stripped = strip_tag_v(version.trim());
-    let core = stripped
-        .split(['-', '+'])
-        .next()
-        .unwrap_or(stripped)
-        .trim();
+    let core = stripped.split(['-', '+']).next().unwrap_or(stripped).trim();
     let mut parts = core.split('.');
     let major: u64 = parts
         .next()
@@ -388,7 +387,10 @@ fn select_platform_asset_for<'a>(
         }
     }
     for candidate in &candidates {
-        if let Some(found) = assets.iter().find(|a| a.name.eq_ignore_ascii_case(candidate)) {
+        if let Some(found) = assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(candidate))
+        {
             return Some(found);
         }
     }
@@ -415,10 +417,7 @@ pub(crate) fn verify_sha256_sums(
         };
         let clean_name = file_part.trim_start_matches(['*', '.', '/']);
         if clean_name == asset_name
-            || Path::new(clean_name)
-                .file_name()
-                .and_then(|n| n.to_str())
-                == Some(asset_name)
+            || Path::new(clean_name).file_name().and_then(|n| n.to_str()) == Some(asset_name)
         {
             expected_hex = Some(hash.to_ascii_lowercase());
             break;
@@ -497,8 +496,12 @@ fn extract_binary_from_asset(asset_name: &str, asset_bytes: &[u8]) -> Result<Vec
 
     let tmp = TempExtractDir::new()?;
     let archive_path = tmp.path().join(asset_name);
-    std::fs::write(&archive_path, asset_bytes)
-        .with_context(|| format!("Failed to write temporary archive: {}", archive_path.display()))?;
+    std::fs::write(&archive_path, asset_bytes).with_context(|| {
+        format!(
+            "Failed to write temporary archive: {}",
+            archive_path.display()
+        )
+    })?;
 
     let extract_dir = tmp.path().join("extracted");
     std::fs::create_dir_all(&extract_dir)?;
@@ -528,7 +531,11 @@ fn extract_binary_from_asset(asset_name: &str, asset_bytes: &[u8]) -> Result<Vec
         );
     }
 
-    let primary_bin = if cfg!(windows) { "atlassian.exe" } else { "atlassian" };
+    let primary_bin = if cfg!(windows) {
+        "atlassian.exe"
+    } else {
+        "atlassian"
+    };
     let fallback_bin = if cfg!(windows) { "jira.exe" } else { "jira" };
     let found = find_file_recursive(&extract_dir, primary_bin)
         .or_else(|| find_file_recursive(&extract_dir, fallback_bin))
@@ -626,15 +633,23 @@ pub(crate) fn replace_executable_at(target_exe: &Path, new_bytes: &[u8]) -> Resu
         );
     }
 
-    std::fs::write(&new_path, new_bytes)
-        .with_context(|| format!("Failed to write new binary staging file: {}", new_path.display()))?;
+    std::fs::write(&new_path, new_bytes).with_context(|| {
+        format!(
+            "Failed to write new binary staging file: {}",
+            new_path.display()
+        )
+    })?;
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let perms = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(&new_path, perms)
-            .with_context(|| format!("Failed to set executable permissions: {}", new_path.display()))?;
+        std::fs::set_permissions(&new_path, perms).with_context(|| {
+            format!(
+                "Failed to set executable permissions: {}",
+                new_path.display()
+            )
+        })?;
     }
 
     if old_path.exists() {
@@ -749,7 +764,10 @@ mod tests {
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(output.stdout.is_empty(), "{:?}", output.stdout);
-        assert_eq!(std::fs::read(expanded.join("atlassian.exe")).unwrap(), CONTENT);
+        assert_eq!(
+            std::fs::read(expanded.join("atlassian.exe")).unwrap(),
+            CONTENT
+        );
     }
 
     #[test]
@@ -1000,7 +1018,10 @@ mod tests {
         .await
         .unwrap_err();
         let err_chain = format!("{err:#}");
-        assert!(err_chain.contains("SHA-256"), "unexpected error: {err_chain}");
+        assert!(
+            err_chain.contains("SHA-256"),
+            "unexpected error: {err_chain}"
+        );
         assert_eq!(std::fs::read(&fake_exe).unwrap(), b"ORIGINAL-SAFE-BINARY");
         assert!(!append_ext_suffix(&fake_exe, ".old").exists());
 

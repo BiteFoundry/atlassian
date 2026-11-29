@@ -20,9 +20,9 @@ use crate::{
         hitmap::{ButtonId, HitMap, HitTarget},
         keymap::Action,
         overlays::{
-            centered_rect, modal_block, modal_pill_muted, modal_pill_primary,
-            modal_pill_secondary, read_clipboard_text, register_modal_chrome, render_button_bar,
-            sanitize_single_line, wrap_text_with_cursor_line, OverlayOutcome,
+            centered_rect, modal_block, modal_pill_muted, modal_pill_primary, modal_pill_secondary,
+            read_clipboard_text, register_modal_chrome, render_button_bar, sanitize_single_line,
+            wrap_text_with_cursor_line, OverlayOutcome,
         },
         text_edit::TextBuffer,
     },
@@ -198,8 +198,7 @@ impl IssueFormOverlay {
         let cur_labels = self.parsed_labels();
 
         IssueUpdate {
-            summary: (cur_summary != self.initial_summary.trim())
-                .then(|| cur_summary.to_string()),
+            summary: (cur_summary != self.initial_summary.trim()).then(|| cur_summary.to_string()),
             description_markdown: (self.description.text != self.initial_description)
                 .then(|| self.description.text.clone()),
             priority: (!cur_priority.is_empty() && cur_priority != self.initial_priority.trim())
@@ -512,29 +511,30 @@ impl IssueFormOverlay {
             })
             .split(inner);
 
-        let field_line = |f: IssueFormField, label: &str, val: &str, locked: bool| -> Line<'static> {
-            let active = self.field == f;
-            let lbl_style = if active {
-                theme.accent_style()
-            } else {
-                theme.muted_style()
+        let field_line =
+            |f: IssueFormField, label: &str, val: &str, locked: bool| -> Line<'static> {
+                let active = self.field == f;
+                let lbl_style = if active {
+                    theme.accent_style()
+                } else {
+                    theme.muted_style()
+                };
+                let cursor = if active && !locked { "▏" } else { "" };
+                Line::from(vec![
+                    Span::styled(format!(" {label:<12}: "), lbl_style),
+                    Span::styled(
+                        val.to_string(),
+                        if locked {
+                            theme.muted_style()
+                        } else if active {
+                            Style::default().fg(theme.fg).add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(theme.fg)
+                        },
+                    ),
+                    Span::styled(cursor, theme.accent_style()),
+                ])
             };
-            let cursor = if active && !locked { "▏" } else { "" };
-            Line::from(vec![
-                Span::styled(format!(" {label:<12}: "), lbl_style),
-                Span::styled(
-                    val.to_string(),
-                    if locked {
-                        theme.muted_style()
-                    } else if active {
-                        Style::default().fg(theme.fg).add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default().fg(theme.fg)
-                    },
-                ),
-                Span::styled(cursor, theme.accent_style()),
-            ])
-        };
 
         let is_edit = self.edit_key.is_some();
         let type_display = if is_edit {
@@ -543,11 +543,36 @@ impl IssueFormOverlay {
             format!("◀ {} ▶", self.issue_type.text)
         };
         let top_lines = vec![
-            field_line(IssueFormField::Project, "Project", &self.project.text, is_edit),
-            field_line(IssueFormField::IssueType, "Type (←/→)", &type_display, is_edit),
-            field_line(IssueFormField::Summary, "Summary", &self.summary.text, false),
-            field_line(IssueFormField::Priority, "Priority", &self.priority.text, false),
-            field_line(IssueFormField::Labels, "Labels (,)", &self.labels.text, false),
+            field_line(
+                IssueFormField::Project,
+                "Project",
+                &self.project.text,
+                is_edit,
+            ),
+            field_line(
+                IssueFormField::IssueType,
+                "Type (←/→)",
+                &type_display,
+                is_edit,
+            ),
+            field_line(
+                IssueFormField::Summary,
+                "Summary",
+                &self.summary.text,
+                false,
+            ),
+            field_line(
+                IssueFormField::Priority,
+                "Priority",
+                &self.priority.text,
+                false,
+            ),
+            field_line(
+                IssueFormField::Labels,
+                "Labels (,)",
+                &self.labels.text,
+                false,
+            ),
         ];
         frame.render_widget(Paragraph::new(top_lines), chunks[0]);
         for idx in 0..5usize {
@@ -577,8 +602,11 @@ impl IssueFormOverlay {
         if desc_inner.width > 0 && desc_inner.height > 0 {
             let view_h = desc_inner.height as usize;
             let initial_w = desc_inner.width.max(4) as usize;
-            let (wrapped_check, _) =
-                wrap_text_with_cursor_line(&self.description.text, self.description.cursor, initial_w);
+            let (wrapped_check, _) = wrap_text_with_cursor_line(
+                &self.description.text,
+                self.description.cursor,
+                initial_w,
+            );
             let show_scrollbar = wrapped_check.len() > view_h && desc_inner.width > 2;
             let text_w = if show_scrollbar {
                 desc_inner.width.saturating_sub(1).max(4) as usize
@@ -593,7 +621,9 @@ impl IssueFormOverlay {
             if desc_active && self.follow_cursor {
                 if cursor_line < self.body_scroll {
                     self.body_scroll = cursor_line;
-                } else if view_h > 0 && cursor_line >= self.body_scroll.saturating_add(view_h as u16) {
+                } else if view_h > 0
+                    && cursor_line >= self.body_scroll.saturating_add(view_h as u16)
+                {
                     self.body_scroll = cursor_line.saturating_sub(view_h as u16 - 1);
                 }
                 self.follow_cursor = false;
@@ -655,9 +685,21 @@ impl IssueFormOverlay {
             frame,
             btn_area,
             &[
-                ("[Ctrl+S] Submit", ButtonId::OverlaySubmit, modal_pill_primary(theme)),
-                ("[Ctrl+E] $EDITOR", ButtonId::OverlayExternalEditor, modal_pill_secondary(theme)),
-                ("[Esc] Cancel", ButtonId::OverlayCancel, modal_pill_muted(theme)),
+                (
+                    "[Ctrl+S] Submit",
+                    ButtonId::OverlaySubmit,
+                    modal_pill_primary(theme),
+                ),
+                (
+                    "[Ctrl+E] $EDITOR",
+                    ButtonId::OverlayExternalEditor,
+                    modal_pill_secondary(theme),
+                ),
+                (
+                    "[Esc] Cancel",
+                    ButtonId::OverlayCancel,
+                    modal_pill_muted(theme),
+                ),
             ],
             Some("· Tab next · Ctrl+V paste"),
             theme,

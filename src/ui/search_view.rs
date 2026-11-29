@@ -456,9 +456,15 @@ mod tests {
             .iter()
             .map(|c| c.symbol())
             .collect();
-        assert!(text.contains("Scope: All Sites"), "missing scope indicator:\n{text}");
+        assert!(
+            text.contains("Scope: All Sites"),
+            "missing scope indicator:\n{text}"
+        );
         assert!(text.contains("[acme]"), "missing [acme] pill:\n{text}");
-        assert!(text.contains("[corp-dc]"), "missing [corp-dc] pill:\n{text}");
+        assert!(
+            text.contains("[corp-dc]"),
+            "missing [corp-dc] pill:\n{text}"
+        );
         assert!(text.contains("ENG-101"));
         assert!(text.contains("On-prem Migration Notes"));
 
@@ -491,9 +497,7 @@ mod tests {
 
         let backend = TestBackend::new(72, 12);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|f| draw(f, f.area(), &app, &mut ui))
-            .unwrap();
+        terminal.draw(|f| draw(f, f.area(), &app, &mut ui)).unwrap();
         let buf = terminal.backend().buffer();
         let top_row: String = (0..72).map(|x| buf[(x, 0)].symbol()).collect();
         assert!(
