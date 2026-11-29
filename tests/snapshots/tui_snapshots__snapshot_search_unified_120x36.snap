@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
+ Search [Local FTS5]> gateway cutover                         [/] Focus · [Ctrl+R] Remote · [Ctrl+S] Site · [Enter] Open
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▸ Results (4)   Scope: All Sites
+▸  JIRA  [Acme Cloud] ENG-101 [ENG] Blue/green EU gateway cutover
+    Roll out weighted DNS cutover across eu-central-1 with automated rollback triggers.
+   WIKI  [Acme Cloud] 40211 [ENG] Zero-Downtime Migration Runbook
+    Validated against ENG-101 and ENG-104 across Acme Cloud & Acme DC clusters.
+   JIRA  [Acme DC] ENG-104 [ENG] Cloud OAuth + DC health probe
+    Unified health probe validating multi-region gateway failover targets.
+   WIKI  [Acme Cloud] 40212 [ENG] API Gateway & Rate Limits
+    Token-bucket limiter defaults and per-tenant burst quotas for EU gateway.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ [MAIN] [Ctrl+B] Nav · [Tab] Pane · [1-6] Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                            Cozy

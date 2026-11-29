@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
+ Platform Core — Sprint 42 [h/l] Col · [j/k] Card · [t] Drawer · [m] Transition · [n] New
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  TO DO  (2)                  │  IN PROGRESS  (2)         │  IN REVIEW  (2)              │  DONE  (2)
+──────────────────────────────│───────────────────────────│──────────────────────────────│──────────────────────────────
+ ▎ ◆ ENG-102  ↑ [3]           │ ▌ ◆ ENG-101  ⇈ [5]        │ ▎ ◆ ENG-105  = [3]           │ ▎ ◆ ENG-107  = [3]
+ ▎ Token-bucket GraphQL limit │ ▌ Blue/green EU gateway c │ ▎ OTel spans for webhook ret │ ▎ Markdown export for Wiki v
+ ▎ er                         │ ▌ utover                  │ ▎ ries                       │ ▎ 2
+ ▎ @Maya Chen · 2 comments ·… │ ▌ @Alex Rivera · 4 comme… │ ▎ @Maya Chen · 6 comments ·… │ ▎ @Alex Rivera · 4 comments…
+                              │                           │                              │
+ ▎ 🐞  ENG-103  ↑ [2]          │ ▎ ☑ ENG-104  ↑ [3]        │ ▎ ☑ ENG-106  ↑ [2]           │ ▎ ☑ ENG-108  ↓ [2]
+ ▎ Fix FTS5 WAL burst sync st │ ▎ Cloud OAuth + DC health │ ▎ Rotate SAML certs on DC no │ ▎ Trim npm binary cold-start
+ ▎ all                        │ ▎  probe                  │ ▎ des                        │ ▎ @Priya Nair · 1 comments …
+ ▎ @Liam Brooks · 3 comments… │ ▎ @Priya Nair · 5 commen… │ ▎ @Liam Brooks · 2 comments… │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+                              │                           │                              │
+ [MAIN] Nav Hidden · [Tab] Pane · [1-6] Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                              Cozy

@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
+  Filters & Issues          │ JQL> ORDER BY updated DESC                             [J] Edit · [Enter] Run · [/] Filter
+────────────────────────────│───────────────────────────────────────────────────────────────────────────────────────────
+ SAVED FILTERS              │▸ ENG-101 — Issue Detail
+▸ My Open Issues            │───────────────────────────────────────────────────────────────────────────────────────────
+  Reported by Me            │ ◆ ENG / ENG-90 / ENG-101
+  Recently Updated          │ Blue/green EU gateway cutover
+  All Ope╭ Atlassian TUI Keyboard Shortcuts (?) ───────────────────────────────────────────────────────[✕ Esc]╮F]Attach…
+ ISSUES (│ Global & Workspace Tabs                           Jira Board & Issues                              │─────────
+ ▾ Acme C│  1..6 / Ctrl+1..6  Switch Board / Issues / My      h/l, j/k, Enter   Move columns/cards and open   │
+  ▸ ◆ ENG│Work / Wiki / Search / Dir                        detail drawer                                     │
+      Blu│  Tab / Shift+Tab   Cycle focus Nav <-> Main <->    m / i / a         Transition status / Assign to │
+    ◆ ENG│Detail drawer                                     me / Change assignee                              │
+      Tok│  Ctrl+P / :        Open Command Palette            n / e / c         New issue / Edit issue        │
+    🐞  EN│  Ctrl+S            Switch site / All Sites       ($EDITOR) / Add comment                           │
+      Fix│federation                                          J / /             Focus JQL query bar / Local   │
+    ☑ ENG│  Ctrl+,            Open Settings (theme, density,quick filter                                      │
+      Clo│protocol)                                           Right-click       Open context menu for issue or│e
+    ◆ ENG│  g / Backspace     Jump to cross-linked          page actions                                      │
+      OTe│Jira/Confluence / nav back                                                                          │
+    ◆ ENG│  r / U / ?         Sync all / check updates /     Forms & Editing                                  │
+      Mar│keyboard shortcuts help                             Tab / Shift+Tab   Move between form fields      │
+ ▾ Acme D│                                                    Shift+Enter       Insert newline in description │
+    ☑ ENG│ Confluence Wiki & Media                          / comment body                                    │
+      Rot│  Space / → / ←     Expand (lazy-load) or collapse  Ctrl+V            Paste text or attach clipboard│
+    ☑ ENG│page tree node                                    image                                             │
+      Tri│  / (in SPACES)     Filter spaces (~ = personal) ·  Ctrl+E            Open active Markdown body in  │
+         │ Enter / Esc / ? close help                                                                         │
+         ╰────────────────────────────────────────────────────────────────────────────────────────────────────╯
+                            │  ☐ ENG-110 Automate DNS weight rollback on 5xx spike
+                            │
+                            │ ▾ Linked Issues & Confluence Pages ([g] to jump)
+                            │  [Confluence] Zero-Downtime Migration Runbook
+                            │
+                            │ ▾ Attachments (2) — [d] Download · [v] Preview
+ [MAIN] [Ctrl+B] Nav · [Tab] Pane · [1-6] Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                            Cozy

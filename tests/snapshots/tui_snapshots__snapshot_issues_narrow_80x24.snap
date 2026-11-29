@@ -1,0 +1,28 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Dire
+  Filters & Issues      │ JQL> project = E…  [J] Edit · [Enter] Run · [/] Filter
+────────────────────────│───────────────────────────────────────────────────────
+ SAVED FILTERS          │▸ ENG-101 — Issue Detail
+▸ My Open Issues        │───────────────────────────────────────────────────────
+  Reported by Me        │ ◆ ENG / ENG-90 / ENG-101
+  Recently Updated      │ Blue/green EU gateway cutover
+  All Open Issues       │ [m]Transition [i]Assign Me [a]Assignee [c]Comment [e]…
+ ISSUES (8) ▼           │───────────────────────────────────────────────────────
+ ▾ Acme Cloud (6)       │ Status:  IN PROGRESS    Priority: ⇈ Highest
+  ▸ ◆ ENG-101 In Progr… │ Assignee: Alex Rivera     Reporter: Alex Rivera
+      Blue/green EU gat…│ Sprint: Sprint 42 — Core Scale
+    ◆ ENG-102 To Do     │ Story Points: 5.0
+      Token-bucket Grap…│ Labels: gateway, reliability, q4
+    🐞  ENG-103 To Do    │ Fix Versions: v2.14.0
+      Fix FTS5 WAL burs…│ Updated: 2025-11-19T14:22:00Z
+    ☑ ENG-104 In Progr… │
+      Cloud OAuth + DC …│ ▾ Description
+    ◆ ENG-105 In Review │  ▌ ℹ Cutover Guardrails
+      OTel spans for we…│  ▌ Keep p99 latency below 45ms and error budget burn
+    ◆ ENG-107 Done      │  ▌ <0.1% during canary ramp. See Migration Runbook.
+      Markdown export f…│
+ ▾ Acme DC (2)          │  H2 Rollout Checklist
+ [MAIN] [Ctrl+B] Nav · [Tab] Pane · [1-6] Tabs · [Ctrl+P] Palette · [?] H… Cozy

@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
+ Sync · Cache Stats · Settings
+ Site: All Sites (2 enabled) (2 configured)  |  Auth: 1/2 authenticated
+ SQLite Cache: Projects 6 · Boards 4 · Issues 142 · Spaces 5 · Pages 89
+ Status: Synced  |  Version: v<VERSION>  |  Theme: Midnight Dark  Density: Cozy  Images: OFF  Drawer: ON
+ [r] Sync All   [U] Check Update   [p] Toggle Pin   [h/l] Switch List
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Connected Sites & Accounts (2/2)   All Sites
+   Name           URL                                Deployment   Auth           State  Sync
+ ✓ Acme Cloud     acme.atlassian.net                 Cloud        Cloud Token    ● On   Synced 2025-11-19T14:20
+ ✓ Acme DC        jira.acme.internal                 Data Center  Offline        ● On   Synced 2025-11-19T14:18
+ Ctrl+S switch site · atlassian sites add / atlassian login --oauth
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▸ Jira Projects (2)                                         │  Confluence Spaces (2)
+────────────────────────────────────────────────────────────│───────────────────────────────────────────────────────────
+▸ ★ [ENG] Core Platform                                     │▸ ★ [ENG] Engineering
+      Type: software                                        │      Type: global
+    [INFRA] Cloud Infrastructure                            │    [OPS] DC Operations
+      Type: software                                        │      Type: global
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+ [MAIN] [Ctrl+B] Nav · [Tab] Pane · [1-6] Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                            Cozy

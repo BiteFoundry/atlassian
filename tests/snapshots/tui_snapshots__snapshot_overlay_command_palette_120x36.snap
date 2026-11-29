@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
+  Filters & Issues          │ JQL> ORDER BY updated DESC                             [J] Edit · [Enter] Run · [/] Filter
+────────────────────────────│───────────────────────────────────────────────────────────────────────────────────────────
+ SAVED FILTERS              │▸ ENG-101 — Issue Detail
+▸ My Open Issues            │───────────────────────────────────────────────────────────────────────────────────────────
+  Reported by Me            │ ◆ ENG / ENG-90 / ENG-101
+  Recently Updated          │ Blue/green EU gateway cutover
+  All Open Issues         ╭ Command Palette (Ctrl+P / :) ─────────────────────────────[✕ Esc]╮ [H: HTML] [Ctrl+F]Attach…
+ ISSUES (8)               │ > ▏                                                              │──────────────────────────
+ ▾ Acme Cloud (6)         │──────────────────────────────────────────────────────────────────│
+  ▸ ◆ ENG-101 In Progress │  Switch to Kanban Board                                   Ctrl+1 │a
+      Blue/green EU gatewa│  Switch to Issues & JQL Explorer                          Ctrl+2 │
+    ◆ ENG-102 To Do       │▸ Switch to My Work                                        Ctrl+3 │0
+      Token-bucket GraphQL│  Switch to Confluence Wiki & Tree                         Ctrl+4 │
+    🐞  ENG-103 To Do      │  Switch to Unified Search                                 Ctrl+5 │
+      Fix FTS5 WAL burst s│  Switch to Directory & Sync                               Ctrl+6 │
+    ☑ ENG-104 In Progress │  Transition Issue Status                                       m │
+      Cloud OAuth + DC hea│  Assign Issue to Me                                            i │g canary ramp. See
+    ◆ ENG-105 In Review   │  Change Issue Assignee                                         a │
+      OTel spans for webho│  Add Comment                                                   c │
+    ◆ ENG-107 Done        │  Create New Issue / Child Page                                 n │
+      Markdown export for │  Edit Issue / Page ($EDITOR)                                   e │
+ ▾ Acme DC (2)            │  Jump to Cross-Linked Jira / Confluence                        g │
+    ☑ ENG-106 In Review   │  Extract Links from Issue / Page                               u │
+      Rotate SAML certs on│  Toggle Inline Link URLs (href)                                h │
+    ☑ ENG-108 Done        │  Navigate Back in History                              Backspace │
+      Trim npm binary cold│ ↑/↓ select · Enter confirm · Esc cancel                          │
+                          ╰──────────────────────────────────────────────────────────────────╯
+                            │  ☑ ENG-109 Verify synthetic health checks on eu-central-1b
+                            │  ☐ ENG-110 Automate DNS weight rollback on 5xx spike
+                            │
+                            │ ▾ Linked Issues & Confluence Pages ([g] to jump)
+                            │  [Confluence] Zero-Downtime Migration Runbook
+                            │
+                            │ ▾ Attachments (2) — [d] Download · [v] Preview
+ [MAIN] [Ctrl+B] Nav · [Tab] Pane · [1-6] Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                            Cozy

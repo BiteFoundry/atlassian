@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
+▸ Assigned Open Issues (3)   All Sites                            │  Recent Confluence Pages (3)   All Sites
+──────────────────────────────────────────────────────────────────│─────────────────────────────────────────────────────
+▸ ◆ [Acme Cloud] ENG-101  IN PROGRESS  ⇈                          │▸ [Acme Cloud] [ENG] v9 2025-11-19T14:20:00Z
+    Blue/green EU gateway cutover                                 │    Zero-Downtime Migration Runbook
+  🐞  [Acme Cloud] ENG-103  TO DO  ↑                               │  [Acme Cloud] [ENG] v6 2025-11-18T16:10:00Z
+    Fix FTS5 WAL burst sync stall                                 │    API Gateway & Rate Limits
+  ◆ [Acme DC] ENG-107  DONE  =                                    │  [Acme DC] [ENG] v11 2025-11-17T08:00:00Z
+    Markdown export for Wiki v2                                   │    Incident Response Playbook
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+                                                                  │
+ [MAIN] [Ctrl+B] Nav · [Tab] Pane · [1-6] Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                            Cozy
