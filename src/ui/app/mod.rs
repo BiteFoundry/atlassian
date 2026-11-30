@@ -7,6 +7,7 @@ mod helpers;
 mod messages;
 mod navigation;
 mod requests_confluence;
+mod requests_confluence_move;
 mod requests_jira;
 mod requests_shared;
 mod state;
@@ -37,10 +38,12 @@ use crate::{
 };
 
 pub use helpers::{build_kanban_columns_for_board, builtin_filters, flatten_page_tree, SiteKey};
+#[cfg(test)]
+pub(crate) use requests_jira::{match_kanban_column_transition, KanbanTransitionMatch};
 pub use state::{
-    space_group_key, BoardUiState, ConfluenceUiState, DirectoryUiState, ExternalEditorTarget,
-    IssueUiState, KanbanColumn, MyWorkUiState, PaneFocus, SearchUiState, SpacePaneRow, TreeRow,
-    UiMsg, UiState, WorkspaceTab, TAB_LABELS,
+    space_group_key, AtlassianDragPayload, AtlassianDropTarget, BoardUiState, ConfluenceUiState,
+    DirectoryUiState, ExternalEditorTarget, IssueUiState, KanbanColumn, MyWorkUiState, PaneFocus,
+    SearchUiState, SpacePaneRow, TreeRow, UiMsg, UiState, WorkspaceTab, TAB_LABELS,
 };
 pub(crate) use state::{CachedLineHit, CachedRenderedDoc, SegmentedDocBuilder};
 

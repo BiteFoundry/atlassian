@@ -50,6 +50,10 @@ pub fn resolve_key_with_leader(key: KeyEvent, ui: &mut UiState) -> Option<Action
         }
     }
 
+    if ui.item_drag.is_engaged() && key.code == KeyCode::Esc {
+        return Some(Action::CancelDrag);
+    }
+
     if !ui.has_overlay()
         && !ui.accepts_text_input()
         && ui.zoomed_pane.is_some()
@@ -84,10 +88,19 @@ pub fn key_to_action(
 
 pub fn mouse_to_action(mouse: MouseEvent, _hitmap: &HitMap) -> Option<Action> {
     match mouse.kind {
-        MouseEventKind::Down(MouseButton::Left) => Some(Action::MouseClick {
-            row: mouse.row,
-            col: mouse.column,
-        }),
+        MouseEventKind::Down(MouseButton::Left) => {
+            if mouse.modifiers.contains(KeyModifiers::ALT) {
+                Some(Action::MouseAltClick {
+                    row: mouse.row,
+                    col: mouse.column,
+                })
+            } else {
+                Some(Action::MouseClick {
+                    row: mouse.row,
+                    col: mouse.column,
+                })
+            }
+        }
         MouseEventKind::Down(MouseButton::Right) => Some(Action::MouseRightClick {
             row: mouse.row,
             col: mouse.column,

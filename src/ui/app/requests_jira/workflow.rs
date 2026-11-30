@@ -4,9 +4,61 @@ use std::sync::atomic::Ordering;
 
 use crate::{
     atlassian::AtlassianClient,
-    models::{IssueStatus, IssueSummary, IssueTransition, UserSummary},
+    models::{IssueStatus, IssueSummary, IssueTransition, StatusCategory, UserSummary},
     ui::overlays::{assignee::AssigneeOverlay, transition::TransitionOverlay, Overlay},
 };
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum KanbanTransitionMatch {
+    Exact(IssueTransition),
+    Ambiguous(Vec<IssueTransition>),
+    Disallowed,
+}
+
+/// Resolves which workflow transition corresponds to dropping a Kanban card onto a target column.
+pub(crate) fn match_kanban_column_transition(
+    transitions: &[IssueTransition],
+    col_title: &str,
+    col_category: StatusCategory,
+    col_status_ids: &[String],
+    col_status_names: &[String],
+) -> KanbanTransitionMatch {
+    let target_title = col_title.trim();
+
+    let direct: Vec<IssueTransition> = transitions
+        .iter()
+        .filter(|tr| {
+            (!tr.to_status.id.is_empty() && col_status_ids.iter().any(|id| id == &tr.to_status.id))
+                || col_status_names
+                    .iter()
+                    .any(|n| n.eq_ignore_ascii_case(tr.to_status.name.trim()))
+                || (!target_title.is_empty()
+                    && (tr.to_status.name.trim().eq_ignore_ascii_case(target_title)
+                        || tr.name.trim().eq_ignore_ascii_case(target_title)))
+        })
+        .cloned()
+        .collect();
+    if direct.len() == 1 {
+        return KanbanTransitionMatch::Exact(direct[0].clone());
+    }
+    if direct.len() > 1 {
+        return KanbanTransitionMatch::Ambiguous(direct);
+    }
+
+    let by_category: Vec<IssueTransition> = transitions
+        .iter()
+        .filter(|tr| tr.to_status.category == col_category)
+        .cloned()
+        .collect();
+    if by_category.len() == 1 {
+        return KanbanTransitionMatch::Exact(by_category[0].clone());
+    }
+    if by_category.len() > 1 {
+        return KanbanTransitionMatch::Ambiguous(by_category);
+    }
+
+    KanbanTransitionMatch::Disallowed
+}
 
 use super::super::{
     helpers::site_matches,
@@ -51,6 +103,146 @@ impl AppState {
 
     pub fn request_transition_issue(&mut self, ui: &mut UiState, key: &str, tr: IssueTransition) {
         self.request_transition_issue_for_site(ui, None, key, tr);
+    }
+
+    /// Transitions a Jira issue after dropping its Kanban card onto `dst_col`.
+    /// Applies a 0ms optimistic local move and rolls back cleanly on workflow disallow/error.
+    pub fn request_drop_kanban_card_for_site(
+        &mut self,
+        ui: &mut UiState,
+        site_id: Option<&str>,
+        key: &str,
+        dst_col: usize,
+        col_title: &str,
+        col_category: StatusCategory,
+    ) {
+        let site = self.issue_write_site(site_id);
+        let prev_status = self.current_issue_status(site.as_deref(), key);
+        let board_col = self
+            .active_board(ui)
+            .and_then(|b| b.columns.get(dst_col))
+            .cloned();
+        let col_status_ids = board_col
+            .as_ref()
+            .map(|c| c.status_ids.clone())
+            .unwrap_or_default();
+        let col_status_names = board_col
+            .as_ref()
+            .map(|c| c.status_names.clone())
+            .unwrap_or_default();
+
+        let optimistic_status = IssueStatus {
+            id: col_status_ids.first().cloned().unwrap_or_default(),
+            name: col_status_names
+                .first()
+                .cloned()
+                .unwrap_or_else(|| col_title.to_string()),
+            category: col_category,
+        };
+        self.apply_local_status_update(site.as_deref(), key, &optimistic_status);
+        ui.board_ui.selected_col = dst_col;
+        let cols = self.build_kanban_columns(ui);
+        if let Some(pos) = cols
+            .get(dst_col)
+            .and_then(|c| c.issues.iter().position(|it| it.key == key))
+        {
+            ui.board_ui.selected_row = pos;
+        }
+        self.clamp_selections(ui);
+
+        if tokio::runtime::Handle::try_current().is_err() {
+            ui.success(format!("{key} → {col_title}"));
+            return;
+        }
+
+        ui.tasks.begin(format!("Transition {key}"));
+        let (resolved_site, client) = self.site_id_and_client_for(site.as_deref());
+        let storage = self.storage.clone();
+        let tx = self.ui_tx.clone();
+        let key_owned = key.to_string();
+        let title_owned = col_title.to_string();
+        tokio::spawn(async move {
+            let transitions = match client.list_transitions(&key_owned).await {
+                Ok(list) => list,
+                Err(e) => {
+                    let _ = tx.send(UiMsg::IssueTransitionFailed {
+                        site_id: resolved_site,
+                        key: key_owned,
+                        previous_status: prev_status,
+                        error: format!("Failed to load transitions: {e}"),
+                    });
+                    return;
+                }
+            };
+            match match_kanban_column_transition(
+                &transitions,
+                &title_owned,
+                col_category,
+                &col_status_ids,
+                &col_status_names,
+            ) {
+                KanbanTransitionMatch::Exact(tr) => {
+                    match client.transition_issue(&key_owned, &tr.id, None).await {
+                        Ok(_) => {
+                            let _ = storage.update_issue_status_for_site(
+                                &resolved_site,
+                                &key_owned,
+                                &tr.to_status,
+                            );
+                            let _ = tx.send(UiMsg::IssueTransitioned {
+                                site_id: resolved_site.clone(),
+                                key: key_owned.clone(),
+                                to_status: tr.to_status.clone(),
+                                toast: format!("{key_owned} → {}", tr.to_status.name),
+                            });
+                            if let Ok((mut detail, meta)) =
+                                client.get_issue_with_meta(&key_owned).await
+                            {
+                                let _ = storage.upsert_issue_detail_for_site_merging(
+                                    &resolved_site,
+                                    &mut detail,
+                                    !meta.remote_links_ok,
+                                );
+                                let _ = tx.send(UiMsg::IssueDetailLoaded {
+                                    seq: None,
+                                    site_id: resolved_site,
+                                    key: key_owned,
+                                    detail: Ok(detail),
+                                    not_found: false,
+                                });
+                            }
+                        }
+                        Err(e) => {
+                            let _ = tx.send(UiMsg::IssueTransitionFailed {
+                                site_id: resolved_site,
+                                key: key_owned,
+                                previous_status: prev_status,
+                                error: format!("Transition failed: {e}"),
+                            });
+                        }
+                    }
+                }
+                KanbanTransitionMatch::Ambiguous(candidates) => {
+                    let _ = tx.send(UiMsg::KanbanDropAmbiguous {
+                        site_id: resolved_site,
+                        key: key_owned,
+                        previous_status: prev_status,
+                        column_title: title_owned,
+                        transitions: candidates,
+                    });
+                }
+                KanbanTransitionMatch::Disallowed => {
+                    let _ = tx.send(UiMsg::IssueTransitionFailed {
+                        site_id: resolved_site,
+                        key: key_owned,
+                        previous_status: prev_status,
+                        error: format!(
+                            "No workflow transition available to column '{title_owned}'"
+                        ),
+                    });
+                }
+            }
+        });
     }
 
     pub fn request_transition_issue_for_site(

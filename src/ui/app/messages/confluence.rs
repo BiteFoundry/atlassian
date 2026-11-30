@@ -11,6 +11,18 @@ use super::super::{
     AppState,
 };
 
+struct PageMovedData {
+    site_id: String,
+    space_key: String,
+    page_id: String,
+    title: String,
+    old_parent_id: Option<String>,
+    new_parent_id: String,
+    new_parent_title: String,
+    updated: PageSummary,
+    task_label: String,
+}
+
 impl AppState {
     pub(super) fn handle_confluence_ui_msg(&mut self, ui: &mut UiState, msg: UiMsg) {
         match msg {
@@ -53,6 +65,35 @@ impl AppState {
                 page_id,
                 task_label,
             } => self.handle_page_deleted(ui, site_id, page_id, task_label),
+            UiMsg::PageMoved {
+                site_id,
+                space_key,
+                page_id,
+                title,
+                old_parent_id,
+                new_parent_id,
+                new_parent_title,
+                updated,
+                task_label,
+            } => self.handle_page_moved(
+                ui,
+                PageMovedData {
+                    site_id,
+                    space_key,
+                    page_id,
+                    title,
+                    old_parent_id,
+                    new_parent_id,
+                    new_parent_title,
+                    updated,
+                    task_label,
+                },
+            ),
+            UiMsg::PageMoveFailed { task_label, error } => {
+                ui.tasks.finish(&task_label, Some(error.clone()));
+                ui.error(&error);
+                self.notify_desktop("Atlassian Confluence Error", &error);
+            }
             // All other variants are routed by `handle_ui_msg`.
             _ => {}
         }
@@ -361,5 +402,111 @@ impl AppState {
         ui.wiki_render_cache.clear();
         self.clamp_selections(ui);
         ui.success(format!("Deleted Confluence page #{page_id}"));
+    }
+
+    fn handle_page_moved(&mut self, ui: &mut UiState, data: PageMovedData) {
+        let PageMovedData {
+            site_id,
+            space_key,
+            page_id,
+            title,
+            old_parent_id,
+            new_parent_id,
+            new_parent_title,
+            mut updated,
+            task_label,
+        } = data;
+        ui.tasks.finish(&task_label, None);
+        if self.site_scope.matches(&site_id) {
+            let mut prev_has_children = updated.has_children;
+            for (k, pages) in self.root_pages_by_space.iter_mut() {
+                if k.is_site(&site_id) {
+                    if let Some(existing) = pages.iter().find(|p| p.id == page_id) {
+                        if prev_has_children.is_none() {
+                            prev_has_children = existing.has_children;
+                        }
+                    }
+                    pages.retain(|p| p.id != page_id);
+                }
+            }
+            for (k, children) in self.page_children_map.iter_mut() {
+                if k.is_site(&site_id) {
+                    if let Some(existing) = children.iter().find(|p| p.id == page_id) {
+                        if prev_has_children.is_none() {
+                            prev_has_children = existing.has_children;
+                        }
+                    }
+                    children.retain(|p| p.id != page_id);
+                }
+            }
+            if let Some(ref old_pid) = old_parent_id {
+                let old_key = SiteKey::new(&site_id, old_pid);
+                if self
+                    .page_children_map
+                    .get(&old_key)
+                    .is_some_and(Vec::is_empty)
+                {
+                    self.mark_page_childless(&site_id, old_pid);
+                }
+            }
+
+            updated.parent_id = Some(new_parent_id.clone());
+            if updated.has_children.is_none() {
+                updated.has_children = prev_has_children;
+            }
+            let parent_key = SiteKey::new(&site_id, &new_parent_id);
+            for (k, roots) in self.root_pages_by_space.iter_mut() {
+                if k.is_site(&site_id) {
+                    if let Some(p) = roots.iter_mut().find(|p| p.id == new_parent_id) {
+                        p.has_children = Some(true);
+                    }
+                }
+            }
+            for (k, kids) in self.page_children_map.iter_mut() {
+                if k.is_site(&site_id) {
+                    if let Some(p) = kids.iter_mut().find(|p| p.id == new_parent_id) {
+                        p.has_children = Some(true);
+                    }
+                }
+            }
+            if let Some(kids) = self.page_children_map.get_mut(&parent_key) {
+                kids.push(updated);
+            } else if tokio::runtime::Handle::try_current().is_err() {
+                self.page_children_map
+                    .insert(parent_key.clone(), vec![updated]);
+            }
+            self.user_collapsed_pages.remove(&parent_key);
+            self.expanded_pages.insert(parent_key);
+
+            if tokio::runtime::Handle::try_current().is_ok() {
+                self.request_space_root_pages_for_site(ui, Some(&site_id), &space_key);
+                self.request_page_children_for_site(
+                    ui,
+                    &site_id,
+                    &new_parent_id,
+                    &new_parent_title,
+                    true,
+                );
+                if let Some(ref old_pid) = old_parent_id {
+                    self.request_page_children_for_site(ui, &site_id, old_pid, "", true);
+                }
+                if self
+                    .current_open_page_identity()
+                    .is_some_and(|(sid, pid)| sid.eq_ignore_ascii_case(&site_id) && pid == page_id)
+                {
+                    self.request_page_detail_for_site(ui, Some(&site_id), &page_id);
+                }
+            }
+        }
+        ui.wiki_render_cache.clear();
+        self.clamp_selections(ui);
+        if let Some(new_idx) = self
+            .current_confluence_tree(ui)
+            .iter()
+            .position(|r| r.page.id == page_id)
+        {
+            ui.confluence_ui.selected_tree_row = new_idx;
+        }
+        ui.success(format!("Moved '{title}' under '{new_parent_title}'"));
     }
 }

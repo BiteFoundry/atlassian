@@ -6,6 +6,7 @@ use anyhow::{bail, Result};
 use serde_json::json;
 
 use crate::{
+    atlassian::client::CodedError,
     auth::{run_oauth_loopback_login, AuthManager, OAuthLoopbackOptions, StoredCredentials},
     config::{self, AppConfig, DeploymentKind, Persona, SiteProfile},
     storage::{SiteRecord, Storage},
@@ -30,7 +31,10 @@ pub(super) async fn cmd_login_oauth(
         Some(id) => id,
         None => {
             if !io::stdin().is_terminal() {
-                bail!("OAuth client ID is required. Pass `--client-id <ID>` or set ATLASSIAN_OAUTH_CLIENT_ID.");
+                return Err(CodedError::not_authenticated(
+                    "OAuth client ID is required. Pass `--client-id <ID>` or set ATLASSIAN_OAUTH_CLIENT_ID.",
+                )
+                .into());
             }
             let entered = prompt_line("Atlassian OAuth 2.0 (3LO) Client ID: ")?;
             if entered.trim().is_empty() {
@@ -145,7 +149,10 @@ pub(super) async fn cmd_login_cloud_account(
         Some(e) => e.to_string(),
         None => {
             if !io::stdin().is_terminal() {
-                bail!("Email is required for `--cloud-account`. Pass `--email <email>`.");
+                return Err(CodedError::not_authenticated(
+                    "Email is required for `--cloud-account`. Pass `--email <email>`.",
+                )
+                .into());
             }
             let entered = prompt_line("Atlassian Cloud Account Email: ")?;
             if entered.trim().is_empty() {
@@ -163,7 +170,10 @@ pub(super) async fn cmd_login_cloud_account(
         Some(t) => t.to_string(),
         None => {
             if !io::stdin().is_terminal() {
-                bail!("API token is required for `--cloud-account`. Pass `--token <TOKEN>`.");
+                return Err(CodedError::not_authenticated(
+                    "API token is required for `--cloud-account`. Pass `--token <TOKEN>`.",
+                )
+                .into());
             }
             let help = login_failure_help(Persona::detect(), "", DeploymentKind::Cloud);
             let entered = rpassword::prompt_password("Atlassian Cloud API Token: ")

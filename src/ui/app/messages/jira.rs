@@ -134,6 +134,26 @@ impl AppState {
                 ui.error(&error);
                 self.notify_desktop("Atlassian Jira Error", &error);
             }
+            UiMsg::KanbanDropAmbiguous {
+                site_id,
+                key,
+                previous_status,
+                column_title,
+                transitions,
+            } => {
+                ui.tasks.finish(&format!("Transition {key}"), None);
+                if let Some(prev) = previous_status {
+                    self.apply_local_status_update(Some(&site_id), &key, &prev);
+                }
+                self.clamp_selections(ui);
+                let mut overlay = crate::ui::overlays::transition::TransitionOverlay::new(&key);
+                overlay.site_id = Some(site_id);
+                overlay.set_transitions(transitions);
+                ui.push_overlay(Overlay::Transition(overlay));
+                ui.info(format!(
+                    "Multiple transitions for '{column_title}' — select one"
+                ));
+            }
             UiMsg::IssueAssignFailed {
                 site_id,
                 key,

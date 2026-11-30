@@ -1,14 +1,29 @@
 //! Direct API-token / Personal Access Token login flow (`atlassian login`).
 
+use std::io::{self, IsTerminal};
+
 use anyhow::{bail, Result};
 use serde_json::json;
 
 use crate::{
-    atlassian::{client::IdentityProbe, AtlassianClient},
+    atlassian::{
+        client::{CodedError, IdentityProbe},
+        AtlassianClient,
+    },
     auth::{AuthManager, EnvCredentialPolicy, StoredCredentials},
     config::{self, AppConfig, DeploymentKind, Persona, SiteProfile},
     models::UserSummary,
 };
+
+fn require_interactive_login_tty(requirement: &str) -> Result<()> {
+    if !io::stdin().is_terminal() {
+        return Err(CodedError::not_authenticated(format!(
+            "Non-interactive terminal: {requirement}"
+        ))
+        .into());
+    }
+    Ok(())
+}
 
 use super::super::format::prompt_line;
 use super::{
@@ -146,6 +161,9 @@ fn resolve_login_target(
             {
                 default_url_hint.clone()
             } else {
+                require_interactive_login_tty(
+                    "site URL is required. Pass `--url https://<site>.atlassian.net`.",
+                )?;
                 let default_hint = if default_url_hint.trim().is_empty() {
                     String::new()
                 } else {
@@ -200,6 +218,9 @@ fn resolve_login_target(
         && params.token.is_none()
         && !has_confluence_pat
     {
+        require_interactive_login_tty(
+            "credentials are required. Pass `--pat <PAT>` or `--email <email> --token <token>`.",
+        )?;
         let entered = prompt_line("Separate Confluence URL (press Enter for same host): ")?;
         config::normalize_base_url(&entered)
     } else if let Some(ref matched) = matched_site {
@@ -254,7 +275,12 @@ fn resolve_login_credentials(
     } else if let Some(token) = params.token.as_deref().filter(|s| !s.trim().is_empty()) {
         let email = match params.email.as_deref().filter(|s| !s.trim().is_empty()) {
             Some(e) => e.trim().to_string(),
-            None => prompt_line("Email (or Data Center username): ")?,
+            None => {
+                require_interactive_login_tty(
+                    "email is required with `--token`. Pass `--email <email>` or use `--pat <PAT>`.",
+                )?;
+                prompt_line("Email (or Data Center username): ")?
+            }
         };
         if email.trim().is_empty() {
             bail!("Email is empty. Use `--email <email>` or `--pat <PAT>`.");
@@ -266,6 +292,9 @@ fn resolve_login_credentials(
             deployment,
         }
     } else if deployment == DeploymentKind::DataCenter {
+        require_interactive_login_tty(
+            "credentials are required. Pass `--pat <PAT>` or `--email <email> --token <token>`.",
+        )?;
         let email = if let Some(e) = params.email.as_deref().filter(|s| !s.trim().is_empty()) {
             e.trim().to_string()
         } else {
@@ -296,6 +325,9 @@ fn resolve_login_credentials(
             }
         }
     } else {
+        require_interactive_login_tty(
+            "credentials are required. Pass `--email <email> --token <API_TOKEN>`.",
+        )?;
         let email = match params.email.as_deref().filter(|s| !s.trim().is_empty()) {
             Some(e) => e.trim().to_string(),
             None => prompt_line("Atlassian account email: ")?,

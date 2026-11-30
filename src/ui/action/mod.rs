@@ -47,6 +47,7 @@ pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> boo
                 ui.drag_selection.clear();
                 ui.divider_drag.cancel();
                 ui.scrollbar_drag.cancel();
+                ui.item_drag.cancel();
                 ui.theme_picker_hover = None;
             }
             ui.pending_mouse_capture = Some(enabled);
@@ -61,12 +62,16 @@ pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> boo
         }
 
         match action {
+            Action::CancelDrag => {
+                ui.item_drag.cancel();
+                return false;
+            }
             Action::MouseDrag { row, col } => {
-                handle_mouse_drag(row, col, ui);
+                handle_mouse_drag(row, col, app, ui);
                 return false;
             }
             Action::MouseUp { row, col } => {
-                handle_mouse_up(row, col, ui);
+                handle_mouse_up(row, col, app, ui);
                 return false;
             }
             Action::MouseMove { row, col } => {
@@ -96,18 +101,29 @@ pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> boo
         }
 
         // Mouse click dispatch outside overlays.
-        if let Action::MouseClick { row, col } = action {
-            match handle_mouse_click(row, col, app, ui) {
+        match action {
+            Action::MouseClick { row, col } => match handle_mouse_click(row, col, false, app, ui) {
                 MouseStep::Done => return false,
                 MouseStep::Quit => return true,
                 MouseStep::ReDispatch(next) => {
                     action = next;
                     continue;
                 }
+            },
+            Action::MouseAltClick { row, col } => {
+                match handle_mouse_click(row, col, true, app, ui) {
+                    MouseStep::Done => return false,
+                    MouseStep::Quit => return true,
+                    MouseStep::ReDispatch(next) => {
+                        action = next;
+                        continue;
+                    }
+                }
             }
-        }
-        if let Action::MouseRightClick { row, col } = action {
-            return handle_mouse_right_click(row, col, app, ui);
+            Action::MouseRightClick { row, col } => {
+                return handle_mouse_right_click(row, col, app, ui);
+            }
+            _ => {}
         }
 
         // Inline text bar input (JQL / Local Filter / Unified Search).
@@ -150,7 +166,7 @@ fn dispatch_when_overlay_active(
     ui: &mut UiState,
 ) -> OverlayStep {
     match action {
-        Action::MouseClick { row, col } => {
+        Action::MouseClick { row, col } | Action::MouseAltClick { row, col } => {
             if matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))) {
                 let is_double_click = record_click(ui, row, col).is_double();
                 return handle_theme_picker_mouse_click(row, col, is_double_click, app, ui);

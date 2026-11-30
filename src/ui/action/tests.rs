@@ -2434,3 +2434,607 @@ async fn wave_s2_four_color_tiers_and_ascii_icons_render_cleanly() {
         }
     }
 }
+
+#[tokio::test]
+async fn kanban_card_drag_and_drop_transitions_column_and_rejects_same_column() {
+    use crate::models::{IssueStatus, IssueTransition, StatusCategory};
+    use crate::ui::app::{match_kanban_column_transition, KanbanTransitionMatch};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    ui.active_tab = WorkspaceTab::Board;
+    ui.board_ui.drawer_open = false;
+
+    let backend = TestBackend::new(120, 32);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+
+    let card_rect = ui
+        .hitmap
+        .region_of(HitTarget::KanbanCard { col: 0, row: 0 })
+        .expect("Kanban card 0,0 must be registered");
+    let col0_rect = ui
+        .hitmap
+        .region_of(HitTarget::KanbanColumn(0))
+        .expect("Kanban column 0 must be registered");
+    let col1_rect = ui
+        .hitmap
+        .region_of(HitTarget::KanbanColumn(1))
+        .expect("Kanban column 1 must be registered");
+
+    // 1. Plain Down(Left) on KanbanCard arms item_drag and does NOT arm drag_selection.
+    dispatch(
+        Action::MouseClick {
+            row: card_rect.y + 1,
+            col: card_rect.x + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_pending());
+    assert!(!ui.drag_selection.is_pending() && !ui.drag_selection.is_active());
+
+    // 2. Dragging within same column marks feedback invalid and releasing does NOT transition.
+    dispatch(
+        Action::MouseDrag {
+            row: col0_rect.y + 1,
+            col: card_rect.x + 6,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    assert!(ui.item_drag.active_feedback().is_some_and(|fb| !fb.valid));
+    dispatch(
+        Action::MouseUp {
+            row: col0_rect.y + 1,
+            col: card_rect.x + 6,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert_eq!(app.board_issues[0].status.name, "To Do");
+
+    // 3. Dragging onto column 1 ("In Progress") shows valid feedback, renders overlay, and transitions on drop.
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            row: card_rect.y + 1,
+            col: card_rect.x + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            row: col1_rect.y + 3,
+            col: col1_rect.x + 4,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    let fb = ui.item_drag.active_feedback().expect("drop feedback");
+    assert!(fb.valid);
+    assert_eq!(fb.label, "In Progress");
+
+    // Rendering while active must draw the ghost / drop indicator cleanly without collapsing columns.
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+    assert!(
+        !ui.board_ui.drawer_open,
+        "starting a card drag must not force-open the drawer and hide destination columns"
+    );
+
+    dispatch(
+        Action::MouseUp {
+            row: col1_rect.y + 3,
+            col: col1_rect.x + 4,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert_eq!(app.board_issues[0].status.name, "In Progress");
+    assert_eq!(
+        app.board_issues[0].status.category,
+        StatusCategory::InProgress
+    );
+    assert_eq!(ui.board_ui.selected_col, 1);
+
+    // 4. Alt+Click on KanbanCard arms drag_selection instead of item_drag.
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+    let moved_card = ui
+        .hitmap
+        .region_of(HitTarget::KanbanCard { col: 1, row: 0 })
+        .expect("moved card in col 1");
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseAltClick {
+            row: moved_card.y,
+            col: moved_card.x + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.drag_selection.is_pending());
+
+    // 5. Verify transition matcher (exact, category fallback, ambiguous, disallowed) & rollback.
+    let tr_prog = IssueTransition {
+        id: "21".into(),
+        name: "Start Progress".into(),
+        to_status: IssueStatus {
+            id: "3".into(),
+            name: "In Progress".into(),
+            category: StatusCategory::InProgress,
+        },
+    };
+    let tr_review = IssueTransition {
+        id: "22".into(),
+        name: "In Review".into(),
+        to_status: IssueStatus {
+            id: "4".into(),
+            name: "In Review".into(),
+            category: StatusCategory::InProgress,
+        },
+    };
+    let tr_done = IssueTransition {
+        id: "31".into(),
+        name: "Done".into(),
+        to_status: IssueStatus {
+            id: "5".into(),
+            name: "Done".into(),
+            category: StatusCategory::Done,
+        },
+    };
+    assert_eq!(
+        match_kanban_column_transition(
+            &[tr_prog.clone(), tr_done.clone()],
+            "In Progress",
+            StatusCategory::InProgress,
+            &[],
+            &[],
+        ),
+        KanbanTransitionMatch::Exact(tr_prog.clone())
+    );
+    assert_eq!(
+        match_kanban_column_transition(
+            &[tr_prog.clone(), tr_review.clone()],
+            "Active Work",
+            StatusCategory::InProgress,
+            &[],
+            &[],
+        ),
+        KanbanTransitionMatch::Ambiguous(vec![tr_prog.clone(), tr_review.clone()])
+    );
+    assert_eq!(
+        match_kanban_column_transition(
+            std::slice::from_ref(&tr_prog),
+            "Done",
+            StatusCategory::Done,
+            &[],
+            &[],
+        ),
+        KanbanTransitionMatch::Disallowed
+    );
+
+    // Ambiguous message rolls back optimistic status and opens transition picker.
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::KanbanDropAmbiguous {
+            site_id: app.client.site_id().to_string(),
+            key: "ATL-42".into(),
+            previous_status: Some(IssueStatus {
+                id: "1".into(),
+                name: "To Do".into(),
+                category: StatusCategory::Todo,
+            }),
+            column_title: "Active Work".into(),
+            transitions: vec![tr_prog, tr_review],
+        },
+    );
+    assert_eq!(app.board_issues[0].status.name, "To Do");
+    assert!(matches!(ui.overlays.last(), Some(Overlay::Transition(_))));
+}
+
+#[tokio::test]
+async fn confluence_page_drag_and_drop_moves_parent_and_rejects_invalid_targets() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    ui.active_tab = WorkspaceTab::Confluence;
+    let site = app.tree_site(&ui);
+
+    let root_a = PageSummary {
+        id: "100".into(),
+        space_key: "ENG".into(),
+        title: "Root A".into(),
+        parent_id: None,
+        version_number: 2,
+        has_children: Some(true),
+        ..Default::default()
+    };
+    let child_a1 = PageSummary {
+        id: "101".into(),
+        space_key: "ENG".into(),
+        title: "Child A1".into(),
+        parent_id: Some("100".into()),
+        version_number: 3,
+        has_children: Some(false),
+        ..Default::default()
+    };
+    let root_b = PageSummary {
+        id: "200".into(),
+        space_key: "ENG".into(),
+        title: "Root B".into(),
+        parent_id: None,
+        version_number: 4,
+        has_children: Some(false),
+        ..Default::default()
+    };
+    let cross_space = PageSummary {
+        id: "300".into(),
+        space_key: "OPS".into(),
+        title: "Ops Page".into(),
+        parent_id: None,
+        version_number: 1,
+        has_children: Some(false),
+        ..Default::default()
+    };
+
+    app.root_pages_by_space.insert(
+        SiteKey::new(&site, "ENG"),
+        vec![root_a.clone(), root_b.clone(), cross_space],
+    );
+    app.page_children_map
+        .insert(SiteKey::new(&site, "100"), vec![child_a1.clone()]);
+    app.page_children_map
+        .insert(SiteKey::new(&site, "200"), Vec::new());
+    app.expanded_pages.insert(SiteKey::new(&site, "100"));
+
+    let backend = TestBackend::new(120, 32);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+
+    // Flattened rows: 0=Root A, 1=Child A1, 2=Root B, 3=Ops Page
+    let r0 = ui.hitmap.region_of(HitTarget::TreeRow(0)).expect("Root A");
+    let r1 = ui
+        .hitmap
+        .region_of(HitTarget::TreeRow(1))
+        .expect("Child A1");
+    let r2 = ui.hitmap.region_of(HitTarget::TreeRow(2)).expect("Root B");
+    let r3 = ui
+        .hitmap
+        .region_of(HitTarget::TreeRow(3))
+        .expect("Ops Page");
+
+    // 1. Self-drop on Root A is invalid.
+    dispatch(
+        Action::MouseClick {
+            row: r0.y,
+            col: r0.x + 8,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_pending());
+    assert!(!ui.drag_selection.is_pending());
+    dispatch(
+        Action::MouseDrag {
+            row: r0.y,
+            col: r0.x + 12,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.active_feedback().is_some_and(|fb| !fb.valid));
+
+    // 2. Cycle drop (Root A -> own child Child A1) is invalid.
+    dispatch(
+        Action::MouseDrag {
+            row: r1.y,
+            col: r1.x + 8,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.active_feedback().is_some_and(|fb| !fb.valid));
+
+    // 3. Cross-space drop (Root A [ENG] -> Ops Page [OPS]) is invalid.
+    dispatch(
+        Action::MouseDrag {
+            row: r3.y,
+            col: r3.x + 8,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.active_feedback().is_some_and(|fb| !fb.valid));
+    dispatch(
+        Action::MouseUp {
+            row: r3.y,
+            col: r3.x + 8,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+
+    // 4. Same-parent drop (Child A1 -> Root A) is invalid.
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            row: r1.y,
+            col: r1.x + 8,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            row: r0.y,
+            col: r0.x + 12,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.active_feedback().is_some_and(|fb| !fb.valid));
+    dispatch(
+        Action::MouseUp {
+            row: r0.y,
+            col: r0.x + 12,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+
+    // 5. Valid drop: Child A1 -> Root B moves Child A1 under Root B and updates tree!
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            row: r1.y,
+            col: r1.x + 8,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            row: r2.y,
+            col: r2.x + 10,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.active_feedback().is_some_and(|fb| fb.valid));
+    dispatch(
+        Action::MouseUp {
+            row: r2.y,
+            col: r2.x + 10,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert_eq!(
+        ui.tasks.first_running().map(|t| t.label.as_str()),
+        Some("Move page #101")
+    );
+
+    // Completing the async move via UiMsg::PageMoved updates the tree cleanly.
+    let mut moved_summary = child_a1;
+    moved_summary.parent_id = Some("200".into());
+    app.handle_ui_msg(
+        &mut ui,
+        UiMsg::PageMoved {
+            site_id: site.clone(),
+            space_key: "ENG".into(),
+            page_id: "101".into(),
+            title: "Child A1".into(),
+            old_parent_id: Some("100".into()),
+            new_parent_id: "200".into(),
+            new_parent_title: "Root B".into(),
+            updated: moved_summary,
+            task_label: "Move page #101".into(),
+        },
+    );
+    let b_children = app
+        .page_children_map
+        .get(&SiteKey::new(&site, "200"))
+        .expect("Root B should now have Child A1");
+    assert_eq!(b_children.len(), 1);
+    assert_eq!(b_children[0].id, "101");
+    assert_eq!(b_children[0].parent_id.as_deref(), Some("200"));
+    assert!(app
+        .page_children_map
+        .get(&SiteKey::new(&site, "100"))
+        .is_some_and(Vec::is_empty));
+}
+
+#[tokio::test]
+async fn item_drag_cancels_on_esc_right_click_and_overlay_open() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    ui.active_tab = WorkspaceTab::Board;
+    ui.board_ui.drawer_open = false;
+
+    let backend = TestBackend::new(120, 32);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+
+    let card_rect = ui
+        .hitmap
+        .region_of(HitTarget::KanbanCard { col: 0, row: 0 })
+        .expect("card");
+    let col1_rect = ui
+        .hitmap
+        .region_of(HitTarget::KanbanColumn(1))
+        .expect("col 1");
+
+    // 1. Esc cancels active drag without transitioning.
+    dispatch(
+        Action::MouseClick {
+            row: card_rect.y + 1,
+            col: card_rect.x + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            row: col1_rect.y + 3,
+            col: col1_rect.x + 4,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    let esc_act = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    );
+    assert_eq!(esc_act, Some(Action::CancelDrag));
+    dispatch(esc_act.unwrap(), &mut app, &mut ui);
+    assert!(ui.item_drag.is_idle());
+    assert_eq!(app.board_issues[0].status.name, "To Do");
+
+    // 2. Right-click cancels active drag without opening context menu.
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            row: card_rect.y + 1,
+            col: card_rect.x + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            row: col1_rect.y + 3,
+            col: col1_rect.x + 4,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    dispatch(
+        Action::MouseRightClick {
+            row: col1_rect.y + 3,
+            col: col1_rect.x + 4,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.overlays.is_empty());
+
+    // 3. Pushing an overlay cancels active drag.
+    ui.clicks.reset();
+    dispatch(
+        Action::MouseClick {
+            row: card_rect.y + 1,
+            col: card_rect.x + 2,
+        },
+        &mut app,
+        &mut ui,
+    );
+    dispatch(
+        Action::MouseDrag {
+            row: col1_rect.y + 3,
+            col: col1_rect.x + 4,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    ui.push_overlay(Overlay::Help);
+    assert!(ui.item_drag.is_idle());
+}
+
+#[tokio::test]
+async fn wiki_and_issue_detail_text_selection_remains_intact_with_item_drag() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    let backend = TestBackend::new(120, 32);
+    let mut terminal = Terminal::new(backend).unwrap();
+
+    for tab in [WorkspaceTab::Issues, WorkspaceTab::Confluence] {
+        switch_tab(tab, &mut app, &mut ui);
+        ui.pending_osc52 = None;
+        terminal
+            .draw(|f| {
+                let _ = crate::ui::draw(f, &app, &mut ui);
+            })
+            .unwrap();
+        ui.last_frame_buf = Some(terminal.backend().buffer().clone());
+
+        let detail = ui
+            .hitmap
+            .region_of(HitTarget::DetailPane)
+            .expect("DetailPane must be registered");
+        let start_row = detail.y + 2;
+        let start_col = detail.x + 2;
+        dispatch(
+            Action::MouseClick {
+                row: start_row,
+                col: start_col,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(
+            ui.item_drag.is_idle(),
+            "{tab:?} detail must not arm item_drag"
+        );
+        assert!(
+            ui.drag_selection.is_pending(),
+            "{tab:?} detail must arm drag_selection"
+        );
+        dispatch(
+            Action::MouseDrag {
+                row: start_row,
+                col: start_col + 12,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(ui.drag_selection.is_active());
+        dispatch(
+            Action::MouseUp {
+                row: start_row,
+                col: start_col + 12,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(
+            ui.pending_osc52.is_some(),
+            "{tab:?} detail drag selection must produce OSC 52 clipboard output"
+        );
+    }
+}

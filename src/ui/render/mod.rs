@@ -7,9 +7,10 @@ mod status_bar;
 use std::time::Instant;
 
 use bitefoundry_tui_chrome::{render_which_key_for_leader, WHICH_KEY_TIMEOUT};
+use bitefoundry_tui_mouse::render_drag_drop_overlay;
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::Style,
+    style::{Modifier, Style},
     Frame,
 };
 
@@ -85,9 +86,40 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
     draw_active_tab(frame, &panes, app, ui);
     draw_pane_dividers(frame, area, &panes, ui);
     draw_status_bar(frame, rows[2], app, ui);
+    draw_item_drag_overlay(frame, ui);
     draw_leader_and_overlays(frame, area, body, app, ui);
 
     None
+}
+
+fn draw_item_drag_overlay(frame: &mut Frame, ui: &UiState) {
+    if !ui.item_drag.is_active() {
+        return;
+    }
+    let (accent_style, ghost_style, invalid_style) = if ui.theme.no_color {
+        (
+            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD),
+            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD),
+            Style::default().add_modifier(Modifier::DIM | Modifier::REVERSED),
+        )
+    } else {
+        (
+            ui.theme.selection(),
+            ui.theme
+                .styles
+                .badge_style(ui.theme.bg_canvas, ui.theme.accent),
+            ui.theme
+                .styles
+                .badge_style(ui.theme.bg_canvas, ui.theme.error),
+        )
+    };
+    render_drag_drop_overlay(
+        frame.buffer_mut(),
+        &ui.item_drag,
+        accent_style,
+        ghost_style,
+        invalid_style,
+    );
 }
 
 fn record_pane_geometry(panes: &PaneRects, ui: &mut UiState) {

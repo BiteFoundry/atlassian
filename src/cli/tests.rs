@@ -1899,3 +1899,15 @@ fn wave_s2_ansi_print_mode_honors_four_color_tiers_and_zero_esc_in_no_color() {
     assert!(page_nc.contains("Runbook Guide"));
     assert!(page_nc.contains("[D] "));
 }
+
+#[test]
+fn unauthenticated_coded_error_returns_not_authenticated_code() {
+    let err: anyhow::Error =
+        crate::atlassian::client::CodedError::not_authenticated("Login required.").into();
+    let payload = error_payload(&err);
+    assert_eq!(
+        payload["code"], "not_authenticated",
+        "expected not_authenticated error code, got: {payload}"
+    );
+    assert_eq!(payload["message"], "Login required.");
+}
