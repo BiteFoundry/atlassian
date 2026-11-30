@@ -73,7 +73,27 @@ impl AppState {
         let target_parent = new_parent_id.to_string();
         let target_title = new_parent_title.to_string();
         tokio::spawn(async move {
-            match client.move_page(&pid, &target_parent, version).await {
+            let resolved_version = match version {
+                Some(v) => Some(v),
+                None if client.deployment() == crate::config::DeploymentKind::DataCenter => {
+                    match client.get_page_revision(&pid).await {
+                        Ok(rev) if rev.version_number > 0 => Some(rev.version_number),
+                        Ok(_) => None,
+                        Err(e) => {
+                            let _ = tx.send(UiMsg::PageMoveFailed {
+                                task_label,
+                                error: format!("Failed to move '{title_owned}': {e}"),
+                            });
+                            return;
+                        }
+                    }
+                }
+                None => None,
+            };
+            match client
+                .move_page(&pid, &target_parent, resolved_version)
+                .await
+            {
                 Ok(updated) => {
                     let _ = storage.upsert_authoritative_pages_for_site(
                         &resolved_site,
