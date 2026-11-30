@@ -210,11 +210,232 @@ pub fn spawn_multi_site_sync_engine(
     )
 }
 
+struct MultiSiteEngineWorker {
+    targets: Vec<SiteSyncTarget>,
+    storage: Storage,
+    core_tx: mpsc::UnboundedSender<CoreEvent>,
+    site_results_tx: Option<mpsc::UnboundedSender<Vec<SiteSyncResult>>>,
+    breakers: CircuitBreakerRegistry,
+    engine_activity: Arc<SyncSharedActivity>,
+    open_item_sites: Arc<RwLock<Vec<SiteSyncTarget>>>,
+    concurrency: usize,
+}
+
+impl MultiSiteEngineWorker {
+    fn finish_resource_sync(
+        &mut self,
+        site_id: &str,
+        endpoint: SyncEndpoint,
+        result: anyhow::Result<String>,
+        failure_prefix: &str,
+    ) {
+        match result {
+            Ok(summary) => {
+                self.breakers.record_success_site(site_id, endpoint);
+                self.breakers.clear_degraded_for_site(site_id);
+                let _ = self.core_tx.send(CoreEvent::SyncFinished { summary });
+            }
+            Err(err) => {
+                let (kind, _) =
+                    self.breakers
+                        .record_failure_site(site_id, endpoint, &err, Instant::now());
+                if kind.is_quiet_transient() {
+                    self.breakers.mark_degraded_for_site(site_id);
+                    let _ = self.core_tx.send(CoreEvent::SyncFinished {
+                        summary: POLL_RETRY_SUMMARY.to_string(),
+                    });
+                } else {
+                    let _ = self
+                        .core_tx
+                        .send(CoreEvent::SyncError(format!("{failure_prefix}: {err:#}")));
+                }
+            }
+        }
+    }
+
+    async fn handle_refresh_all(&mut self) {
+        self.breakers.reset_all();
+        let _ = self.core_tx.send(CoreEvent::SyncStarted);
+        let outcome = run_multi_site_sync(
+            &self.targets,
+            &self.storage,
+            &mut self.breakers,
+            self.concurrency,
+            Some(&self.core_tx),
+        )
+        .await;
+        if let Some(ref results_tx) = self.site_results_tx {
+            let _ = results_tx.send(outcome.per_site.clone());
+        }
+        emit_multi_site_sync_events(&self.core_tx, outcome, false);
+    }
+
+    async fn handle_refresh_site(&mut self, site_id: String) {
+        let target_key = site_id.trim();
+        let matched = self
+            .targets
+            .iter()
+            .find(|t| {
+                t.site_id.eq_ignore_ascii_case(target_key)
+                    || t.site_name.eq_ignore_ascii_case(target_key)
+            })
+            .cloned();
+        let Some(target) = matched else {
+            let _ = self.core_tx.send(CoreEvent::SyncError(format!(
+                "Unknown site '{site_id}' for sync refresh"
+            )));
+            return;
+        };
+        self.breakers.reset_site(&target.site_id);
+        let _ = self.core_tx.send(CoreEvent::SyncStarted);
+        let outcome = run_multi_site_sync(
+            std::slice::from_ref(&target),
+            &self.storage,
+            &mut self.breakers,
+            1,
+            Some(&self.core_tx),
+        )
+        .await;
+        if let Some(ref results_tx) = self.site_results_tx {
+            let _ = results_tx.send(outcome.per_site.clone());
+        }
+        emit_multi_site_sync_events(&self.core_tx, outcome, false);
+    }
+
+    async fn handle_command(&mut self, cmd: SyncCommand) -> bool {
+        match cmd {
+            SyncCommand::Shutdown => return false,
+            SyncCommand::NotifyUserActivity => {
+                self.engine_activity.record_activity(Instant::now());
+            }
+            SyncCommand::UpdateTargets(new_targets) => {
+                self.targets = new_targets;
+                if let Ok(mut guard) = self.open_item_sites.write() {
+                    *guard = self.targets.clone();
+                }
+            }
+            SyncCommand::WatchOpenItem { .. } | SyncCommand::CheckOpenItemNow { .. } => {}
+            SyncCommand::RefreshAll => self.handle_refresh_all().await,
+            SyncCommand::RefreshSite { site_id } => self.handle_refresh_site(site_id).await,
+            SyncCommand::RefreshBoard {
+                board_id,
+                sprint_id,
+                site_id,
+            } => {
+                let primary = match refresh_target(&self.targets, site_id.as_deref(), "board") {
+                    Ok(target) => target.clone(),
+                    Err(err) => {
+                        let _ = self.core_tx.send(CoreEvent::SyncError(err));
+                        return true;
+                    }
+                };
+                self.breakers
+                    .reset_site_endpoint(&primary.site_id, SyncEndpoint::JiraAgileBoards);
+                let _ = self.core_tx.send(CoreEvent::SyncStarted);
+                let res = sync_board(
+                    &primary.client,
+                    &self.storage,
+                    board_id,
+                    sprint_id,
+                    Some(&self.core_tx),
+                )
+                .await
+                .map(|_| format!("Synced board #{board_id}"));
+                self.finish_resource_sync(
+                    &primary.site_id,
+                    SyncEndpoint::JiraAgileBoards,
+                    res,
+                    &format!("Failed to sync board #{board_id}"),
+                );
+            }
+            SyncCommand::RefreshProjectIssues {
+                project_key,
+                site_id,
+            } => {
+                let primary =
+                    match refresh_target(&self.targets, site_id.as_deref(), "project issues") {
+                        Ok(target) => target.clone(),
+                        Err(err) => {
+                            let _ = self.core_tx.send(CoreEvent::SyncError(err));
+                            return true;
+                        }
+                    };
+                self.breakers
+                    .reset_site_endpoint(&primary.site_id, SyncEndpoint::JiraIssues);
+                let _ = self.core_tx.send(CoreEvent::SyncStarted);
+                let res = sync_project_issues(
+                    &primary.client,
+                    &self.storage,
+                    &project_key,
+                    Some(&self.core_tx),
+                )
+                .await
+                .map(|count| format!("Synced {count} issues for project {project_key}"));
+                self.finish_resource_sync(
+                    &primary.site_id,
+                    SyncEndpoint::JiraIssues,
+                    res,
+                    &format!("Failed to sync issues for project {project_key}"),
+                );
+            }
+            SyncCommand::RefreshSpace { space_key, site_id } => {
+                let primary = match refresh_target(&self.targets, site_id.as_deref(), "space") {
+                    Ok(target) => target.clone(),
+                    Err(err) => {
+                        let _ = self.core_tx.send(CoreEvent::SyncError(err));
+                        return true;
+                    }
+                };
+                self.breakers
+                    .reset_site_endpoint(&primary.site_id, SyncEndpoint::ConfluencePages);
+                let _ = self.core_tx.send(CoreEvent::SyncStarted);
+                let res = sync_space_pages(
+                    &primary.client,
+                    &self.storage,
+                    &space_key,
+                    Some(&self.core_tx),
+                )
+                .await
+                .map(|count| format!("Synced {count} pages for space {space_key}"));
+                self.finish_resource_sync(
+                    &primary.site_id,
+                    SyncEndpoint::ConfluencePages,
+                    res,
+                    &format!("Failed to sync space {space_key}"),
+                );
+            }
+        }
+        true
+    }
+
+    async fn handle_tick(&mut self) {
+        if self.targets.is_empty() {
+            return;
+        }
+        let outcome = run_multi_site_sync(
+            &self.targets,
+            &self.storage,
+            &mut self.breakers,
+            self.concurrency,
+            Some(&self.core_tx),
+        )
+        .await;
+        if let Some(ref results_tx) = self.site_results_tx {
+            let _ = results_tx.send(outcome.per_site.clone());
+        }
+        let total_attempted: usize = outcome.per_site.iter().map(|r| r.attempted_steps).sum();
+        if total_attempted == 0 {
+            return;
+        }
+        emit_multi_site_sync_events(&self.core_tx, outcome, true);
+    }
+}
+
 /// Spawns a federated multi-site sync engine and optionally streams per-site sync outcomes
 /// to `site_results_tx` (used by the background daemon to maintain `DaemonStatus.sites`).
 pub fn spawn_multi_site_sync_engine_with_status(
     config: AppConfig,
-    mut targets: Vec<SiteSyncTarget>,
+    targets: Vec<SiteSyncTarget>,
     storage: Storage,
     max_concurrency: usize,
     core_tx: mpsc::UnboundedSender<CoreEvent>,
@@ -222,26 +443,35 @@ pub fn spawn_multi_site_sync_engine_with_status(
 ) -> SyncController {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let activity = Arc::new(SyncSharedActivity::new());
-    let engine_activity = Arc::clone(&activity);
-    let mut breakers = CircuitBreakerRegistry::new();
+    let breakers = CircuitBreakerRegistry::new();
     let open_item_sites = Arc::new(RwLock::new(targets.clone()));
     let open_item_tx = spawn_open_item_lane(
         Arc::clone(&open_item_sites),
         breakers.clone(),
         core_tx.clone(),
     );
-    let loop_open_item_sites = Arc::clone(&open_item_sites);
+    let concurrency = if max_concurrency == 0 {
+        DEFAULT_MULTI_SITE_CONCURRENCY
+    } else {
+        max_concurrency
+    };
+
+    let mut worker = MultiSiteEngineWorker {
+        targets,
+        storage,
+        core_tx,
+        site_results_tx,
+        breakers,
+        engine_activity: Arc::clone(&activity),
+        open_item_sites: Arc::clone(&open_item_sites),
+        concurrency,
+    };
 
     tokio::spawn(async move {
         let secs = config.sync_interval_secs.max(5);
         let period = Duration::from_secs(secs);
         let mut ticker = interval_at(TokioInstant::now() + period, period);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let concurrency = if max_concurrency == 0 {
-            DEFAULT_MULTI_SITE_CONCURRENCY
-        } else {
-            max_concurrency
-        };
 
         loop {
             tokio::select! {
@@ -249,242 +479,12 @@ pub fn spawn_multi_site_sync_engine_with_status(
                     let Some(cmd) = maybe_cmd else {
                         break;
                     };
-                    match cmd {
-                        SyncCommand::Shutdown => break,
-                        SyncCommand::NotifyUserActivity => {
-                            engine_activity.record_activity(Instant::now());
-                        }
-                        SyncCommand::UpdateTargets(new_targets) => {
-                            targets = new_targets;
-                            if let Ok(mut guard) = loop_open_item_sites.write() {
-                                *guard = targets.clone();
-                            }
-                        }
-                        SyncCommand::WatchOpenItem { .. } | SyncCommand::CheckOpenItemNow { .. } => {}
-                        SyncCommand::RefreshAll => {
-                            breakers.reset_all();
-                            let _ = core_tx.send(CoreEvent::SyncStarted);
-                            let outcome = run_multi_site_sync(
-                                &targets,
-                                &storage,
-                                &mut breakers,
-                                concurrency,
-                                Some(&core_tx),
-                            )
-                            .await;
-                            if let Some(ref results_tx) = site_results_tx {
-                                let _ = results_tx.send(outcome.per_site.clone());
-                            }
-                            emit_multi_site_sync_events(&core_tx, outcome, false);
-                        }
-                        SyncCommand::RefreshSite { site_id } => {
-                            let target_key = site_id.trim();
-                            let matched = targets.iter().find(|t| {
-                                t.site_id.eq_ignore_ascii_case(target_key)
-                                    || t.site_name.eq_ignore_ascii_case(target_key)
-                            });
-                            let Some(target) = matched else {
-                                let _ = core_tx.send(CoreEvent::SyncError(format!(
-                                    "Unknown site '{site_id}' for sync refresh"
-                                )));
-                                continue;
-                            };
-                            breakers.reset_site(&target.site_id);
-                            let _ = core_tx.send(CoreEvent::SyncStarted);
-                            let outcome = run_multi_site_sync(
-                                std::slice::from_ref(target),
-                                &storage,
-                                &mut breakers,
-                                1,
-                                Some(&core_tx),
-                            )
-                            .await;
-                            if let Some(ref results_tx) = site_results_tx {
-                                let _ = results_tx.send(outcome.per_site.clone());
-                            }
-                            emit_multi_site_sync_events(&core_tx, outcome, false);
-                        }
-                        SyncCommand::RefreshBoard { board_id, sprint_id, site_id } => {
-                            let primary = match refresh_target(&targets, site_id.as_deref(), "board") {
-                                Ok(target) => target,
-                                Err(err) => {
-                                    let _ = core_tx.send(CoreEvent::SyncError(err));
-                                    continue;
-                                }
-                            };
-                            breakers.reset_site_endpoint(
-                                &primary.site_id,
-                                SyncEndpoint::JiraAgileBoards,
-                            );
-                            let _ = core_tx.send(CoreEvent::SyncStarted);
-                            match sync_board(
-                                &primary.client,
-                                &storage,
-                                board_id,
-                                sprint_id,
-                                Some(&core_tx),
-                            )
-                            .await
-                            {
-                                Ok(_) => {
-                                    breakers.record_success_site(
-                                        &primary.site_id,
-                                        SyncEndpoint::JiraAgileBoards,
-                                    );
-                                    breakers.clear_degraded_for_site(&primary.site_id);
-                                    let _ = core_tx.send(CoreEvent::SyncFinished {
-                                        summary: format!("Synced board #{board_id}"),
-                                    });
-                                }
-                                Err(err) => {
-                                    let (kind, _) = breakers.record_failure_site(
-                                        &primary.site_id,
-                                        SyncEndpoint::JiraAgileBoards,
-                                        &err,
-                                        Instant::now(),
-                                    );
-                                    if kind.is_quiet_transient() {
-                                        breakers.mark_degraded_for_site(&primary.site_id);
-                                        let _ = core_tx.send(CoreEvent::SyncFinished {
-                                            summary: POLL_RETRY_SUMMARY.to_string(),
-                                        });
-                                    } else {
-                                        let _ = core_tx.send(CoreEvent::SyncError(format!(
-                                            "Failed to sync board #{board_id}: {err:#}"
-                                        )));
-                                    }
-                                }
-                            }
-                        }
-                        SyncCommand::RefreshProjectIssues { project_key, site_id } => {
-                            let primary = match refresh_target(&targets, site_id.as_deref(), "project issues") {
-                                Ok(target) => target,
-                                Err(err) => {
-                                    let _ = core_tx.send(CoreEvent::SyncError(err));
-                                    continue;
-                                }
-                            };
-                            breakers.reset_site_endpoint(
-                                &primary.site_id,
-                                SyncEndpoint::JiraIssues,
-                            );
-                            let _ = core_tx.send(CoreEvent::SyncStarted);
-                            match sync_project_issues(
-                                &primary.client,
-                                &storage,
-                                &project_key,
-                                Some(&core_tx),
-                            )
-                            .await
-                            {
-                                Ok(count) => {
-                                    breakers.record_success_site(
-                                        &primary.site_id,
-                                        SyncEndpoint::JiraIssues,
-                                    );
-                                    breakers.clear_degraded_for_site(&primary.site_id);
-                                    let _ = core_tx.send(CoreEvent::SyncFinished {
-                                        summary: format!(
-                                            "Synced {count} issues for project {project_key}"
-                                        ),
-                                    });
-                                }
-                                Err(err) => {
-                                    let (kind, _) = breakers.record_failure_site(
-                                        &primary.site_id,
-                                        SyncEndpoint::JiraIssues,
-                                        &err,
-                                        Instant::now(),
-                                    );
-                                    if kind.is_quiet_transient() {
-                                        breakers.mark_degraded_for_site(&primary.site_id);
-                                        let _ = core_tx.send(CoreEvent::SyncFinished {
-                                            summary: POLL_RETRY_SUMMARY.to_string(),
-                                        });
-                                    } else {
-                                        let _ = core_tx.send(CoreEvent::SyncError(format!(
-                                            "Failed to sync issues for project {project_key}: {err:#}"
-                                        )));
-                                    }
-                                }
-                            }
-                        }
-                        SyncCommand::RefreshSpace { space_key, site_id } => {
-                            let primary = match refresh_target(&targets, site_id.as_deref(), "space") {
-                                Ok(target) => target,
-                                Err(err) => {
-                                    let _ = core_tx.send(CoreEvent::SyncError(err));
-                                    continue;
-                                }
-                            };
-                            breakers.reset_site_endpoint(
-                                &primary.site_id,
-                                SyncEndpoint::ConfluencePages,
-                            );
-                            let _ = core_tx.send(CoreEvent::SyncStarted);
-                            match sync_space_pages(
-                                &primary.client,
-                                &storage,
-                                &space_key,
-                                Some(&core_tx),
-                            )
-                            .await
-                            {
-                                Ok(count) => {
-                                    breakers.record_success_site(
-                                        &primary.site_id,
-                                        SyncEndpoint::ConfluencePages,
-                                    );
-                                    breakers.clear_degraded_for_site(&primary.site_id);
-                                    let _ = core_tx.send(CoreEvent::SyncFinished {
-                                        summary: format!(
-                                            "Synced {count} pages for space {space_key}"
-                                        ),
-                                    });
-                                }
-                                Err(err) => {
-                                    let (kind, _) = breakers.record_failure_site(
-                                        &primary.site_id,
-                                        SyncEndpoint::ConfluencePages,
-                                        &err,
-                                        Instant::now(),
-                                    );
-                                    if kind.is_quiet_transient() {
-                                        breakers.mark_degraded_for_site(&primary.site_id);
-                                        let _ = core_tx.send(CoreEvent::SyncFinished {
-                                            summary: POLL_RETRY_SUMMARY.to_string(),
-                                        });
-                                    } else {
-                                        let _ = core_tx.send(CoreEvent::SyncError(format!(
-                                            "Failed to sync space {space_key}: {err:#}"
-                                        )));
-                                    }
-                                }
-                            }
-                        }
+                    if !worker.handle_command(cmd).await {
+                        break;
                     }
                 }
                 _ = ticker.tick() => {
-                    if targets.is_empty() {
-                        continue;
-                    }
-                    let outcome = run_multi_site_sync(
-                        &targets,
-                        &storage,
-                        &mut breakers,
-                        concurrency,
-                        Some(&core_tx),
-                    )
-                    .await;
-                    if let Some(ref results_tx) = site_results_tx {
-                        let _ = results_tx.send(outcome.per_site.clone());
-                    }
-                    let total_attempted: usize =
-                        outcome.per_site.iter().map(|r| r.attempted_steps).sum();
-                    if total_attempted == 0 {
-                        continue;
-                    }
-                    emit_multi_site_sync_events(&core_tx, outcome, true);
+                    worker.handle_tick().await;
                 }
             }
         }

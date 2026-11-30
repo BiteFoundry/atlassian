@@ -75,66 +75,75 @@ pub(crate) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
         }
     }
 
+    if validate_jira_read_args(name, &args)?
+        || validate_jira_write_args(name, &args)?
+        || validate_confluence_args(name, &args)?
+        || validate_workspace_args(name, &args)?
+    {
+        return Ok(());
+    }
+    Err(format!("unknown tool: {name}"))
+}
+
+fn validate_limit(args: &Args<'_>) -> Result<(), String> {
+    if let Some(l) = args.optional_usize("limit")? {
+        validate_range("limit", l, 1, 1_000)?;
+    }
+    Ok(())
+}
+
+fn validate_jira_read_args(name: &str, args: &Args<'_>) -> Result<bool, String> {
     match name {
-        "list_sites" | "get_myself" | "sync_workspace" => Ok(()),
+        "get_myself" => {}
         "list_projects" => {
             let _ = args.optional_bool("refresh")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
+            validate_limit(args)?;
             let _ = args.optional_str("cursor")?;
-            Ok(())
         }
         "list_boards" => {
             let _ = args.optional_str("project")?;
             let _ = args.optional_bool("refresh")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
+            validate_limit(args)?;
             let _ = args.optional_str("cursor")?;
-            Ok(())
         }
         "list_sprints" => {
             let _ = args.required_i64("board_id")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
+            validate_limit(args)?;
             let _ = args.optional_str("cursor")?;
             let _ = args.optional_bool("offline")?;
-            Ok(())
         }
         "get_board_issues" => {
             let _ = args.required_i64("board_id")?;
             let _ = args.optional_i64("sprint_id")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
+            validate_limit(args)?;
             let _ = args.optional_str("cursor")?;
             let _ = args.optional_bool("offline")?;
-            Ok(())
         }
         "search_jira_issues" => {
             let _ = args.optional_str("jql")?;
             let _ = args.optional_str("query")?;
             let _ = args.optional_str("project")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
+            validate_limit(args)?;
             let page_token = args.optional_str("page_token")?;
             let start_at = args.optional_nonneg_usize("start_at")?;
             if page_token.is_some() && start_at.is_some() {
                 return Err("specify either 'page_token' or 'start_at', not both".to_string());
             }
             let _ = args.optional_bool("offline")?;
-            Ok(())
         }
         "get_jira_issue" | "list_jira_transitions" => {
             let _ = args.required_str("key")?;
             if name == "get_jira_issue" {
                 args.validate_detail()?;
             }
-            Ok(())
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn validate_jira_write_args(name: &str, args: &Args<'_>) -> Result<bool, String> {
+    match name {
         "create_jira_issue" => {
             let _ = args.required_str("project_key")?;
             let _ = args.required_str("summary")?;
@@ -145,91 +154,108 @@ pub(crate) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
             let _ = args.optional_str_array("labels")?;
             let _ = args.optional_str("parent_key")?;
             let _ = args.optional_bool("compact")?;
-            Ok(())
         }
-        "update_jira_issue" => {
-            let _ = args.required_str("key")?;
-            let _ = args.optional_bool("dry_run")?;
-            let _ = args.optional_bool("compact")?;
-            let summary = args.optional_str("summary")?;
-            let (full, append, replacement) = args.body_inputs("description_markdown")?;
-            let edit = BodyEdit::from_inputs(
-                full.as_deref(),
-                append.as_deref(),
-                replacement.as_ref(),
-                None,
-            )
-            .map_err(|e| e.to_string())?;
-            let priority = args.optional_str("priority")?;
-            let assignee = args.optional_nullable_str("assignee_id")?;
-            let labels = args.optional_str_array_opt("labels")?;
-            if summary.is_none()
-                && edit.is_none()
-                && priority.is_none()
-                && assignee.is_none()
-                && labels.is_none()
-            {
-                return Err("at least one Jira issue change is required".to_string());
-            }
-            Ok(())
-        }
+        "update_jira_issue" => validate_update_jira_issue_args(args)?,
         "transition_jira_issue" => {
             let _ = args.required_str("key")?;
             let _ = args.required_str("transition")?;
             let _ = args.optional_text("comment_markdown")?;
-            Ok(())
         }
         "assign_jira_issue" => {
             let _ = args.required_str("key")?;
             if args.optional_nullable_str("assignee_id")?.is_none() {
                 return Err(ASSIGNEE_REQUIRED.to_string());
             }
-            Ok(())
         }
         "add_jira_comment" => {
             let _ = args.required_str("key")?;
             let _ = args.required_text("body_markdown")?;
-            Ok(())
         }
         "upload_jira_attachment" => {
             let _ = args.required_str("key")?;
             let _ = args.required_str("path")?;
-            Ok(())
         }
         "delete_jira_issue" => {
             let _ = args.required_str("key")?;
             args.require_confirm_true()?;
-            Ok(())
         }
+        "set_jira_parent" => {
+            let _ = args.required_str("key")?;
+            let _ = args.required_str("parent_key")?;
+        }
+        "update_jira_custom_fields" => {
+            let _ = args.required_str("key")?;
+            let _ = args.custom_fields()?;
+        }
+        "create_jira_issue_link" => {
+            let _ = args.required_str("inward_key")?;
+            let _ = args.required_str("outward_key")?;
+            let _ = args.required_str("link_type")?;
+        }
+        "move_jira_issues_to_sprint" => {
+            let _ = args.required_i64("sprint_id")?;
+            let _ = args.required_str_array("issue_keys")?;
+        }
+        "add_jira_worklog" => {
+            let _ = args.required_str("key")?;
+            let _ = args.worklog_seconds()?;
+            let _ = args.optional_str("started")?;
+            let _ = args.optional_text("comment_markdown")?;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn validate_update_jira_issue_args(args: &Args<'_>) -> Result<(), String> {
+    let _ = args.required_str("key")?;
+    let _ = args.optional_bool("dry_run")?;
+    let _ = args.optional_bool("compact")?;
+    let summary = args.optional_str("summary")?;
+    let (full, append, replacement) = args.body_inputs("description_markdown")?;
+    let edit = BodyEdit::from_inputs(
+        full.as_deref(),
+        append.as_deref(),
+        replacement.as_ref(),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    let priority = args.optional_str("priority")?;
+    let assignee = args.optional_nullable_str("assignee_id")?;
+    let labels = args.optional_str_array_opt("labels")?;
+    if summary.is_none()
+        && edit.is_none()
+        && priority.is_none()
+        && assignee.is_none()
+        && labels.is_none()
+    {
+        return Err("at least one Jira issue change is required".to_string());
+    }
+    Ok(())
+}
+
+fn validate_confluence_args(name: &str, args: &Args<'_>) -> Result<bool, String> {
+    match name {
         "list_confluence_spaces" => {
             let _ = args.optional_bool("refresh")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
+            validate_limit(args)?;
             let _ = args.optional_str("cursor")?;
-            Ok(())
         }
         "list_space_pages" => {
             let _ = args.required_str("space_key")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
+            validate_limit(args)?;
             let _ = args.optional_str("cursor")?;
             let _ = args.optional_bool("offline")?;
-            Ok(())
         }
         "get_confluence_page" => {
             let _ = args.required_str("page_id")?;
-            args.validate_detail()
+            args.validate_detail()?;
         }
         "list_child_pages" => {
             let _ = args.required_str("page_id")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
+            validate_limit(args)?;
             let _ = args.optional_str("cursor")?;
             let _ = args.optional_bool("offline")?;
-            Ok(())
         }
         "create_confluence_page" => {
             let _ = args.required_str("space_id_or_key")?;
@@ -237,54 +263,75 @@ pub(crate) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
             let _ = args.optional_str("parent_id")?;
             let _ = args.optional_text("body_markdown")?;
             let _ = args.optional_bool("compact")?;
-            Ok(())
         }
-        "update_confluence_page" => {
-            let _ = args.required_str("page_id")?;
-            let _ = args.optional_bool("dry_run")?;
-            let _ = args.optional_bool("compact")?;
-            let title = args.optional_str("title")?;
-            let (full, append, replacement) = args.body_inputs("body_markdown")?;
-            let section = args.section_replacement()?;
-            let edit = BodyEdit::from_inputs(
-                full.as_deref(),
-                append.as_deref(),
-                replacement.as_ref(),
-                section.as_ref(),
-            )
-            .map_err(|e| e.to_string())?;
-            let version = args.page_version()?;
-            let message = args.optional_str("version_message")?;
-            if title.is_none() && edit.is_none() && message.is_none() {
-                return Err("at least one Confluence page change is required".to_string());
-            }
-            if edit.is_some() && version.unwrap_or(0) <= 0 {
-                return Err("prev_version (>= 1) is required for body edits. Read the current page and use its version_number.".to_string());
-            }
-            Ok(())
-        }
+        "update_confluence_page" => validate_update_confluence_page_args(args)?,
         "add_confluence_comment" => {
             let _ = args.required_str("page_id")?;
             let _ = args.required_text("body_markdown")?;
-            Ok(())
         }
         "search_confluence_pages" => {
             let q = args.optional_str("query")?;
             let cql = args.optional_str("cql")?;
             let _ = args.optional_bool("remote")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
+            validate_limit(args)?;
             if q.is_none() && cql.is_none() {
                 return Err("either query or cql is required".to_string());
             }
-            Ok(())
         }
         "delete_confluence_page" => {
             let _ = args.required_str("page_id")?;
             args.require_confirm_true()?;
-            Ok(())
         }
+        "upload_confluence_attachment" => {
+            let _ = args.required_str("page_id")?;
+            let _ = args.required_str("path")?;
+        }
+        "move_confluence_page" => {
+            let _ = args.required_str("page_id")?;
+            let _ = args.required_str("parent_id")?;
+            let _ = args.page_version()?;
+        }
+        "add_confluence_labels" => {
+            let _ = args.required_str("page_id")?;
+            let _ = args.required_str_array("labels")?;
+        }
+        "remove_confluence_label" => {
+            let _ = args.required_str("page_id")?;
+            let _ = args.required_str("label")?;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn validate_update_confluence_page_args(args: &Args<'_>) -> Result<(), String> {
+    let _ = args.required_str("page_id")?;
+    let _ = args.optional_bool("dry_run")?;
+    let _ = args.optional_bool("compact")?;
+    let title = args.optional_str("title")?;
+    let (full, append, replacement) = args.body_inputs("body_markdown")?;
+    let section = args.section_replacement()?;
+    let edit = BodyEdit::from_inputs(
+        full.as_deref(),
+        append.as_deref(),
+        replacement.as_ref(),
+        section.as_ref(),
+    )
+    .map_err(|e| e.to_string())?;
+    let version = args.page_version()?;
+    let message = args.optional_str("version_message")?;
+    if title.is_none() && edit.is_none() && message.is_none() {
+        return Err("at least one Confluence page change is required".to_string());
+    }
+    if edit.is_some() && version.unwrap_or(0) <= 0 {
+        return Err("prev_version (>= 1) is required for body edits. Read the current page and use its version_number.".to_string());
+    }
+    Ok(())
+}
+
+fn validate_workspace_args(name: &str, args: &Args<'_>) -> Result<bool, String> {
+    match name {
+        "list_sites" | "sync_workspace" => {}
         "search_all" => {
             let _ = args.required_str("query")?;
             if let Some(scope) = args.optional_str("scope")? {
@@ -298,59 +345,7 @@ pub(crate) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
                 }
             }
             let _ = args.optional_bool("remote")?;
-            if let Some(l) = args.optional_usize("limit")? {
-                validate_range("limit", l, 1, 1_000)?;
-            }
-            Ok(())
-        }
-        "set_jira_parent" => {
-            let _ = args.required_str("key")?;
-            let _ = args.required_str("parent_key")?;
-            Ok(())
-        }
-        "update_jira_custom_fields" => {
-            let _ = args.required_str("key")?;
-            let _ = args.custom_fields()?;
-            Ok(())
-        }
-        "create_jira_issue_link" => {
-            let _ = args.required_str("inward_key")?;
-            let _ = args.required_str("outward_key")?;
-            let _ = args.required_str("link_type")?;
-            Ok(())
-        }
-        "move_jira_issues_to_sprint" => {
-            let _ = args.required_i64("sprint_id")?;
-            let _ = args.required_str_array("issue_keys")?;
-            Ok(())
-        }
-        "add_jira_worklog" => {
-            let _ = args.required_str("key")?;
-            let _ = args.worklog_seconds()?;
-            let _ = args.optional_str("started")?;
-            let _ = args.optional_text("comment_markdown")?;
-            Ok(())
-        }
-        "upload_confluence_attachment" => {
-            let _ = args.required_str("page_id")?;
-            let _ = args.required_str("path")?;
-            Ok(())
-        }
-        "move_confluence_page" => {
-            let _ = args.required_str("page_id")?;
-            let _ = args.required_str("parent_id")?;
-            let _ = args.page_version()?;
-            Ok(())
-        }
-        "add_confluence_labels" => {
-            let _ = args.required_str("page_id")?;
-            let _ = args.required_str_array("labels")?;
-            Ok(())
-        }
-        "remove_confluence_label" => {
-            let _ = args.required_str("page_id")?;
-            let _ = args.required_str("label")?;
-            Ok(())
+            validate_limit(args)?;
         }
         "download_attachment" => {
             let issue_key = args.optional_str("issue_key")?;
@@ -358,15 +353,16 @@ pub(crate) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), St
             let _ = args.optional_str("attachment_id")?;
             let _ = args.optional_str("dest_dir")?;
             match (issue_key, page_id) {
-                (None, None) => Err("either issue_key or page_id is required".to_string()),
+                (None, None) => return Err("either issue_key or page_id is required".to_string()),
                 (Some(_), Some(_)) => {
-                    Err("specify either issue_key or page_id, not both".to_string())
+                    return Err("specify either issue_key or page_id, not both".to_string());
                 }
-                _ => Ok(()),
+                _ => {}
             }
         }
-        _ => Err(format!("unknown tool: {name}")),
+        _ => return Ok(false),
     }
+    Ok(true)
 }
 
 pub(super) fn validate_range(

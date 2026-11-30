@@ -67,7 +67,6 @@ pub fn draw_with_scope(
     ui: &mut UiState,
     scope: &SearchScope<'_>,
 ) {
-    let theme = &ui.theme;
     if main_area.width < 10 || main_area.height < 4 {
         return;
     }
@@ -77,7 +76,29 @@ pub fn draw_with_scope(
         .constraints([Constraint::Length(2), Constraint::Min(2)])
         .split(main_area);
 
-    // Top minimal-chrome search bar
+    draw_search_bar(frame, rows[0], ui);
+
+    // Register Results container BEFORE scope pill & SearchHit rows so clicking below unfocuses SearchBar.
+    ui.hitmap.add(rows[1], HitTarget::SearchResultsPane);
+
+    let hdr_rect = Rect::new(rows[1].x, rows[1].y, rows[1].width, 1);
+    draw_results_header(frame, hdr_rect, app.search_hits.len(), ui, scope);
+
+    let list_inner = Rect::new(
+        rows[1].x,
+        rows[1].y + 1,
+        rows[1].width,
+        rows[1].height.saturating_sub(1),
+    );
+    if list_inner.width == 0 || list_inner.height == 0 {
+        return;
+    }
+
+    draw_results_list(frame, list_inner, app, ui, scope);
+}
+
+fn draw_search_bar(frame: &mut Frame, bar_area: Rect, ui: &mut UiState) {
+    let theme = &ui.theme;
     let bar_focused = ui.focus == PaneFocus::SearchBar;
     let mode_lbl = if ui.search_ui.is_remote {
         "Remote JQL+CQL"
@@ -89,9 +110,9 @@ pub fn draw_with_scope(
     } else {
         theme.bg_header
     });
-    let input_rect = Rect::new(rows[0].x, rows[0].y, rows[0].width, 1);
+    let input_rect = Rect::new(bar_area.x, bar_area.y, bar_area.width, 1);
     fill_surface(frame, input_rect, bar_surface);
-    ui.hitmap.add(rows[0], HitTarget::SearchBar);
+    ui.hitmap.add(bar_area, HitTarget::SearchBar);
 
     let prefix = format!(" Search [{mode_lbl}]> ");
     let prefix_w = prefix.width();
@@ -180,24 +201,28 @@ pub fn draw_with_scope(
     );
     draw_horizontal_hairline(
         frame,
-        rows[0].x,
-        rows[0].y + 1,
-        rows[0].width,
+        bar_area.x,
+        bar_area.y + 1,
+        bar_area.width,
         if bar_focused {
             theme.accent_style()
         } else {
             theme.subtle_style()
         },
     );
+}
 
-    // Register Results container BEFORE scope pill & SearchHit rows so clicking below unfocuses SearchBar.
-    ui.hitmap.add(rows[1], HitTarget::SearchResultsPane);
-
-    // Results header + active scope indicator
+fn draw_results_header(
+    frame: &mut Frame,
+    hdr_rect: Rect,
+    hit_count: usize,
+    ui: &mut UiState,
+    scope: &SearchScope<'_>,
+) {
+    let theme = &ui.theme;
     let list_focused = ui.focus == PaneFocus::Main;
-    let hdr_rect = Rect::new(rows[1].x, rows[1].y, rows[1].width, 1);
     let mark = if list_focused { "▸" } else { " " };
-    let results_title = format!("{mark} Results ({})", app.search_hits.len());
+    let results_title = format!("{mark} Results ({hit_count})");
     let scope_span = format_search_scope(scope.active_site_label, theme);
     let title_w = results_title.width();
     let scope_w = scope_span.width();
@@ -221,17 +246,16 @@ pub fn draw_with_scope(
         ))
     };
     frame.render_widget(Paragraph::new(hdr_line), hdr_rect);
+}
 
-    let list_inner = Rect::new(
-        rows[1].x,
-        rows[1].y + 1,
-        rows[1].width,
-        rows[1].height.saturating_sub(1),
-    );
-    if list_inner.width == 0 || list_inner.height == 0 {
-        return;
-    }
-
+fn draw_results_list(
+    frame: &mut Frame,
+    list_inner: Rect,
+    app: &AppState,
+    ui: &mut UiState,
+    scope: &SearchScope<'_>,
+) {
+    let theme = &ui.theme;
     if app.search_hits.is_empty() {
         frame.render_widget(
             Paragraph::new(Span::styled(
@@ -275,30 +299,7 @@ pub fn draw_with_scope(
         } else {
             Style::default()
         };
-        let badge = match hit.kind {
-            SearchHitKind::JiraIssue => Span::styled(
-                " JIRA ",
-                if theme.no_color {
-                    Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-                } else {
-                    Style::default()
-                        .bg(theme.jira_cobalt)
-                        .fg(theme.jira_pill_fg)
-                        .add_modifier(Modifier::BOLD)
-                },
-            ),
-            SearchHitKind::ConfluencePage => Span::styled(
-                " WIKI ",
-                if theme.no_color {
-                    Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-                } else {
-                    Style::default()
-                        .bg(theme.confluence_teal)
-                        .fg(theme.confluence_pill_fg)
-                        .add_modifier(Modifier::BOLD)
-                },
-            ),
-        };
+        let badge = search_hit_badge(hit.kind, theme);
         let site_pill = scope
             .hit_site_labels
             .get(abs_idx)
@@ -351,6 +352,33 @@ pub fn draw_with_scope(
         }
     }
     frame.render_widget(Paragraph::new(lines), list_inner);
+}
+
+fn search_hit_badge(kind: SearchHitKind, theme: &Theme) -> Span<'static> {
+    match kind {
+        SearchHitKind::JiraIssue => Span::styled(
+            " JIRA ",
+            if theme.no_color {
+                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            } else {
+                Style::default()
+                    .bg(theme.jira_cobalt)
+                    .fg(theme.jira_pill_fg)
+                    .add_modifier(Modifier::BOLD)
+            },
+        ),
+        SearchHitKind::ConfluencePage => Span::styled(
+            " WIKI ",
+            if theme.no_color {
+                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            } else {
+                Style::default()
+                    .bg(theme.confluence_teal)
+                    .fg(theme.confluence_pill_fg)
+                    .add_modifier(Modifier::BOLD)
+            },
+        ),
+    }
 }
 
 #[cfg(test)]
