@@ -1,8 +1,10 @@
-//! Overlay launchers, active-overlay interception, draft saving, theme picker live preview,
-//! clipboard image paste, and image/HTML preview helpers.
+//! Overlay launchers, active-overlay interception, draft saving, clipboard image paste,
+//! and image/HTML preview helpers.
+
+mod theme_picker;
 
 use crate::{
-    config::{self, ImageProtocolPreference as ConfigImageProtocol},
+    config::ImageProtocolPreference as ConfigImageProtocol,
     ui::{
         app::{AppState, UiState, WorkspaceTab},
         keymap::Action,
@@ -23,9 +25,9 @@ use crate::{
     },
 };
 
-use super::workspace::{
-    apply_settings_command, open_upload_attachment, sync_open_settings_overlay,
-};
+use super::workspace::{apply_settings_command, open_upload_attachment};
+use theme_picker::{handle_theme_picker_action, open_theme_picker, revert_theme_picker};
+pub(super) use theme_picker::{handle_theme_picker_mouse_click, handle_theme_picker_mouse_move};
 
 /// Result of handling an action inside an overlay; `ReDispatch(act)` asks the top-level
 /// dispatcher to process `act` without introducing a module cycle back into `action::mod`.
@@ -87,186 +89,6 @@ pub(super) fn try_dispatch(
         other => return Err(other),
     }
     Ok(false)
-}
-
-fn open_theme_picker(app: &AppState, ui: &mut UiState) {
-    let dirs = bitefoundry_theme::default_theme_dirs(&config::config_dir());
-    let dir_refs: Vec<&std::path::Path> = dirs.iter().map(std::path::PathBuf::as_path).collect();
-    let catalog = bitefoundry_theme::discover_themes(&dir_refs);
-    let current_id = app
-        .cli_theme_override
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(bitefoundry_theme::resolve_builtin_alias)
-        .unwrap_or_else(|| app.config.active_theme_id());
-    let picker = bitefoundry_theme::ThemePickerState::new(catalog, &current_id);
-    ui.theme_picker_hover = None;
-    ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
-    ui.push_overlay(Overlay::ThemePicker(Box::new(picker)));
-}
-
-fn revert_theme_picker(
-    picker: &bitefoundry_theme::ThemePickerState,
-    app: &AppState,
-    ui: &mut UiState,
-) {
-    if let Some(orig) = picker.original_entry() {
-        if app.config.theme_name.is_none()
-            && app.cli_theme_override.is_none()
-            && orig.id == app.config.active_theme_id()
-        {
-            ui.theme = crate::ui::theme::Theme::detect(app.config.theme);
-        } else {
-            ui.theme = crate::ui::theme::Theme::from_tokens(&orig.tokens);
-        }
-    } else {
-        ui.theme = crate::ui::theme::Theme::resolve_theme(
-            app.config.theme,
-            app.config.theme_name.as_deref(),
-            app.cli_theme_override.as_deref(),
-            &config::config_dir(),
-        );
-    }
-    ui.wiki_render_cache.clear();
-    ui.issue_render_cache.clear();
-}
-
-fn handle_theme_picker_action(action: Action, app: &mut AppState, ui: &mut UiState) -> OverlayStep {
-    let preview_tokens = match ui.overlays.last_mut() {
-        Some(Overlay::ThemePicker(picker)) => match action {
-            Action::MoveUp | Action::CursorUp | Action::ScrollUp => {
-                picker.move_up().map(|e| e.tokens.clone())
-            }
-            Action::MoveDown | Action::CursorDown | Action::ScrollDown => {
-                picker.move_down().map(|e| e.tokens.clone())
-            }
-            Action::MouseScroll { delta, .. } if delta < 0 => {
-                picker.move_up().map(|e| e.tokens.clone())
-            }
-            Action::MouseScroll { delta, .. } if delta > 0 => {
-                picker.move_down().map(|e| e.tokens.clone())
-            }
-            Action::PageUp => picker.page_up(8).map(|e| e.tokens.clone()),
-            Action::PageDown => picker.page_down(8).map(|e| e.tokens.clone()),
-            Action::GoTop => picker
-                .page_up(picker.entries.len().max(1))
-                .map(|e| e.tokens.clone()),
-            Action::GoBottom => picker
-                .page_down(picker.entries.len().max(1))
-                .map(|e| e.tokens.clone()),
-            Action::Input('/') if !picker.filter_active => {
-                picker.filter_active = true;
-                None
-            }
-            Action::Input(ch) if picker.filter_active => {
-                picker.push_filter_char(ch).map(|e| e.tokens.clone())
-            }
-            Action::Paste(ref s) => {
-                let cleaned = overlays::sanitize_single_line(s);
-                let mut last = None;
-                for ch in cleaned.chars() {
-                    last = picker.push_filter_char(ch).map(|e| e.tokens.clone());
-                }
-                last
-            }
-            Action::Backspace if picker.filter_active || !picker.query.is_empty() => {
-                picker.pop_filter_char().map(|e| e.tokens.clone())
-            }
-            Action::Activate | Action::Submit => {
-                let confirmed = picker
-                    .confirm()
-                    .map(|e| (e.id.clone(), e.label.clone(), e.tokens.clone()));
-                ui.theme_picker_hover = None;
-                ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
-                ui.pop_overlay();
-                if let Some((id, label, tokens)) = confirmed {
-                    ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
-                    ui.wiki_render_cache.clear();
-                    ui.issue_render_cache.clear();
-                    app.cli_theme_override = None;
-                    app.config.theme_name = Some(id);
-                    app.image_cache.clear();
-                    if let Err(err) = app.save_config() {
-                        ui.error(format!("Failed to save config.toml: {err}"));
-                    } else {
-                        ui.success(format!("Theme saved: {label}"));
-                    }
-                    sync_open_settings_overlay(app, ui);
-                }
-                return OverlayStep::Done;
-            }
-            Action::CloseOverlay => {
-                if picker.filter_active || !picker.query.is_empty() {
-                    picker.clear_filter().map(|e| e.tokens.clone())
-                } else {
-                    close_top_overlay_and_save_draft(app, ui);
-                    return OverlayStep::Done;
-                }
-            }
-            _ => None,
-        },
-        _ => return OverlayStep::Done,
-    };
-
-    if let Some(tokens) = preview_tokens {
-        ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
-        ui.wiki_render_cache.clear();
-        ui.issue_render_cache.clear();
-    }
-    OverlayStep::Done
-}
-
-pub(super) fn handle_theme_picker_mouse_move(row: u16, col: u16, ui: &mut UiState) {
-    let _ = ui.hover.set_coords(col, row);
-    ui.theme_picker_hover = ui.theme_picker_layout.row_at(col, row);
-}
-
-pub(super) fn handle_theme_picker_mouse_click(
-    row: u16,
-    col: u16,
-    is_double_click: bool,
-    app: &mut AppState,
-    ui: &mut UiState,
-) -> OverlayStep {
-    ui.drag_selection.clear();
-    if !ui.theme_picker_layout.is_in_modal(col, row) {
-        close_top_overlay_and_save_draft(app, ui);
-        return OverlayStep::Done;
-    }
-
-    if ui.theme_picker_layout.is_in_filter(col, row) {
-        if let Some(Overlay::ThemePicker(picker)) = ui.overlays.last_mut() {
-            picker.filter_active = true;
-        }
-        return OverlayStep::Done;
-    }
-
-    if let Some(idx) = ui.theme_picker_layout.row_at(col, row) {
-        let should_confirm = match ui.overlays.last() {
-            Some(Overlay::ThemePicker(picker)) => picker.selected == idx || is_double_click,
-            _ => false,
-        };
-        if should_confirm {
-            if let Some(Overlay::ThemePicker(picker)) = ui.overlays.last_mut() {
-                let _ = picker.select_filtered(idx);
-            }
-            return handle_theme_picker_action(Action::Activate, app, ui);
-        }
-        let preview_tokens = match ui.overlays.last_mut() {
-            Some(Overlay::ThemePicker(picker)) => {
-                picker.select_filtered(idx).map(|e| e.tokens.clone())
-            }
-            _ => None,
-        };
-        if let Some(tokens) = preview_tokens {
-            ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
-            ui.wiki_render_cache.clear();
-            ui.issue_render_cache.clear();
-        }
-    }
-
-    OverlayStep::Done
 }
 
 pub(super) fn dispatch_active_overlay(

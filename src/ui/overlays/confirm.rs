@@ -5,7 +5,7 @@
 //!   `Shift+ㅛ`) for irreversible remote mutations (such as deleting a Jira issue or Confluence
 //!   page); muscle-memory `Enter`, lowercase `'y'`, and unshifted `'ㅛ'` are ignored.
 
-use bitefoundry_tui_chrome::{render_confirm_modal, ConfirmFriction, ConfirmOutcome, ConfirmSpec};
+use bitefoundry_tui_chrome::{render_confirm_modal_with_layout, ConfirmOutcome, ConfirmSpec};
 use ratatui::{
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
     layout::Rect,
@@ -102,42 +102,22 @@ impl ConfirmDialog {
         ui: &UiState,
         hitmap: &mut HitMap,
     ) {
-        let rect = render_confirm_modal(frame.buffer_mut(), area, &self.spec, &ui.theme.styles);
-        if rect.is_empty() {
+        let layout = render_confirm_modal_with_layout(
+            frame.buffer_mut(),
+            area,
+            &self.spec,
+            &ui.theme.styles,
+        );
+        if layout.modal.is_empty() {
             return;
         }
-        hitmap.add(rect, HitTarget::OverlayBody);
-
-        if rect.height < 4 || rect.width < 8 {
-            return;
+        hitmap.add(layout.modal, HitTarget::OverlayBody);
+        if !layout.ok_button.is_empty() {
+            hitmap.add(layout.ok_button, HitTarget::Button(ButtonId::ConfirmOk));
         }
-        let footer_y = rect.bottom().saturating_sub(2);
-        let content_x = rect.x.saturating_add(2);
-        let content_w = rect.width.saturating_sub(4);
-
-        let ok_w = match self.spec.friction {
-            ConfirmFriction::DestructiveUppercaseY => "[Shift+Y] Confirm".len() as u16,
-            ConfirmFriction::Standard => "[Enter/y] Confirm".len() as u16,
-        };
-        let cancel_w = "[Esc/n] Cancel".len() as u16;
-        let gap = 3u16;
-
-        if content_w >= ok_w {
-            hitmap.add_line(
-                content_x,
-                footer_y,
-                ok_w.min(content_w),
-                HitTarget::Button(ButtonId::ConfirmOk),
-            );
-        }
-        let cancel_x = content_x.saturating_add(ok_w).saturating_add(gap);
-        let content_right = content_x.saturating_add(content_w);
-        if cancel_x < content_right {
-            let avail = content_right.saturating_sub(cancel_x);
-            hitmap.add_line(
-                cancel_x,
-                footer_y,
-                cancel_w.min(avail),
+        if !layout.cancel_button.is_empty() {
+            hitmap.add(
+                layout.cancel_button,
                 HitTarget::Button(ButtonId::ConfirmCancel),
             );
         }
@@ -154,6 +134,7 @@ mod tests {
         storage::Storage,
         sync,
     };
+    use bitefoundry_tui_chrome::ConfirmFriction;
     use ratatui::{backend::TestBackend, Terminal};
     use tokio::sync::mpsc;
 

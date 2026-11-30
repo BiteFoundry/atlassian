@@ -2,12 +2,14 @@
 
 pub mod assignee;
 pub mod attachments;
+mod chrome;
 pub mod command_palette;
 pub mod comment;
 pub mod confirm;
 pub mod context_menu;
 pub mod cross_link;
 pub mod file_picker;
+mod help;
 pub mod html_preview;
 pub mod image_preview;
 pub mod issue_form;
@@ -18,27 +20,19 @@ pub mod settings;
 pub mod site_switcher;
 pub mod transition;
 
-use std::{
-    path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
-};
+use ratatui::{layout::Rect, Frame};
 
-use ratatui::{
-    layout::{Constraint, Direction, Layout, Rect},
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::{
-        Block, BorderType, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
-        Wrap,
-    },
-    Frame,
+pub use chrome::{
+    anchored_rect, centered_rect, copy_to_clipboard, encode_rgba_to_temp_png,
+    handle_theme_picker_action, modal_block, modal_pill_muted, modal_pill_primary,
+    modal_pill_secondary, read_clipboard_image_to_temp, read_clipboard_text, register_modal_chrome,
+    render_button_bar, sanitize_single_line, wrap_text_with_cursor_line,
 };
-use unicode_width::UnicodeWidthStr;
+pub use help::{build_help_lines, draw_help_overlay, help_max_scroll_for};
 
 use crate::ui::{
     app::{AppState, UiState},
-    doc_view::{truncate_width, wrap_plain_text},
-    hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
+    hitmap::{HitMap, HitTarget},
     keymap::Action,
     overlays::{
         assignee::AssigneeOverlay, attachments::AttachmentsOverlay,
@@ -49,7 +43,6 @@ use crate::ui::{
         page_form::PageFormOverlay, path_input::PathInputOverlay, settings::SettingsOverlay,
         site_switcher::SiteSwitcherOverlay, transition::TransitionOverlay,
     },
-    theme::Theme,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,10 +212,10 @@ impl Overlay {
                 if cleaned.is_empty() {
                     return false;
                 }
-                for ch in cleaned.chars() {
-                    picker.push_filter_char(ch);
-                }
-                true
+                !matches!(
+                    picker.handle_paste(&cleaned),
+                    bitefoundry_theme::ThemePickerOutcome::None
+                )
             }
             _ => false,
         }
@@ -311,49 +304,16 @@ impl Overlay {
             Overlay::CommandPalette(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
             Overlay::SiteSwitcher(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
             Overlay::Settings(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
-            Overlay::ThemePicker(picker) => match scroll_as_move.as_ref().unwrap_or(action) {
-                Action::MoveUp | Action::CursorUp => {
-                    picker.move_up();
-                    OverlayOutcome::Handled
-                }
-                Action::MoveDown | Action::CursorDown => {
-                    picker.move_down();
-                    OverlayOutcome::Handled
-                }
-                Action::PageUp => {
-                    picker.page_up(8);
-                    OverlayOutcome::Handled
-                }
-                Action::PageDown => {
-                    picker.page_down(8);
-                    OverlayOutcome::Handled
-                }
-                Action::Input('/') if !picker.filter_active => {
-                    picker.filter_active = true;
-                    OverlayOutcome::Handled
-                }
-                Action::Input(ch) if picker.filter_active => {
-                    picker.push_filter_char(*ch);
-                    OverlayOutcome::Handled
-                }
-                Action::Backspace if picker.filter_active || !picker.query.is_empty() => {
-                    picker.pop_filter_char();
-                    OverlayOutcome::Handled
-                }
-                Action::Activate | Action::Submit => {
-                    picker.confirm();
-                    OverlayOutcome::Close
-                }
-                Action::CloseOverlay => {
-                    if picker.filter_active || !picker.query.is_empty() {
-                        picker.clear_filter();
-                        OverlayOutcome::Handled
-                    } else {
+            Overlay::ThemePicker(picker) => {
+                match handle_theme_picker_action(picker, scroll_as_move.as_ref().unwrap_or(action))
+                {
+                    bitefoundry_theme::ThemePickerOutcome::Confirmed(_)
+                    | bitefoundry_theme::ThemePickerOutcome::Cancelled { .. } => {
                         OverlayOutcome::Close
                     }
+                    _ => OverlayOutcome::Handled,
                 }
-                _ => OverlayOutcome::Handled,
-            },
+            }
             Overlay::ContextMenu(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
             Overlay::Attachments(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
             Overlay::Confirm(o) => o.handle(action),
@@ -412,501 +372,6 @@ impl Overlay {
             Overlay::Confirm(o) => o.draw(frame, area, app, ui, hitmap),
             Overlay::Help => draw_help_overlay(frame, area, ui, hitmap),
         }
-    }
-}
-
-/// Shared elevated rounded modal chrome aligned with `teams` and `outlook`.
-pub fn modal_block<'a>(title: impl Into<String>, theme: &Theme, focused: bool) -> Block<'a> {
-    Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .style(Style::default().bg(theme.card_bg).fg(theme.fg))
-        .title(Line::from(Span::styled(title.into(), theme.title(focused))))
-        .border_style(theme.border_style(focused))
-}
-
-/// Registers `HitTarget::OverlayBody` on `popup` and optionally renders a clickable
-/// `[✕ Esc]` close pill on the top-right border row (`HitTarget::OverlayClose`).
-///
-/// Call AFTER rendering the modal's outer `Block` and BEFORE registering any inner
-/// interactive controls (items, fields, buttons) so inner controls win hit-testing.
-pub fn register_modal_chrome(
-    popup: Rect,
-    frame: &mut Frame,
-    theme: &Theme,
-    hitmap: &mut HitMap,
-    show_close_pill: bool,
-) {
-    hitmap.add(popup, HitTarget::OverlayBody);
-    if !show_close_pill || popup.width < 16 || popup.height == 0 {
-        return;
-    }
-    let close_label = "[✕ Esc]";
-    let close_w = close_label.width() as u16;
-    if popup.width <= close_w + 2 {
-        return;
-    }
-    let close_x = popup.right().saturating_sub(close_w + 1);
-    let close_style = if theme.no_color {
-        Style::default().add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().bg(theme.card_bg).fg(theme.fg)
-    };
-    frame.render_widget(
-        Paragraph::new(Span::styled(close_label, close_style)),
-        Rect::new(close_x, popup.y, close_w, 1),
-    );
-    hitmap.add_line(close_x, popup.y, close_w, HitTarget::OverlayClose);
-}
-
-/// Primary action pill style for modal footer buttons (e.g. `[Ctrl+S] Submit`, `[Enter] Confirm`).
-pub fn modal_pill_primary(theme: &Theme) -> Style {
-    if theme.no_color {
-        Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-    } else {
-        Style::default()
-            .bg(theme.chip_bg)
-            .fg(theme.chip_fg)
-            .add_modifier(Modifier::BOLD)
-    }
-}
-
-/// Secondary action pill style for modal footer/header buttons.
-pub fn modal_pill_secondary(theme: &Theme) -> Style {
-    if theme.no_color {
-        Style::default().add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().bg(theme.bg_elevated).fg(theme.fg)
-    }
-}
-
-/// Muted cancel/secondary pill style for modal footer buttons.
-pub fn modal_pill_muted(theme: &Theme) -> Style {
-    if theme.no_color {
-        Style::default().add_modifier(Modifier::DIM)
-    } else {
-        Style::default().bg(theme.bg_elevated).fg(theme.muted)
-    }
-}
-
-/// Renders a horizontal row of clickable pill buttons (and optional trailing hint text)
-/// inside `area`, registering each button's exact rendered span in `hitmap`.
-pub fn render_button_bar(
-    frame: &mut Frame,
-    area: Rect,
-    buttons: &[(&str, ButtonId, Style)],
-    trailing_hint: Option<&str>,
-    theme: &Theme,
-    hitmap: &mut HitMap,
-) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let surface = if theme.no_color {
-        Style::default()
-    } else {
-        Style::default().bg(theme.card_bg).fg(theme.fg)
-    };
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    let mut cx = area.x;
-
-    if cx < area.right() {
-        spans.push(Span::styled(" ", surface));
-        cx = cx.saturating_add(1);
-    }
-
-    for (label, btn_id, style) in buttons {
-        let w = label.width() as u16;
-        if w == 0 || cx.saturating_add(w) > area.right() {
-            continue;
-        }
-        spans.push(Span::styled((*label).to_string(), *style));
-        hitmap.add_line(cx, area.y, w, HitTarget::Button(*btn_id));
-        cx = cx.saturating_add(w);
-        if cx < area.right() {
-            spans.push(Span::styled(" ", surface));
-            cx = cx.saturating_add(1);
-        }
-    }
-
-    if let Some(hint) = trailing_hint {
-        let rem = area.right().saturating_sub(cx) as usize;
-        if rem > 1 {
-            spans.push(Span::styled(
-                truncate_width(hint, rem),
-                Style::default().fg(theme.muted).add_modifier(Modifier::DIM),
-            ));
-        }
-    }
-
-    frame.render_widget(Paragraph::new(Line::from(spans)).style(surface), area);
-}
-
-/// Wraps multiline form text to `width` and returns `(wrapped_lines, cursor_visual_line)`.
-pub fn wrap_text_with_cursor_line(text: &str, cursor: usize, width: usize) -> (Vec<String>, u16) {
-    let w = width.max(4);
-    let wrapped = wrap_plain_text(text, w);
-    let mut cur = cursor.min(text.len());
-    while cur > 0 && !text.is_char_boundary(cur) {
-        cur -= 1;
-    }
-    let before_wrapped = wrap_plain_text(&text[..cur], w);
-    let cursor_line = before_wrapped.len().saturating_sub(1) as u16;
-    (wrapped, cursor_line)
-}
-
-pub fn centered_rect(area: Rect, width: u16, height: u16) -> Rect {
-    let w = width.min(area.width).max(1);
-    let h = height.min(area.height).max(1);
-    let x = area.x + area.width.saturating_sub(w) / 2;
-    let y = area.y + area.height.saturating_sub(h) / 2;
-    Rect::new(x, y, w, h)
-}
-
-/// Positions a popup rectangle at `(col, row)` while clamping it inside `area`.
-pub fn anchored_rect(area: Rect, anchor: (u16, u16), width: u16, height: u16) -> Rect {
-    let w = width.min(area.width).max(1);
-    let h = height.min(area.height).max(1);
-    let max_x = area.x + area.width.saturating_sub(w);
-    let max_y = area.y + area.height.saturating_sub(h);
-    let x = anchor.0.max(area.x).min(max_x);
-    let y = anchor.1.max(area.y).min(max_y);
-    Rect::new(x, y, w, h)
-}
-
-/// Reads plain text from the OS clipboard for `Ctrl+V` paste in text forms.
-pub fn read_clipboard_text() -> Option<String> {
-    let mut clipboard = arboard::Clipboard::new().ok()?;
-    let text = clipboard.get_text().ok()?;
-    if text.is_empty() {
-        None
-    } else {
-        Some(text)
-    }
-}
-
-/// Encodes raw RGBA pixels into a PNG file at `<dir>/atlassian-pasted-<unix-ms>.png`.
-pub fn encode_rgba_to_temp_png(
-    width: usize,
-    height: usize,
-    rgba: &[u8],
-    dir: &Path,
-) -> Result<PathBuf, String> {
-    if width == 0 || height == 0 {
-        return Err("Clipboard image has 0x0 dimensions".to_string());
-    }
-    let expected = width
-        .checked_mul(height)
-        .and_then(|n| n.checked_mul(4))
-        .ok_or_else(|| "Clipboard image dimensions overflowed".to_string())?;
-    if rgba.len() < expected {
-        return Err(format!(
-            "Clipboard image buffer too short ({} < {expected})",
-            rgba.len()
-        ));
-    }
-    let img = image::RgbaImage::from_raw(width as u32, height as u32, rgba[..expected].to_vec())
-        .ok_or_else(|| "Failed to build RGBA image buffer".to_string())?;
-    let unix_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let path = dir.join(format!("atlassian-pasted-{unix_ms}.png"));
-    image::DynamicImage::ImageRgba8(img)
-        .save_with_format(&path, image::ImageFormat::Png)
-        .map_err(|e| format!("Failed to encode pasted PNG: {e}"))?;
-    Ok(path)
-}
-
-/// Checks if the OS clipboard holds an image (`arboard::Clipboard::get_image()`), and if so
-/// saves it as `<temp_dir>/atlassian-pasted-<unix-ms>.png`. Returns `None` if clipboard has no image.
-pub fn read_clipboard_image_to_temp() -> Option<Result<PathBuf, String>> {
-    let mut clipboard = arboard::Clipboard::new().ok()?;
-    let img = clipboard.get_image().ok()?;
-    if img.width == 0 || img.height == 0 || img.bytes.is_empty() {
-        return None;
-    }
-    Some(encode_rgba_to_temp_png(
-        img.width,
-        img.height,
-        img.bytes.as_ref(),
-        &std::env::temp_dir(),
-    ))
-}
-
-/// Copies plain text to the OS clipboard (used by context menu Copy key / Copy URL).
-pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
-    let mut clipboard =
-        arboard::Clipboard::new().map_err(|e| format!("Clipboard unavailable: {e}"))?;
-    clipboard
-        .set_text(text.to_string())
-        .map_err(|e| format!("Failed to copy to clipboard: {e}"))
-}
-
-/// Collapses CR/LF characters for single-line input fields on paste.
-pub fn sanitize_single_line(text: &str) -> String {
-    text.replace("\r\n", " ")
-        .replace(['\r', '\n'], " ")
-        .trim()
-        .to_string()
-}
-
-fn help_sections_from_registry() -> Vec<(&'static str, Vec<(String, &'static str)>)> {
-    crate::ui::action::ATLASSIAN_ACTIONS
-        .help_groups()
-        .into_iter()
-        .map(|(group, actions)| {
-            let entries = actions
-                .into_iter()
-                .filter(|a| !a.keys.is_empty())
-                .map(|a| (a.keys.join(" "), a.label))
-                .collect::<Vec<_>>();
-            (group, entries)
-        })
-        .filter(|(_, entries)| !entries.is_empty())
-        .collect()
-}
-
-fn help_modal_rect(area: Rect) -> (Rect, bool) {
-    let wide = area.width >= 92;
-    let rect = centered_rect(
-        area,
-        if wide {
-            area.width.saturating_sub(4).min(102)
-        } else {
-            area.width.saturating_sub(4).clamp(32, 76)
-        },
-        area.height
-            .saturating_sub(2)
-            .min(if wide { 22 } else { 28 })
-            .max(12),
-    );
-    (rect, wide)
-}
-
-fn build_help_section_lines(
-    idx: usize,
-    title: &str,
-    entries: &[(String, &'static str)],
-    bracketed: bool,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    let mut lines = Vec::with_capacity(entries.len() + 1);
-    let header = if bracketed {
-        format!(" [{title}]")
-    } else {
-        format!(" {title}")
-    };
-    lines.push(Line::from(Span::styled(
-        header,
-        Style::default()
-            .fg(section_color(idx, theme))
-            .add_modifier(Modifier::BOLD),
-    )));
-    for (k, desc) in entries {
-        lines.push(Line::from(vec![
-            Span::styled(format!("  {k:<18}"), theme.accent_style()),
-            Span::raw((*desc).to_string()),
-        ]));
-    }
-    lines
-}
-
-/// Builds all formatted `?` Help overlay lines from [`crate::ui::action::ATLASSIAN_ACTIONS`].
-pub fn build_help_lines(theme: &Theme) -> Vec<Line<'static>> {
-    let sections = help_sections_from_registry();
-    let mut lines = Vec::new();
-    for (idx, (title, entries)) in sections.iter().enumerate() {
-        if idx > 0 {
-            lines.push(Line::from(""));
-        }
-        lines.extend(build_help_section_lines(idx, title, entries, true, theme));
-    }
-    lines
-}
-
-/// Computes the maximum vertical scroll offset for `Overlay::Help` at the given terminal area.
-pub fn help_max_scroll_for(area: Rect) -> u16 {
-    let (rect, wide) = help_modal_rect(area);
-    let inner_h = rect.height.saturating_sub(2);
-    let body_h = inner_h.saturating_sub(1) as usize;
-    if body_h == 0 {
-        return 0;
-    }
-    let sections = help_sections_from_registry();
-    let total_lines = if wide {
-        let mut left = 0usize;
-        let mut right = 0usize;
-        let mut left_count = 0usize;
-        let mut right_count = 0usize;
-        for (idx, (_, entries)) in sections.iter().enumerate() {
-            if idx % 2 == 0 {
-                if left_count > 0 {
-                    left += 1;
-                }
-                left += entries.len() + 1;
-                left_count += 1;
-            } else {
-                if right_count > 0 {
-                    right += 1;
-                }
-                right += entries.len() + 1;
-                right_count += 1;
-            }
-        }
-        left.max(right)
-    } else {
-        sections
-            .iter()
-            .enumerate()
-            .map(|(i, (_, entries))| entries.len() + 1 + usize::from(i > 0))
-            .sum()
-    };
-    total_lines.saturating_sub(body_h) as u16
-}
-
-pub fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &mut UiState, hitmap: &mut HitMap) {
-    let max_scroll = help_max_scroll_for(area);
-    ui.help_max_scroll = max_scroll;
-    let theme = &ui.theme;
-    let (rect, wide) = help_modal_rect(area);
-    bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
-
-    let block = modal_block(" Atlassian TUI Keyboard Shortcuts (?) ", theme, true);
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
-    register_modal_chrome(rect, frame, theme, hitmap, true);
-    if inner.width == 0 || inner.height < 3 {
-        return;
-    }
-
-    let body_area = Rect::new(
-        inner.x,
-        inner.y,
-        inner.width,
-        inner.height.saturating_sub(1),
-    );
-    let footer_area = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
-    hitmap.add(body_area, HitTarget::OverlayScrollArea);
-
-    let scroll = ui.help_scroll.min(max_scroll);
-    let show_scrollbar = max_scroll > 0 && body_area.width > 2;
-    let content_area = if show_scrollbar {
-        Rect::new(
-            body_area.x,
-            body_area.y,
-            body_area.width.saturating_sub(1),
-            body_area.height,
-        )
-    } else {
-        body_area
-    };
-
-    let sections = help_sections_from_registry();
-    if wide {
-        let cols = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-            .split(content_area);
-
-        let mut left_lines = Vec::new();
-        let mut right_lines = Vec::new();
-        for (idx, (title, entries)) in sections.iter().enumerate() {
-            if idx % 2 == 0 {
-                if !left_lines.is_empty() {
-                    left_lines.push(Line::from(""));
-                }
-                left_lines.extend(build_help_section_lines(idx, title, entries, false, theme));
-            } else {
-                if !right_lines.is_empty() {
-                    right_lines.push(Line::from(""));
-                }
-                right_lines.extend(build_help_section_lines(idx, title, entries, false, theme));
-            }
-        }
-
-        if cols[0].width > 0 {
-            frame.render_widget(
-                Paragraph::new(left_lines)
-                    .wrap(Wrap { trim: false })
-                    .scroll((scroll, 0)),
-                cols[0],
-            );
-        }
-        if cols[1].width > 0 {
-            frame.render_widget(
-                Paragraph::new(right_lines)
-                    .wrap(Wrap { trim: false })
-                    .scroll((scroll, 0)),
-                cols[1],
-            );
-        }
-    } else {
-        let mut lines = Vec::new();
-        for (idx, (title, entries)) in sections.iter().enumerate() {
-            if idx > 0 {
-                lines.push(Line::from(""));
-            }
-            lines.extend(build_help_section_lines(idx, title, entries, true, theme));
-        }
-        frame.render_widget(
-            Paragraph::new(lines)
-                .wrap(Wrap { trim: false })
-                .scroll((scroll, 0)),
-            content_area,
-        );
-    }
-
-    if show_scrollbar {
-        let sb_area = Rect::new(
-            body_area.right().saturating_sub(1),
-            body_area.y,
-            1,
-            body_area.height,
-        );
-        let mut sb_state =
-            ScrollbarState::new(max_scroll.saturating_add(1) as usize).position(scroll as usize);
-        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-            .thumb_style(Style::default().fg(theme.accent))
-            .track_style(theme.muted_style());
-        frame.render_stateful_widget(scrollbar, sb_area, &mut sb_state);
-        let viewport_len = usize::from(body_area.height);
-        let content_len = viewport_len.saturating_add(usize::from(max_scroll));
-        let geom = bitefoundry_tui_mouse::ScrollbarGeom::new(
-            sb_area,
-            content_len,
-            viewport_len,
-            usize::from(scroll),
-        );
-        hitmap.add(
-            sb_area,
-            HitTarget::Scrollbar {
-                id: ScrollbarId::HelpModal,
-                geom,
-            },
-        );
-    }
-
-    let hint = if max_scroll > 0 {
-        " Wheel/↑↓ scroll · Enter / Esc / ? close help"
-    } else {
-        " Enter / Esc / ? close help"
-    };
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            truncate_width(hint, footer_area.width as usize),
-            Style::default().fg(theme.muted).add_modifier(Modifier::DIM),
-        )),
-        footer_area,
-    );
-}
-
-fn section_color(idx: usize, theme: &Theme) -> ratatui::style::Color {
-    match idx {
-        0 => theme.confluence_teal,
-        1 => theme.accent,
-        2 => theme.success,
-        _ => theme.warning,
     }
 }
 
