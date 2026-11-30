@@ -7,7 +7,7 @@
 use anyhow::{bail, Result};
 
 use crate::{
-    atlassian::{AtlassianClient, SiteClientPool},
+    atlassian::{client::CodedError, AtlassianClient, SiteClientPool},
     auth::AuthManager,
     config::{self, AppConfig, Persona},
     storage::Storage,
@@ -67,14 +67,15 @@ pub(super) fn open_client(
             if let Ok(client) = pool.client_for(&target_site.id) {
                 let auth = client.auth().clone();
                 if require_login && !auth.is_logged_in() {
-                    bail!(
+                    return Err(CodedError::not_authenticated(format!(
                         "Authentication required for site '{}' (account '{}'). Run `{} login --oauth` or `{} login --url {} --email <email>`.",
                         target_site.id,
                         target_site.account_id,
                         Persona::detect().command_name(),
                         Persona::detect().command_name(),
                         target_site.site_url,
-                    );
+                    ))
+                    .into());
                 }
                 return Ok((auth, client));
             }
@@ -83,10 +84,11 @@ pub(super) fn open_client(
 
     let auth = AuthManager::new(&cfg.profile);
     if require_login && !auth.is_logged_in() {
-        bail!(
+        return Err(CodedError::not_authenticated(format!(
             "Login required. Run `{} login --url https://<site>.atlassian.net --email <email>` first.",
             Persona::detect().command_name()
-        );
+        ))
+        .into());
     }
     let client = AtlassianClient::new(cfg.clone(), auth.clone())?;
     Ok((auth, client))

@@ -14,7 +14,7 @@ use crate::auth::{AuthManager, StoredCredentials};
 
 use super::{
     build_http_client,
-    error::{extract_atlassian_error, HttpStatusError},
+    error::{extract_atlassian_error, CodedError, HttpStatusError},
     tls::send_error,
     AtlassianClient,
 };
@@ -292,7 +292,9 @@ impl AtlassianClient {
 
     async fn resolve_auth_header(&self, auth: &AuthManager) -> Result<(String, Option<String>)> {
         let creds = auth.load_credentials()?.ok_or_else(|| {
-            anyhow!("Not signed in. Run `atlassian login` or `confluence login` first.")
+            CodedError::not_authenticated(
+                "Not signed in. Run `atlassian login` or `confluence login` first.",
+            )
         })?;
         match creds {
             StoredCredentials::CloudOAuth { .. } => {

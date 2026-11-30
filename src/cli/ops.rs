@@ -9,7 +9,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::json;
 
 use crate::{
-    atlassian::SiteClientPool,
+    atlassian::{client::CodedError, SiteClientPool},
     auth::AuthManager,
     config::{self, AppConfig, Persona},
     daemon, img_preview,
@@ -193,11 +193,14 @@ pub(super) async fn cmd_tui(
 
     if !has_any_auth || !has_any_site {
         let bin = persona.command_name();
+        if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+            return Err(CodedError::not_authenticated(format!(
+                "Not authenticated in non-interactive terminal. Log in first with `{bin} login --url https://<site>.atlassian.net --email <email> --token <token>` or `{bin} login --oauth`."
+            ))
+            .into());
+        }
         println!("No saved Atlassian credentials found.");
         println!("Quick login: {bin} login --oauth  or  {bin} login --url https://<site>.atlassian.net --email <email>");
-        if !io::stdin().is_terminal() {
-            bail!("Non-interactive terminal. Log in first with `{bin} login --url ... --email ... --token ...`.");
-        }
         println!();
         cmd_login(
             cfg,

@@ -9,7 +9,7 @@ mod tests;
 
 use std::{
     borrow::Cow,
-    io::{self, BufWriter, Stdout, Write},
+    io::{self, BufWriter, Stdout},
     time::{Duration, Instant},
 };
 
@@ -19,12 +19,13 @@ use bitefoundry_media::pixel_layer::{
 };
 use bitefoundry_tui_chrome::{
     install_panic_hook, is_safe_terminal_area, mark_always_update_rects, next_loop_deadline,
-    refresh_cell_px_paused, register_panic_cleanup, run_with_suspended_tui, EventReader,
-    FramePacer, SyncGuard, TermEventBacklog, TerminalGuard, TerminalOptions, BATCH_EVENT_CAP,
-    BATCH_TIME_CAP, WHICH_KEY_TIMEOUT,
+    open_resilient_terminal, refresh_cell_px_paused, register_panic_cleanup,
+    run_with_suspended_tui, EventReader, FramePacer, SafeCursorBackend, SyncGuard,
+    TermEventBacklog, TerminalGuard, TerminalOptions, BATCH_EVENT_CAP, BATCH_TIME_CAP,
+    WHICH_KEY_TIMEOUT,
 };
 use ratatui::{
-    backend::CrosstermBackend,
+    backend::{Backend, CrosstermBackend},
     crossterm::event::Event as CrosstermEvent,
     layout::{Position, Rect},
     Terminal,
@@ -56,11 +57,9 @@ use pixel::{build_desired_pixels, resolve_pixel_payload, PixelPreviewRuntime};
 
 const SPINNER_TICK_INTERVAL: Duration = Duration::from_millis(120);
 
-type TerminalSession = (
-    TerminalGuard,
-    Terminal<CrosstermBackend<BufWriter<Stdout>>>,
-    TerminalGraphicsCaps,
-);
+type AppTerminal = Terminal<SafeCursorBackend<CrosstermBackend<BufWriter<Stdout>>>>;
+
+type TerminalSession = (TerminalGuard, AppTerminal, TerminalGraphicsCaps);
 
 fn cleanup_kitty_on_panic() {
     let mut stdout = io::stdout();
@@ -82,8 +81,7 @@ fn enter_terminal(image_pref: ImageProtocolPreference) -> Result<TerminalSession
     let graphics_caps = img_preview::probe_terminal_graphics_caps(image_pref);
     guard.set_mouse_capture(true)?;
 
-    let backend = CrosstermBackend::new(BufWriter::with_capacity(64 * 1024, io::stdout()));
-    let mut terminal = Terminal::new(backend)?;
+    let mut terminal = open_resilient_terminal(BufWriter::with_capacity(64 * 1024, io::stdout()))?;
     terminal.hide_cursor()?;
     terminal.clear()?;
 
@@ -108,7 +106,7 @@ fn next_ui_deadline(app: &AppState, ui: &UiState, now: Instant) -> Option<Instan
 }
 
 fn draw_frame(
-    terminal: &mut Terminal<CrosstermBackend<BufWriter<Stdout>>>,
+    terminal: &mut AppTerminal,
     app: &mut AppState,
     ui: &mut UiState,
     pixel_tracker: &mut PixelLayerTracker,
@@ -235,7 +233,7 @@ pub async fn run_with_persona_and_theme(
 
 struct TuiRuntime {
     guard: TerminalGuard,
-    terminal: Terminal<CrosstermBackend<BufWriter<Stdout>>>,
+    terminal: AppTerminal,
     app: AppState,
     ui: UiState,
     pixel_tracker: PixelLayerTracker,

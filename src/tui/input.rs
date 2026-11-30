@@ -147,6 +147,7 @@ pub(super) fn handle_terminal_event(
                         let _ = action::dispatch(act, app, ui);
                         if ui.divider_drag.is_dragging()
                             || ui.scrollbar_drag.is_dragging()
+                            || ui.item_drag.is_engaged()
                             || ui.drag_selection.is_active()
                         {
                             *dirty = true;
@@ -156,6 +157,7 @@ pub(super) fn handle_terminal_event(
                     Action::MouseUp { .. } => {
                         let had_drag = ui.divider_drag.is_dragging()
                             || ui.scrollbar_drag.is_dragging()
+                            || ui.item_drag.is_engaged()
                             || ui.drag_selection.is_active();
                         let _ = action::dispatch(act, app, ui);
                         if had_drag || ui.pending_osc52.is_some() {
@@ -166,7 +168,9 @@ pub(super) fn handle_terminal_event(
                     other => {
                         if matches!(
                             other,
-                            Action::MouseClick { .. } | Action::MouseRightClick { .. }
+                            Action::MouseClick { .. }
+                                | Action::MouseAltClick { .. }
+                                | Action::MouseRightClick { .. }
                         ) {
                             force_redraw = true;
                         }

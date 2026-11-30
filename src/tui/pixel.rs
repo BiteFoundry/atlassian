@@ -11,6 +11,7 @@ use bitefoundry_media::pixel_layer::{
     clamp_pixel_rect_above_status, erase_pixel_plan, flush_kitty_cleanup_if_used, parse_pixel_key,
     PixelLayerTracker,
 };
+use bitefoundry_tui_chrome::SafeCursorBackend;
 use ratatui::{backend::CrosstermBackend, layout::Rect, Terminal};
 use tokio::sync::mpsc;
 
@@ -347,15 +348,16 @@ impl PixelPreviewRuntime {
 
     pub(super) fn clear_graphics_before_suspend(
         &mut self,
-        terminal: &mut Terminal<CrosstermBackend<BufWriter<Stdout>>>,
+        terminal: &mut Terminal<SafeCursorBackend<CrosstermBackend<BufWriter<Stdout>>>>,
         ui: &mut UiState,
         pixel_tracker: &mut PixelLayerTracker,
     ) {
         let term_size = (ui.term_width, ui.term_height);
         let plan = pixel_tracker.plan_transition(&[], term_size);
-        let _ = erase_pixel_plan(terminal.backend_mut(), &plan, term_size);
-        let _ = flush_kitty_cleanup_if_used(terminal.backend_mut(), pixel_tracker.was_kitty_used());
-        let _ = terminal.backend_mut().flush();
+        let writer = terminal.backend_mut().inner_mut();
+        let _ = erase_pixel_plan(writer, &plan, term_size);
+        let _ = flush_kitty_cleanup_if_used(writer, pixel_tracker.was_kitty_used());
+        let _ = writer.flush();
         pixel_tracker.clear();
         self.set_active_pixel_graphic(ui, None);
     }

@@ -431,3 +431,70 @@ async fn layout_snapshot_is_copy_and_detects_layout_changes() {
 
     let _ = app.sync_ctrl.request(SyncCommand::Shutdown);
 }
+
+#[tokio::test]
+async fn item_drag_sets_dirty_on_mouse_drag_and_mouse_up() {
+    use crate::models::{IssueStatus, IssueSummary, StatusCategory};
+    use crate::ui::hitmap::HitTarget;
+
+    let (mut app, mut ui) = make_test_app_and_ui();
+    app.board_issues.push(IssueSummary {
+        key: "ATL-7".into(),
+        project_key: "ATL".into(),
+        summary: "Drag gate test".into(),
+        status: IssueStatus {
+            id: "1".into(),
+            name: "To Do".into(),
+            category: StatusCategory::Todo,
+        },
+        ..Default::default()
+    });
+    ui.active_tab = ui::app::WorkspaceTab::Board;
+    ui.hitmap
+        .add(Rect::new(2, 4, 24, 10), HitTarget::KanbanColumn(0));
+    ui.hitmap.add(
+        Rect::new(3, 6, 22, 4),
+        HitTarget::KanbanCard { col: 0, row: 0 },
+    );
+    ui.hitmap
+        .add(Rect::new(28, 4, 24, 10), HitTarget::KanbanColumn(1));
+
+    let mut pixel_rt = PixelPreviewRuntime::new(TerminalGraphicsCaps::default());
+    let mut dirty = false;
+
+    let down = CrosstermEvent::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 6,
+        row: 7,
+        modifiers: KeyModifiers::NONE,
+    });
+    handle_terminal_event(down, &mut app, &mut ui, &mut pixel_rt, &mut dirty);
+    assert!(ui.item_drag.is_pending());
+
+    // Drag must mark dirty=true because ui.item_drag.is_engaged() is included in the gate.
+    dirty = false;
+    let drag = CrosstermEvent::Mouse(MouseEvent {
+        kind: MouseEventKind::Drag(MouseButton::Left),
+        column: 32,
+        row: 7,
+        modifiers: KeyModifiers::NONE,
+    });
+    handle_terminal_event(drag, &mut app, &mut ui, &mut pixel_rt, &mut dirty);
+    assert!(ui.item_drag.is_active());
+    assert!(dirty, "MouseDrag during item_drag must mark dirty=true");
+
+    // Release must also mark dirty=true and request immediate redraw.
+    dirty = false;
+    let up = CrosstermEvent::Mouse(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        column: 32,
+        row: 7,
+        modifiers: KeyModifiers::NONE,
+    });
+    let outcome = handle_terminal_event(up, &mut app, &mut ui, &mut pixel_rt, &mut dirty);
+    assert!(dirty, "MouseUp ending item_drag must mark dirty=true");
+    assert_eq!(outcome, TermEventOutcome::RedrawNow);
+    assert!(ui.item_drag.is_idle());
+
+    let _ = app.sync_ctrl.request(SyncCommand::Shutdown);
+}

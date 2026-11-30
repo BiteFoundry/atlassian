@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use bitefoundry_theme::ThemePickerLayout;
 use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
-    ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
+    ClickTracker, DragDropState, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
 use ratatui::{buffer::Buffer, layout::Rect};
 
@@ -92,6 +92,39 @@ pub enum ExternalEditorTarget {
     IssueFormDescription,
     PageFormBody,
     CommentBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AtlassianDragPayload {
+    KanbanCard {
+        col: usize,
+        row: usize,
+        issue_key: String,
+        summary: String,
+        site_id: Option<String>,
+    },
+    ConfluencePage {
+        page_id: String,
+        title: String,
+        space_key: String,
+        current_parent_id: Option<String>,
+        version: Option<i32>,
+        site_id: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AtlassianDropTarget {
+    KanbanColumn {
+        col: usize,
+        title: String,
+        category: StatusCategory,
+    },
+    ConfluenceParent {
+        page_id: String,
+        title: String,
+        space_key: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -285,6 +318,13 @@ pub enum UiMsg {
         previous_status: Option<IssueStatus>,
         error: String,
     },
+    KanbanDropAmbiguous {
+        site_id: String,
+        key: String,
+        previous_status: Option<IssueStatus>,
+        column_title: String,
+        transitions: Vec<IssueTransition>,
+    },
     IssueAssignFailed {
         site_id: String,
         key: String,
@@ -355,6 +395,21 @@ pub enum UiMsg {
         site_id: String,
         page_id: String,
         task_label: String,
+    },
+    PageMoved {
+        site_id: String,
+        space_key: String,
+        page_id: String,
+        title: String,
+        old_parent_id: Option<String>,
+        new_parent_id: String,
+        new_parent_title: String,
+        updated: PageSummary,
+        task_label: String,
+    },
+    PageMoveFailed {
+        task_label: String,
+        error: String,
     },
     MyWorkLoaded {
         seq: u64,
@@ -468,6 +523,8 @@ pub struct UiState {
     pub divider_drag: PaneDividerDrag<crate::ui::hitmap::DividerId>,
     /// Active vertical scrollbar thumb drag state.
     pub scrollbar_drag: ScrollbarDrag<crate::ui::hitmap::ScrollbarId>,
+    /// Active item drag-and-drop state (Kanban card -> column, Confluence page -> parent page).
+    pub item_drag: DragDropState<AtlassianDragPayload, AtlassianDropTarget>,
     /// Coalesced pointer hover position & `Alt+M` mouse capture toggle state.
     pub hover: HoverState,
     /// Pending terminal mouse capture mode transition requested by `Alt+M`.
@@ -558,6 +615,7 @@ impl UiState {
             drag_selection: DragSelectionState::default(),
             divider_drag: PaneDividerDrag::new(),
             scrollbar_drag: ScrollbarDrag::new(),
+            item_drag: DragDropState::new(),
             hover: HoverState::new(),
             pending_mouse_capture: None,
             nav_width_override: None,
@@ -587,6 +645,7 @@ impl UiState {
     }
 
     pub fn push_overlay(&mut self, overlay: Overlay) {
+        self.item_drag.cancel();
         self.overlays.push(overlay);
     }
 

@@ -22,6 +22,16 @@ pub(crate) struct CodedError {
     pub details: Option<Value>,
 }
 
+impl CodedError {
+    pub(crate) fn not_authenticated(message: impl Into<String>) -> Self {
+        Self {
+            code: "not_authenticated",
+            message: message.into(),
+            details: None,
+        }
+    }
+}
+
 /// Builds the structured error object: `{"code","message","http_status"?,"details"?}`.
 pub(crate) fn error_payload(err: &anyhow::Error) -> Value {
     let message = format!("{err:#}");

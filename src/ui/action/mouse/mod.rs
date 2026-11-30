@@ -2,6 +2,7 @@
 //! right-click context menu, and hover-targeted wheel scrolling.
 
 mod click;
+mod drag_drop;
 mod scroll;
 
 use bitefoundry_tui_mouse::{encode_osc52_auto, extract_selection_text, ClickKind, ScrollbarGeom};
@@ -16,6 +17,7 @@ use crate::ui::{
 use super::overlays::open_context_menu_at;
 
 pub(super) use click::handle_mouse_click;
+use drag_drop::arm_item_drag;
 pub(super) use scroll::handle_mouse_scroll;
 
 /// Result of handling a mouse click; `ReDispatch(act)` asks `action::mod::dispatch` to run `act`
@@ -56,6 +58,7 @@ pub(super) fn handle_scrollbar_down(
     row: u16,
     ui: &mut UiState,
 ) {
+    ui.item_drag.cancel();
     ui.drag_selection.clear();
     if let Some(next) = ui.scrollbar_drag.handle_click(id, geom, row) {
         apply_scrollbar_offset(id, next, ui);
@@ -108,8 +111,8 @@ pub(super) fn arm_drag_selection(row: u16, col: u16, ui: &mut UiState) {
     }
 }
 
-/// Handles `Drag(Left)` in strict priority order: divider -> scrollbar -> text selection.
-pub(super) fn handle_mouse_drag(row: u16, col: u16, ui: &mut UiState) {
+/// Handles `Drag(Left)` in strict priority order: divider -> scrollbar -> item_drag -> text selection.
+pub(super) fn handle_mouse_drag(row: u16, col: u16, app: &AppState, ui: &mut UiState) {
     if let Some(div_id) = ui.divider_drag.active_id() {
         match div_id {
             DividerId::NavRail => {
@@ -135,11 +138,15 @@ pub(super) fn handle_mouse_drag(row: u16, col: u16, ui: &mut UiState) {
         return;
     }
 
+    if drag_drop::handle_item_drag_move(row, col, app, ui) {
+        return;
+    }
+
     let _ = ui.drag_selection.on_drag(Position::new(col, row));
 }
 
-/// Handles `Up(Left)` in strict priority order: divider -> scrollbar -> text selection copy + OSC 52.
-pub(super) fn handle_mouse_up(row: u16, col: u16, ui: &mut UiState) {
+/// Handles `Up(Left)` in strict priority order: divider -> scrollbar -> item_drag -> text selection copy + OSC 52.
+pub(super) fn handle_mouse_up(row: u16, col: u16, app: &mut AppState, ui: &mut UiState) {
     if let Some(div_id) = ui.divider_drag.active_id() {
         if let Some(final_w) = ui.divider_drag.end() {
             match div_id {
@@ -151,6 +158,10 @@ pub(super) fn handle_mouse_up(row: u16, col: u16, ui: &mut UiState) {
     }
 
     if ui.scrollbar_drag.end().is_some() {
+        return;
+    }
+
+    if drag_drop::handle_item_drag_up(row, col, app, ui) {
         return;
     }
 
@@ -180,6 +191,11 @@ pub(super) fn handle_mouse_right_click(
     app: &mut AppState,
     ui: &mut UiState,
 ) -> bool {
+    if ui.item_drag.is_active() {
+        ui.item_drag.cancel();
+        return false;
+    }
+    ui.item_drag.cancel();
     if let Some(target) = ui.hitmap.hit(row, col) {
         match target {
             HitTarget::KanbanCard { col: c, row: r } => {

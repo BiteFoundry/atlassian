@@ -12,15 +12,17 @@ use super::super::{
     navigation::{activate_selection, move_direction, switch_tab},
     overlays::open_attachments,
 };
-use super::{arm_drag_selection, handle_scrollbar_down, record_click, MouseStep};
+use super::{arm_drag_selection, arm_item_drag, handle_scrollbar_down, record_click, MouseStep};
 
 pub(in crate::ui::action) fn handle_mouse_click(
     row: u16,
     col: u16,
+    alt_held: bool,
     app: &mut AppState,
     ui: &mut UiState,
 ) -> MouseStep {
     let Some(target) = ui.hitmap.hit(row, col) else {
+        ui.item_drag.cancel();
         ui.issue_ui.local_filter_active = false;
         ui.confluence_ui.space_filter_active = false;
         arm_drag_selection(row, col, ui);
@@ -30,6 +32,7 @@ pub(in crate::ui::action) fn handle_mouse_click(
     // Drag-exclusive chrome targets capture the press immediately without multi-click or text selection.
     match target {
         HitTarget::PaneDivider(div_id) => {
+            ui.item_drag.cancel();
             ui.drag_selection.clear();
             let initial_w = match div_id {
                 DividerId::NavRail => ui.last_nav_width.max(16),
@@ -46,7 +49,7 @@ pub(in crate::ui::action) fn handle_mouse_click(
     }
 
     let is_double_click = record_click(ui, row, col).is_double();
-    prepare_click_selection_state(target, row, col, ui);
+    prepare_click_selection_state(target, row, col, alt_held, is_double_click, app, ui);
 
     match target {
         HitTarget::Tab(idx) => switch_tab(WorkspaceTab::from_index(idx), app, ui),
@@ -104,11 +107,28 @@ pub(in crate::ui::action) fn handle_mouse_click(
     MouseStep::Done
 }
 
-fn prepare_click_selection_state(target: HitTarget, row: u16, col: u16, ui: &mut UiState) {
-    if matches!(target, HitTarget::Tab(_) | HitTarget::Button(_)) {
+fn prepare_click_selection_state(
+    target: HitTarget,
+    row: u16,
+    col: u16,
+    alt_held: bool,
+    is_double_click: bool,
+    app: &AppState,
+    ui: &mut UiState,
+) {
+    let is_draggable_item = matches!(target, HitTarget::KanbanCard { .. } | HitTarget::TreeRow(_));
+    if !alt_held && is_draggable_item {
         ui.drag_selection.clear();
+        if is_double_click || !arm_item_drag(target, row, col, app, ui) {
+            ui.item_drag.cancel();
+        }
     } else {
-        arm_drag_selection(row, col, ui);
+        ui.item_drag.cancel();
+        if matches!(target, HitTarget::Tab(_) | HitTarget::Button(_)) {
+            ui.drag_selection.clear();
+        } else {
+            arm_drag_selection(row, col, ui);
+        }
     }
     if !matches!(
         target,
@@ -164,7 +184,11 @@ fn handle_board_click(
             ui.focus = PaneFocus::Main;
             ui.board_ui.selected_col = c;
             ui.board_ui.selected_row = r;
-            ui.board_ui.drawer_open = true;
+            // Defer opening a closed detail drawer until click release (`ClickedWithoutDrag`)
+            // so starting a Kanban card drag never collapses visible destination columns.
+            if !ui.item_drag.is_engaged() {
+                ui.board_ui.drawer_open = true;
+            }
             let site_id = app.active_board_site_id(ui).map(str::to_string);
             if let Some(issue) = app.selected_board_issue(ui) {
                 if is_double_click {

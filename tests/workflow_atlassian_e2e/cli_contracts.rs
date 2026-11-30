@@ -803,3 +803,74 @@ async fn cli_issues_emits_continuation_and_accepts_tokens() {
 
     srv.abort();
 }
+
+#[tokio::test]
+async fn unauthenticated_non_tty_cli_and_tui_fail_fast_with_not_authenticated() {
+    use std::process::Stdio;
+
+    let bin = PathBuf::from(env!("CARGO_BIN_EXE_atlassian"));
+    let profile = TempDir::new().unwrap();
+
+    let make_cmd = |args: &[&str]| {
+        let mut cmd = Command::new(&bin);
+        cmd.args(args)
+            .kill_on_drop(true)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .env("ATLASSIAN_CONFIG_DIR", profile.path())
+            .env("ATLASSIAN_DISABLE_KEYRING", "1")
+            .env("ATLASSIAN_PERSONA", "jira")
+            .env_remove("ATLASSIAN_SITE")
+            .env_remove("JIRA_PAT")
+            .env_remove("ATLASSIAN_PAT")
+            .env_remove("ATLASSIAN_API_TOKEN")
+            .env_remove("ATLASSIAN_EMAIL")
+            .env_remove("ATLASSIAN_CONFLUENCE_PAT")
+            .env_remove("ATLASSIAN_SITE_URL")
+            .env_remove("ATLASSIAN_CONFLUENCE_URL")
+            .env_remove("ATLASSIAN_DEPLOYMENT")
+            .env_remove("ATLASSIAN_COMMAND_NAME");
+        cmd
+    };
+
+    // 1. `atlassian whoami --json` without auth -> JSON code == "not_authenticated"
+    let whoami = tokio::time::timeout(
+        Duration::from_secs(10),
+        make_cmd(&["whoami", "--json"]).output(),
+    )
+    .await
+    .expect("whoami must not hang")
+    .expect("spawn whoami");
+    assert!(!whoami.status.success());
+    let whoami_json: Value = serde_json::from_slice(&whoami.stdout)
+        .expect("whoami --json must emit structured JSON error");
+    assert_eq!(whoami_json["ok"], false);
+    assert_eq!(whoami_json["error"]["code"], "not_authenticated");
+
+    // 2. `atlassian login --json` in non-TTY without flags -> fails fast with "not_authenticated"
+    let login = tokio::time::timeout(
+        Duration::from_secs(10),
+        make_cmd(&["login", "--json"]).output(),
+    )
+    .await
+    .expect("login in non-TTY must not hang")
+    .expect("spawn login");
+    assert!(!login.status.success());
+    let login_json: Value = serde_json::from_slice(&login.stdout)
+        .expect("login --json must emit structured JSON error");
+    assert_eq!(login_json["ok"], false);
+    assert_eq!(login_json["error"]["code"], "not_authenticated");
+
+    // 3. `atlassian tui` in non-TTY without auth -> fails fast (no interactive prompt hang)
+    let tui_out = tokio::time::timeout(Duration::from_secs(10), make_cmd(&["tui"]).output())
+        .await
+        .expect("non-TTY tui must not hang")
+        .expect("spawn tui");
+    assert!(!tui_out.status.success());
+    let stderr = String::from_utf8_lossy(&tui_out.stderr);
+    assert!(
+        stderr.to_ascii_lowercase().contains("not authenticated"),
+        "expected not-authenticated message on stderr, got: {stderr}"
+    );
+}

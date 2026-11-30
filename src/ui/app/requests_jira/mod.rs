@@ -3,6 +3,9 @@
 mod mutations;
 mod workflow;
 
+#[cfg(test)]
+pub(crate) use workflow::{match_kanban_column_transition, KanbanTransitionMatch};
+
 use crate::{atlassian::client::is_not_found_error, sync};
 
 use super::{

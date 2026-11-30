@@ -24,6 +24,7 @@ impl AppState {
             | UiMsg::IssueMutated { .. }
             | UiMsg::IssueTransitioned { .. }
             | UiMsg::IssueTransitionFailed { .. }
+            | UiMsg::KanbanDropAmbiguous { .. }
             | UiMsg::IssueAssignFailed { .. }
             | UiMsg::IssueActionFailed { .. }
             | UiMsg::IssueDeleted { .. }
@@ -37,7 +38,9 @@ impl AppState {
             | UiMsg::PageDetailLoaded { .. }
             | UiMsg::PageMutated { .. }
             | UiMsg::PageActionFailed { .. }
-            | UiMsg::PageDeleted { .. } => self.handle_confluence_ui_msg(ui, msg),
+            | UiMsg::PageDeleted { .. }
+            | UiMsg::PageMoved { .. }
+            | UiMsg::PageMoveFailed { .. } => self.handle_confluence_ui_msg(ui, msg),
 
             UiMsg::ImageLoaded { .. }
             | UiMsg::HtmlAttachmentLoaded { .. }
