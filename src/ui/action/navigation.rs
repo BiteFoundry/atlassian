@@ -1,9 +1,14 @@
 //! Tab switching, pane focus cycling, inline text/filter bars, list/board/tree navigation,
 //! scrolling, and selection activation.
 
+use std::time::Instant;
+
+use bitefoundry_tui_chrome::{LeaderState, WHICH_KEY_TIMEOUT};
+
 use crate::{
     models::{CrossRefTarget, SearchHitKind},
     ui::{
+        action::registry::{AtlassianActionScope, ATLASSIAN_ACTIONS},
         app::{AppState, PaneFocus, SiteKey, UiState, WorkspaceTab},
         keymap::Action,
         overlays,
@@ -26,6 +31,64 @@ pub(super) fn try_dispatch(
         }
         Action::FocusNextPane => cycle_focus(ui, true),
         Action::FocusPrevPane => cycle_focus(ui, false),
+        Action::ToggleZoom => toggle_zoom(ui),
+        Action::Unzoom => {
+            ui.zoomed_pane = None;
+        }
+        Action::BeginLeader(ch) => {
+            let scope = AtlassianActionScope::from_focus(ui.focus);
+            if ATLASSIAN_ACTIONS.is_leader(ch, scope) {
+                ui.leader = Some(LeaderState::new(ch, Instant::now()));
+            }
+        }
+        Action::CancelLeader => {
+            ui.leader = None;
+        }
+        Action::LeaderChord(chord) => {
+            if let Some(leader) = ui.leader.take() {
+                if !leader.is_expired(Instant::now(), WHICH_KEY_TIMEOUT) {
+                    let scope = AtlassianActionScope::from_focus(ui.focus);
+                    if let Some(action_id) =
+                        ATLASSIAN_ACTIONS.resolve_leader_chord(leader.leader, chord, scope)
+                    {
+                        let quit = super::dispatch(action_id.to_action(), app, ui);
+                        return Ok(quit);
+                    }
+                }
+            }
+        }
+        Action::GoSidebar => {
+            ui.zoomed_pane = None;
+            ui.show_nav_rail = true;
+            if matches!(
+                ui.active_tab,
+                WorkspaceTab::Board | WorkspaceTab::Issues | WorkspaceTab::Confluence
+            ) {
+                ui.focus = PaneFocus::Nav;
+            }
+        }
+        Action::GoDetail => match ui.active_tab {
+            WorkspaceTab::Board => {
+                ui.board_ui.drawer_open = true;
+                ui.focus = PaneFocus::Detail;
+            }
+            WorkspaceTab::Issues | WorkspaceTab::Confluence => {
+                ui.focus = PaneFocus::Main;
+            }
+            _ => {
+                ui.focus = PaneFocus::Main;
+            }
+        },
+        Action::PreviewScrollDown => scroll_preview_pane(ui, 3),
+        Action::PreviewScrollUp => scroll_preview_pane(ui, -3),
+        Action::PreviewScrollHalfPageDown => {
+            let step = i32::from((ui.term_height.saturating_sub(4) / 2).max(4));
+            scroll_preview_pane(ui, step);
+        }
+        Action::PreviewScrollHalfPageUp => {
+            let step = i32::from((ui.term_height.saturating_sub(4) / 2).max(4));
+            scroll_preview_pane(ui, -step);
+        }
         Action::FocusJql => {
             if ui.active_tab != WorkspaceTab::Issues {
                 ui.active_tab = WorkspaceTab::Issues;
@@ -112,6 +175,8 @@ pub(super) fn try_dispatch(
 
 pub(super) fn switch_tab(tab: WorkspaceTab, app: &mut AppState, ui: &mut UiState) {
     ui.active_tab = tab;
+    ui.zoomed_pane = None;
+    ui.leader = None;
     ui.issue_ui.local_filter_active = false;
     ui.confluence_ui.space_filter_active = false;
     match tab {
@@ -138,6 +203,61 @@ pub(super) fn switch_tab(tab: WorkspaceTab, app: &mut AppState, ui: &mut UiState
         _ => {
             ui.focus = PaneFocus::Main;
         }
+    }
+}
+
+fn toggle_zoom(ui: &mut UiState) {
+    if ui.zoomed_pane.is_some() {
+        ui.zoomed_pane = None;
+        return;
+    }
+    let target = match ui.active_tab {
+        WorkspaceTab::Board => {
+            if ui.focus == PaneFocus::Detail || ui.board_ui.drawer_open {
+                ui.board_ui.drawer_open = true;
+                ui.focus = PaneFocus::Detail;
+                PaneFocus::Detail
+            } else {
+                ui.focus = PaneFocus::Main;
+                PaneFocus::Main
+            }
+        }
+        WorkspaceTab::Issues | WorkspaceTab::Confluence => {
+            ui.focus = PaneFocus::Main;
+            PaneFocus::Main
+        }
+        _ => {
+            ui.focus = PaneFocus::Main;
+            PaneFocus::Main
+        }
+    };
+    ui.zoomed_pane = Some(target);
+}
+
+fn scroll_preview_pane(ui: &mut UiState, delta: i32) {
+    match ui.active_tab {
+        WorkspaceTab::Issues => {
+            ui.issue_ui.detail_scroll = apply_scroll_clamped(
+                ui.issue_ui.detail_scroll,
+                delta,
+                ui.issue_ui.detail_max_scroll,
+            );
+        }
+        WorkspaceTab::Confluence => {
+            ui.confluence_ui.reader_scroll = apply_scroll_clamped(
+                ui.confluence_ui.reader_scroll,
+                delta,
+                ui.confluence_ui.reader_max_scroll,
+            );
+        }
+        WorkspaceTab::Board => {
+            ui.board_ui.detail_scroll = apply_scroll_clamped(
+                ui.board_ui.detail_scroll,
+                delta,
+                ui.board_ui.detail_max_scroll,
+            );
+        }
+        _ => {}
     }
 }
 

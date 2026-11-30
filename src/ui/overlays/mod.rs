@@ -155,6 +155,20 @@ impl Overlay {
         Overlay::Confirm(ConfirmDialog::new(message, on_confirm))
     }
 
+    pub fn confirm_destructive(
+        title: impl Into<String>,
+        summary: impl Into<String>,
+        blast_radius: Vec<(String, String)>,
+        on_confirm: Option<Action>,
+    ) -> Self {
+        Overlay::Confirm(ConfirmDialog::destructive(
+            title,
+            summary,
+            blast_radius,
+            on_confirm,
+        ))
+    }
+
     pub fn help() -> Self {
         Overlay::Help
     }
@@ -637,91 +651,21 @@ pub fn sanitize_single_line(text: &str) -> String {
         .to_string()
 }
 
-const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
-    (
-        "Global & Workspace Tabs",
-        &[
-            (
-                "1..6 / Ctrl+1..6",
-                "Switch Board / Issues / My Work / Wiki / Search / Dir",
-            ),
-            (
-                "Tab / Shift+Tab",
-                "Cycle focus Nav <-> Main <-> Detail drawer",
-            ),
-            ("Ctrl+P / :", "Open Command Palette"),
-            ("Ctrl+S", "Switch site / All Sites federation"),
-            ("Ctrl+,", "Open Settings (theme, density, protocol)"),
-            (
-                "g / Backspace",
-                "Jump to cross-linked Jira/Confluence / nav back",
-            ),
-            (
-                "r / U / ?",
-                "Sync all / check updates / keyboard shortcuts help",
-            ),
-        ],
-    ),
-    (
-        "Jira Board & Issues",
-        &[
-            (
-                "h/l, j/k, Enter",
-                "Move columns/cards and open detail drawer",
-            ),
-            (
-                "m / i / a",
-                "Transition status / Assign to me / Change assignee",
-            ),
-            (
-                "n / e / c",
-                "New issue / Edit issue ($EDITOR) / Add comment",
-            ),
-            ("J / /", "Focus JQL query bar / Local quick filter"),
-            ("Right-click", "Open context menu for issue or page actions"),
-        ],
-    ),
-    (
-        "Confluence Wiki & Media",
-        &[
-            (
-                "Space / → / ←",
-                "Expand (lazy-load) or collapse page tree node",
-            ),
-            (
-                "/ (in SPACES)",
-                "Filter spaces (~ = personal) · Esc clears, then closes",
-            ),
-            (
-                "t / e / n / c",
-                "Toggle TOC / Edit page / New child page / Comment",
-            ),
-            (
-                "A / v / H / h",
-                "Attachments / Images / HTML Preview / Inline hrefs",
-            ),
-            (
-                "u / Ctrl+F / d / o",
-                "Link extractor / File picker / Download / Browser",
-            ),
-            ("p", "Pin or unpin project / space in Directory"),
-        ],
-    ),
-    (
-        "Forms & Editing",
-        &[
-            ("Tab / Shift+Tab", "Move between form fields"),
-            (
-                "Shift+Enter",
-                "Insert newline in description / comment body",
-            ),
-            ("Ctrl+V", "Paste text or attach clipboard image"),
-            ("Ctrl+E", "Open active Markdown body in external $EDITOR"),
-            ("Ctrl+S / Enter", "Confirm and submit form"),
-            ("Esc / q", "Cancel modal / Quit Atlassian TUI"),
-        ],
-    ),
-];
+fn help_sections_from_registry() -> Vec<(&'static str, Vec<(String, &'static str)>)> {
+    crate::ui::action::ATLASSIAN_ACTIONS
+        .help_groups()
+        .into_iter()
+        .map(|(group, actions)| {
+            let entries = actions
+                .into_iter()
+                .filter(|a| !a.keys.is_empty())
+                .map(|a| (a.keys.join(" "), a.label))
+                .collect::<Vec<_>>();
+            (group, entries)
+        })
+        .filter(|(_, entries)| !entries.is_empty())
+        .collect()
+}
 
 fn help_modal_rect(area: Rect) -> (Rect, bool) {
     let wide = area.width >= 92;
@@ -743,7 +687,7 @@ fn help_modal_rect(area: Rect) -> (Rect, bool) {
 fn build_help_section_lines(
     idx: usize,
     title: &str,
-    entries: &[(&str, &str)],
+    entries: &[(String, &'static str)],
     bracketed: bool,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
@@ -776,12 +720,30 @@ pub fn help_max_scroll_for(area: Rect) -> u16 {
     if body_h == 0 {
         return 0;
     }
+    let sections = help_sections_from_registry();
     let total_lines = if wide {
-        let left = (HELP_SECTIONS[0].1.len() + 1) + 1 + (HELP_SECTIONS[2].1.len() + 1);
-        let right = (HELP_SECTIONS[1].1.len() + 1) + 1 + (HELP_SECTIONS[3].1.len() + 1);
+        let mut left = 0usize;
+        let mut right = 0usize;
+        let mut left_count = 0usize;
+        let mut right_count = 0usize;
+        for (idx, (_, entries)) in sections.iter().enumerate() {
+            if idx % 2 == 0 {
+                if left_count > 0 {
+                    left += 1;
+                }
+                left += entries.len() + 1;
+                left_count += 1;
+            } else {
+                if right_count > 0 {
+                    right += 1;
+                }
+                right += entries.len() + 1;
+                right_count += 1;
+            }
+        }
         left.max(right)
     } else {
-        HELP_SECTIONS
+        sections
             .iter()
             .enumerate()
             .map(|(i, (_, entries))| entries.len() + 1 + usize::from(i > 0))
@@ -827,33 +789,28 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &mut UiState, hitmap: &m
         body_area
     };
 
+    let sections = help_sections_from_registry();
     if wide {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
             .split(content_area);
 
-        let mut left_lines =
-            build_help_section_lines(0, HELP_SECTIONS[0].0, HELP_SECTIONS[0].1, false, theme);
-        left_lines.push(Line::from(""));
-        left_lines.extend(build_help_section_lines(
-            2,
-            HELP_SECTIONS[2].0,
-            HELP_SECTIONS[2].1,
-            false,
-            theme,
-        ));
-
-        let mut right_lines =
-            build_help_section_lines(1, HELP_SECTIONS[1].0, HELP_SECTIONS[1].1, false, theme);
-        right_lines.push(Line::from(""));
-        right_lines.extend(build_help_section_lines(
-            3,
-            HELP_SECTIONS[3].0,
-            HELP_SECTIONS[3].1,
-            false,
-            theme,
-        ));
+        let mut left_lines = Vec::new();
+        let mut right_lines = Vec::new();
+        for (idx, (title, entries)) in sections.iter().enumerate() {
+            if idx % 2 == 0 {
+                if !left_lines.is_empty() {
+                    left_lines.push(Line::from(""));
+                }
+                left_lines.extend(build_help_section_lines(idx, title, entries, false, theme));
+            } else {
+                if !right_lines.is_empty() {
+                    right_lines.push(Line::from(""));
+                }
+                right_lines.extend(build_help_section_lines(idx, title, entries, false, theme));
+            }
+        }
 
         if cols[0].width > 0 {
             frame.render_widget(
@@ -873,7 +830,7 @@ fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &mut UiState, hitmap: &m
         }
     } else {
         let mut lines = Vec::new();
-        for (idx, (title, entries)) in HELP_SECTIONS.iter().enumerate() {
+        for (idx, (title, entries)) in sections.iter().enumerate() {
             if idx > 0 {
                 lines.push(Line::from(""));
             }

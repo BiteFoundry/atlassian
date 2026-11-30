@@ -22,13 +22,18 @@ use crate::{
 use super::{
     args::{ConfluenceWorkflow, PageBodyArgs, WikiCommand},
     format::{
-        delete_gate, print_edit_preview, print_page_detail, prompt_line, read_body_arg,
-        render_attachments_preview, select_attachment,
+        delete_gate, print_edit_preview, print_page_detail, print_page_detail_ansi, prompt_line,
+        read_body_arg, render_attachments_preview, select_attachment,
     },
     runtime::{open_client, open_runtime},
 };
 
-pub(super) async fn dispatch_wiki_subcommand(cfg: &AppConfig, command: WikiCommand) -> Result<()> {
+pub(super) async fn dispatch_wiki_subcommand(
+    cfg: &AppConfig,
+    theme_override: Option<&str>,
+    no_nerd_fonts: bool,
+    command: WikiCommand,
+) -> Result<()> {
     match command {
         WikiCommand::Spaces {
             refresh,
@@ -62,6 +67,8 @@ pub(super) async fn dispatch_wiki_subcommand(cfg: &AppConfig, command: WikiComma
             page_id,
             preview_images,
             offline,
+            print,
+            pager,
             json,
             compact: _,
             full,
@@ -71,6 +78,10 @@ pub(super) async fn dispatch_wiki_subcommand(cfg: &AppConfig, command: WikiComma
                 &page_id,
                 preview_images,
                 offline,
+                print,
+                pager,
+                theme_override,
+                no_nerd_fonts,
                 json,
                 !full,
             ))
@@ -316,11 +327,16 @@ async fn cmd_pages(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn cmd_page_view(
     cfg: &AppConfig,
     page_id: &str,
     preview_images: bool,
     offline: bool,
+    print_ansi: bool,
+    use_pager: bool,
+    theme_override: Option<&str>,
+    no_nerd_fonts: bool,
     json_out: bool,
     compact: bool,
 ) -> Result<()> {
@@ -372,9 +388,22 @@ async fn cmd_page_view(
         return Ok(());
     }
 
-    print_page_detail(&detail);
-    if detail_stale {
-        println!("\n[Note] Cached page body is from an earlier version. Fetch online to refresh.");
+    if print_ansi || use_pager {
+        print_page_detail_ansi(
+            cfg,
+            &detail,
+            detail_stale,
+            theme_override,
+            no_nerd_fonts,
+            use_pager,
+        )?;
+    } else {
+        print_page_detail(&detail);
+        if detail_stale {
+            println!(
+                "\n[Note] Cached page body is from an earlier version. Fetch online to refresh."
+            );
+        }
     }
 
     if preview_images && !offline {

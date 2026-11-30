@@ -637,4 +637,46 @@ impl AppState {
             });
         }
     }
+
+    pub fn request_delete_page(&mut self, ui: &mut UiState, site_id: Option<&str>, page_id: &str) {
+        let site = site_id
+            .map(str::to_string)
+            .or_else(|| self.active_page_site_id.clone());
+        let (resolved_site, client) = self.site_id_and_client_for(site.as_deref());
+        let task_label = format!("Delete page #{page_id}");
+        if tokio::runtime::Handle::try_current().is_err() {
+            let _ = self.storage.delete_page_for_site(&resolved_site, page_id);
+            self.handle_ui_msg(
+                ui,
+                UiMsg::PageDeleted {
+                    site_id: resolved_site,
+                    page_id: page_id.to_string(),
+                    task_label,
+                },
+            );
+            return;
+        }
+        ui.tasks.begin(&task_label);
+        let storage = self.storage.clone();
+        let tx = self.ui_tx.clone();
+        let pid = page_id.to_string();
+        tokio::spawn(async move {
+            match client.delete_page(&pid).await {
+                Ok(()) => {
+                    let _ = storage.delete_page_for_site(&resolved_site, &pid);
+                    let _ = tx.send(UiMsg::PageDeleted {
+                        site_id: resolved_site,
+                        page_id: pid,
+                        task_label,
+                    });
+                }
+                Err(e) => {
+                    let _ = tx.send(UiMsg::PageActionFailed {
+                        task_label,
+                        error: format!("Failed to delete page #{pid}: {e}"),
+                    });
+                }
+            }
+        });
+    }
 }

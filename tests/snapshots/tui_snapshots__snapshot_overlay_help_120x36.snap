@@ -10,26 +10,26 @@ expression: rendered
   Reported by Me            │ ◆ ENG / ENG-90 / ENG-101
   Recently Updated          │ Blue/green EU gateway cutover
   All Ope╭ Atlassian TUI Keyboard Shortcuts (?) ───────────────────────────────────────────────────────[✕ Esc]╮F]Attach…
- ISSUES (│ Global & Workspace Tabs                           Jira Board & Issues                              │─────────
- ▾ Acme C│  1..6 / Ctrl+1..6  Switch Board / Issues / My      h/l, j/k, Enter   Move columns/cards and open   │
-  ▸ ◆ ENG│Work / Wiki / Search / Dir                        detail drawer                                     │
-      Blu│  Tab / Shift+Tab   Cycle focus Nav <-> Main <->    m / i / a         Transition status / Assign to │
-    ◆ ENG│Detail drawer                                     me / Change assignee                              │
-      Tok│  Ctrl+P / :        Open Command Palette            n / e / c         New issue / Edit issue        │
-    🐞  EN│  Ctrl+S            Switch site / All Sites       ($EDITOR) / Add comment                           │
-      Fix│federation                                          J / /             Focus JQL query bar / Local   │
-    ☑ ENG│  Ctrl+,            Open Settings (theme, density,quick filter                                      │
-      Clo│protocol)                                           Right-click       Open context menu for issue or│e
-    ◆ ENG│  g / Backspace     Jump to cross-linked          page actions                                      │
-      OTe│Jira/Confluence / nav back                                                                          │
-    ◆ ENG│  r / U / ?         Sync all / check updates /     Forms & Editing                                  │
-      Mar│keyboard shortcuts help                             Tab / Shift+Tab   Move between form fields      │
- ▾ Acme D│                                                    Shift+Enter       Insert newline in description │
-    ☑ ENG│ Confluence Wiki & Media                          / comment body                                    │
-      Rot│  Space / → / ←     Expand (lazy-load) or collapse  Ctrl+V            Paste text or attach clipboard│
-    ☑ ENG│page tree node                                    image                                             │
-      Tri│  / (in SPACES)     Filter spaces (~ = personal) ·  Ctrl+E            Open active Markdown body in  │
-         │ Enter / Esc / ? close help                                                                         │
+ ISSUES (│ Navigation & Go (g)                               Preview & Yank (y)                              ▲│─────────
+ ▾ Acme C│  1                 Switch to Kanban Board          y l               Copy URL                     █│
+  ▸ ◆ ENG│  2                 Switch to Issues & JQL          y i               Copy Issue Key / Page ID     █│
+      Blu│Explorer                                            y m               Copy Markdown / Body         █│
+    ◆ ENG│  3                 Switch to My Work               y y               Copy Markdown / Body (quick) █│
+      Tok│  4                 Switch to Confluence Wiki &     J                 Scroll preview down 3 lines  █│
+    🐞  EN│Tree                                                K                 Scroll preview up 3 lines    █│
+      Fix│  5                 Switch to Unified Search        Ctrl+D            Scroll preview half-page down█│
+    ☑ ENG│  6                 Switch to Directory & Sync      Ctrl+U            Scroll preview half-page up  █│
+      Clo│  g j               Go to Jira Issues               J                 Focus JQL Query Bar          █│e
+    ◆ ENG│  g b               Go to Kanban Board              /                 Local Quick Filter / Search  ║│
+      OTe│  g c               Go to Confluence Wiki                                                          ║│
+    ◆ ENG│  g s               Go to Sidebar / List           View & Workspace                                ║│
+      Mar│  g d               Go to Detail / Doc              z                 Toggle Pane Zoom             ║│
+ ▾ Acme D│  g x               Jump to Cross-Linked Jira /     t                 Toggle Detail Drawer / Wiki  ║│
+    ☑ ENG│Confluence                                        TOC                                              ║│
+      Rot│  g g               Jump to Top                     Ctrl+B            Toggle Left Sidebar          ║│
+    ☑ ENG│  G                 Jump to Bottom                  Ctrl+P / :        Open Command Palette         ║│
+      Tri│  Tab               Cycle Pane Focus                Ctrl+S            Switch Site / All Sites      ▼│
+         │ Wheel/↑↓ scroll · Enter / Esc / ? close help                                                       │
          ╰────────────────────────────────────────────────────────────────────────────────────────────────────╯
                             │  ☐ ENG-110 Automate DNS weight rollback on 5xx spike
                             │

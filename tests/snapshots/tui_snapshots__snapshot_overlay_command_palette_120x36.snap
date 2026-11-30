@@ -12,21 +12,21 @@ expression: rendered
   All Open Issues         ╭ Command Palette (Ctrl+P / :) ─────────────────────────────[✕ Esc]╮ [H: HTML] [Ctrl+F]Attach…
  ISSUES (8)               │ > ▏                                                              │──────────────────────────
  ▾ Acme Cloud (6)         │──────────────────────────────────────────────────────────────────│
-  ▸ ◆ ENG-101 In Progress │  Switch to Kanban Board                                   Ctrl+1 │a
-      Blue/green EU gatewa│  Switch to Issues & JQL Explorer                          Ctrl+2 │
-    ◆ ENG-102 To Do       │▸ Switch to My Work                                        Ctrl+3 │0
-      Token-bucket GraphQL│  Switch to Confluence Wiki & Tree                         Ctrl+4 │
-    🐞  ENG-103 To Do      │  Switch to Unified Search                                 Ctrl+5 │
-      Fix FTS5 WAL burst s│  Switch to Directory & Sync                               Ctrl+6 │
-    ☑ ENG-104 In Progress │  Transition Issue Status                                       m │
-      Cloud OAuth + DC hea│  Assign Issue to Me                                            i │g canary ramp. See
-    ◆ ENG-105 In Review   │  Change Issue Assignee                                         a │
-      OTel spans for webho│  Add Comment                                                   c │
-    ◆ ENG-107 Done        │  Create New Issue / Child Page                                 n │
-      Markdown export for │  Edit Issue / Page ($EDITOR)                                   e │
- ▾ Acme DC (2)            │  Jump to Cross-Linked Jira / Confluence                        g │
-    ☑ ENG-106 In Review   │  Extract Links from Issue / Page                               u │
-      Rotate SAML certs on│  Toggle Inline Link URLs (href)                                h │
+  ▸ ◆ ENG-101 In Progress │  Switch to Kanban Board                                        1 │a
+      Blue/green EU gatewa│  Switch to Issues & JQL Explorer                               2 │
+    ◆ ENG-102 To Do       │▸ Switch to My Work                                             3 │0
+      Token-bucket GraphQL│  Switch to Confluence Wiki & Tree                              4 │
+    🐞  ENG-103 To Do      │  Switch to Unified Search                                      5 │
+      Fix FTS5 WAL burst s│  Switch to Directory & Sync                                    6 │
+    ☑ ENG-104 In Progress │  Go to Jira Issues                                           g j │
+      Cloud OAuth + DC hea│  Go to Kanban Board                                          g b │g canary ramp. See
+    ◆ ENG-105 In Review   │  Go to Confluence Wiki                                       g c │
+      OTel spans for webho│  Go to Sidebar / List                                        g s │
+    ◆ ENG-107 Done        │  Go to Detail / Doc                                          g d │
+      Markdown export for │  Jump to Cross-Linked Jira / Confluence                      g x │
+ ▾ Acme DC (2)            │  Jump to Top                                                 g g │
+    ☑ ENG-106 In Review   │  Jump to Bottom                                                G │
+      Rotate SAML certs on│  Cycle Pane Focus                                            Tab │
     ☑ ENG-108 Done        │  Navigate Back in History                              Backspace │
       Trim npm binary cold│ ↑/↓ select · Enter confirm · Esc cancel                          │
                           ╰──────────────────────────────────────────────────────────────────╯

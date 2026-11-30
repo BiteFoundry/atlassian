@@ -1,12 +1,72 @@
 //! Crossterm key and mouse event translation to `Action`.
 
-use ratatui::crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
+use std::time::Instant;
+
+use bitefoundry_tui_chrome::WHICH_KEY_TIMEOUT;
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
 use crate::ui::{
-    app::{PaneFocus, WorkspaceTab},
+    app::{PaneFocus, UiState, WorkspaceTab},
     hitmap::{ButtonId, HitMap},
     keymap::{Action, Keymap},
 };
+
+/// Leader-aware key event resolver that handles active `which-key` leader states
+/// (including expiry, `Esc` cancel, and Korean 2-beolsik IME chord normalization),
+/// `Esc` unzoom, and standard [`key_to_action`] bindings.
+pub fn resolve_key_with_leader(key: KeyEvent, ui: &mut UiState) -> Option<Action> {
+    if !bitefoundry_tui_chrome::is_actionable_key(key) {
+        return None;
+    }
+
+    let now = Instant::now();
+    if let Some(leader) = ui.leader {
+        if leader.is_expired(now, WHICH_KEY_TIMEOUT) || ui.has_overlay() || ui.accepts_text_input()
+        {
+            ui.leader = None;
+        } else {
+            let norm = bitefoundry_tui_chrome::normalize_ime_key(key);
+            if norm.code == KeyCode::Esc {
+                return Some(Action::CancelLeader);
+            }
+            if matches!(norm.code, KeyCode::Char('c' | 'C'))
+                && norm.modifiers.contains(KeyModifiers::CONTROL)
+            {
+                ui.leader = None;
+                return Some(Action::Quit);
+            }
+            let has_ctrl_or_alt = norm
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+            if !has_ctrl_or_alt {
+                if let KeyCode::Char(ch) = norm.code {
+                    return Some(Action::LeaderChord(ch));
+                }
+            }
+            // Any non-chord key cancels the pending leader and falls through normally.
+            ui.leader = None;
+        }
+    }
+
+    if !ui.has_overlay()
+        && !ui.accepts_text_input()
+        && ui.zoomed_pane.is_some()
+        && key.code == KeyCode::Esc
+    {
+        return Some(Action::Unzoom);
+    }
+
+    key_to_action(
+        key,
+        ui.active_tab,
+        ui.focus,
+        ui.has_overlay(),
+        ui.accepts_text_input(),
+        &ui.keymap,
+    )
+}
 
 pub fn key_to_action(
     key: KeyEvent,
@@ -92,6 +152,7 @@ pub fn button_to_action(btn: ButtonId) -> Action {
         ButtonId::ToggleInlineImages => Action::ToggleInlineImages,
         ButtonId::ToggleDrawer => Action::ToggleDrawerOrToc,
         ButtonId::SiteSwitcher => Action::OpenSiteSwitcher,
+        ButtonId::ToggleZoom => Action::ToggleZoom,
         ButtonId::ToggleNavRail => Action::ToggleNavRail,
         ButtonId::ToggleDensity => Action::ToggleDensity,
         ButtonId::CycleTheme => Action::CycleTheme,
@@ -105,6 +166,8 @@ pub fn button_to_action(btn: ButtonId) -> Action {
         ButtonId::BoardColNext => Action::MoveRight,
         ButtonId::OverlaySubmit => Action::Submit,
         ButtonId::OverlayCancel => Action::CloseOverlay,
+        ButtonId::ConfirmOk => Action::ConfirmAcceptClick,
+        ButtonId::ConfirmCancel => Action::CloseOverlay,
         ButtonId::OverlayExternalEditor => Action::ExternalEditor,
         ButtonId::OverlayDiscoverSites => Action::DiscoverCloudSites,
         ButtonId::OverlayCopyUrl => Action::Input('y'),

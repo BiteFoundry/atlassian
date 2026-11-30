@@ -6,14 +6,20 @@
 
 use std::{ops::Range, sync::OnceLock, time::Instant};
 
+use bitefoundry_tui_chrome::IconSet;
 use ratatui::{layout::Rect, style::Style, widgets::Block, Frame};
 
+#[cfg(test)]
 pub(crate) const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 pub(crate) fn spinner_glyph() -> &'static str {
+    spinner_glyph_for(IconSet::unicode())
+}
+
+pub(crate) fn spinner_glyph_for(icons: IconSet) -> &'static str {
     static START: OnceLock<Instant> = OnceLock::new();
     let elapsed_ms = START.get_or_init(Instant::now).elapsed().as_millis();
-    SPINNER_FRAMES[((elapsed_ms / 120) as usize) % SPINNER_FRAMES.len()]
+    icons.spinner_frame((elapsed_ms / 120) as usize)
 }
 
 pub(crate) fn format_site_display(site_url: &str) -> String {

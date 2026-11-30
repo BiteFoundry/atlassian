@@ -1,5 +1,8 @@
 //! Top-level TUI layout planner, persona header, workspace router, status bar, and overlay pass.
 
+use std::time::Instant;
+
+use bitefoundry_tui_chrome::{render_which_key_for_leader, WHICH_KEY_TIMEOUT};
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
@@ -10,9 +13,10 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use super::{
+    action::{AtlassianActionScope, ATLASSIAN_ACTIONS},
     app::{AppState, PaneFocus, UiState, WorkspaceTab},
     board_view,
-    chrome::{draw_vertical_hairline, fill_surface, spinner_glyph},
+    chrome::{draw_vertical_hairline, fill_surface, spinner_glyph_for},
     confluence_view, directory_view,
     doc_view::truncate_width,
     hitmap::{ButtonId, DividerId, HitTarget},
@@ -92,7 +96,13 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
         _ => false,
     };
 
-    let (nav_rect, main_rect, drawer_rect) = if !show_nav {
+    let (nav_rect, main_rect, drawer_rect) = if let Some(zoomed) = ui.zoomed_pane {
+        if zoomed == PaneFocus::Detail && ui.active_tab == WorkspaceTab::Board {
+            (None, Rect::default(), Some(body))
+        } else {
+            (None, body, None)
+        }
+    } else if !show_nav {
         if has_drawer {
             match mode {
                 LayoutMode::Wide => {
@@ -339,6 +349,27 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
 
     draw_status_bar(frame, rows[2], app, ui);
 
+    if ui.overlays.is_empty() {
+        if let Some(leader) = ui.leader {
+            if !leader.is_expired(Instant::now(), WHICH_KEY_TIMEOUT) {
+                let title = match leader.leader {
+                    'g' => "g · Go",
+                    'y' => "y · Yank",
+                    _ => "Leader",
+                };
+                let _ = render_which_key_for_leader(
+                    frame.buffer_mut(),
+                    body,
+                    &ATLASSIAN_ACTIONS,
+                    leader.leader,
+                    AtlassianActionScope::from_focus(ui.focus),
+                    title,
+                    &ui.theme.styles,
+                );
+            }
+        }
+    }
+
     let mut hitmap = std::mem::take(&mut ui.hitmap);
     let mut overlays = std::mem::take(&mut ui.overlays);
     for overlay in &mut overlays {
@@ -376,7 +407,7 @@ fn draw_persona_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut U
     spans.push(Span::styled(" ", bar_style));
     x += 1;
     let site_pill_label = truncate_width(&app.header_site_pill_label(), 22);
-    let site_pill_text = format!(" {site_pill_label} ▾ ");
+    let site_pill_text = format!(" {site_pill_label} {} ", ui.icons.chevron_down);
     let site_pill_w = site_pill_text.width() as u16;
     let site_pill_style = if theme.no_color {
         Style::default().add_modifier(Modifier::BOLD)
@@ -429,7 +460,28 @@ fn draw_persona_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut U
         spans.push(Span::styled(text, style));
     }
 
-    // Right side: user & sync status with Braille spinner when active
+    if ui.zoomed_pane.is_some() {
+        spans.push(Span::styled(" ", bar_style));
+        x += 1;
+        let zoom_text = format!(" {} ZOOM ", ui.icons.zoom);
+        let zoom_w = zoom_text.width() as u16;
+        let zoom_style = if theme.no_color {
+            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+        } else {
+            Style::default()
+                .bg(theme.warning)
+                .fg(theme.bg_canvas)
+                .add_modifier(Modifier::BOLD)
+        };
+        if x + zoom_w <= area.x + area.width {
+            ui.hitmap
+                .add_line(x, area.y, zoom_w, HitTarget::Button(ButtonId::ToggleZoom));
+        }
+        x += zoom_w;
+        spans.push(Span::styled(zoom_text, zoom_style));
+    }
+
+    // Right side: user & sync status with Braille/ASCII spinner when active
     let user_str = app
         .me
         .as_ref()
@@ -443,13 +495,16 @@ fn draw_persona_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut U
         });
     let is_busy = app.syncing || ui.tasks.first_running().is_some();
     let sync_status = if is_busy {
-        format!("{} Syncing", spinner_glyph())
+        format!("{} Syncing", spinner_glyph_for(ui.icons))
     } else if app.auth.is_logged_in() {
-        "● Connected".to_string()
+        format!("{} Connected", ui.icons.active_dot)
+    } else if ui.icons.is_ascii() {
+        "o Offline".to_string()
     } else {
         "○ Offline".to_string()
     };
-    let right_text = format!(" {user_str} · {sync_status} ");
+    let dot_sep = if ui.icons.is_ascii() { "|" } else { "·" };
+    let right_text = format!(" {user_str} {dot_sep} {sync_status} ");
     let right_w = right_text.width() as u16;
     let remaining = (area.x + area.width).saturating_sub(x);
     if remaining > right_w {
@@ -542,14 +597,24 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
         } else {
             theme.accent_soft
         });
-        Some((format!(" {} {} ", spinner_glyph(), task.display()), style))
+        Some((
+            format!(" {} {} ", spinner_glyph_for(ui.icons), task.display()),
+            style,
+        ))
     } else if app.syncing {
         let style = Style::default().bg(bg).fg(if theme.no_color {
             Color::Reset
         } else {
             theme.accent_soft
         });
-        Some((format!(" {} Syncing workspace… ", spinner_glyph()), style))
+        let ellipsis = if ui.icons.is_ascii() { "..." } else { "…" };
+        Some((
+            format!(
+                " {} Syncing workspace{ellipsis} ",
+                spinner_glyph_for(ui.icons)
+            ),
+            style,
+        ))
     } else {
         None
     };
@@ -626,34 +691,44 @@ fn draw_status_bar(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
             }
         }
     } else {
+        let sep = if ui.icons.is_ascii() { " | " } else { " · " };
         let mut segments: Vec<(String, Option<ButtonId>)> =
             vec![(format!(" {focus_badge} "), None)];
+        if ui.zoomed_pane.is_some() {
+            segments.push((
+                format!("{} ZOOM", ui.icons.zoom),
+                Some(ButtonId::ToggleZoom),
+            ));
+            segments.push((sep.to_string(), None));
+            segments.push(("[z] Unzoom".to_string(), Some(ButtonId::ToggleZoom)));
+            segments.push((sep.to_string(), None));
+        }
         if !app.nav_history.is_empty() {
             segments.push((
                 format!("[Backspace] Back ({})", app.nav_history.len()),
                 Some(ButtonId::BackHistory),
             ));
-            segments.push((" · ".to_string(), None));
+            segments.push((sep.to_string(), None));
         }
         if !ui.show_nav_rail {
             segments.push(("Nav Hidden".to_string(), Some(ButtonId::ToggleNavRail)));
-            segments.push((" · ".to_string(), None));
+            segments.push((sep.to_string(), None));
         } else {
             segments.push(("[Ctrl+B] Nav".to_string(), Some(ButtonId::ToggleNavRail)));
-            segments.push((" · ".to_string(), None));
+            segments.push((sep.to_string(), None));
         }
         if !ui.hover.capture_enabled {
             segments.push(("[Alt+M] Mouse: OFF".to_string(), None));
-            segments.push((" · ".to_string(), None));
+            segments.push((sep.to_string(), None));
         }
-        segments.push(("[Tab] Pane · [1-6] Tabs · ".to_string(), None));
+        segments.push((format!("[Tab] Pane{sep}[1-6] Tabs{sep}"), None));
         segments.push((
             "[Ctrl+P] Palette".to_string(),
             Some(ButtonId::CommandPalette),
         ));
-        segments.push((" · ".to_string(), None));
+        segments.push((sep.to_string(), None));
         segments.push(("[?] Help".to_string(), Some(ButtonId::Help)));
-        segments.push((" · ".to_string(), None));
+        segments.push((sep.to_string(), None));
         segments.push(("[q] Quit".to_string(), Some(ButtonId::Quit)));
         segments.push((" ".to_string(), None));
 
@@ -1028,17 +1103,22 @@ mod tests {
         ));
         action::dispatch(Action::CloseOverlay, &mut app, &mut ui);
 
-        // `g` opens CrossLinkOverlay and finds ATL-1 / linked refs
-        let act_g = event::key_to_action(
+        // `g` enters leader `'g'`, then `x` opens CrossLinkOverlay and finds ATL-1 / linked refs
+        let act_g = event::resolve_key_with_leader(
             KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
-            ui.active_tab,
-            ui.focus,
-            ui.has_overlay(),
-            ui.accepts_text_input(),
-            &ui.keymap,
+            &mut ui,
         )
         .unwrap();
+        assert_eq!(act_g, Action::BeginLeader('g'));
         action::dispatch(act_g, &mut app, &mut ui);
+        assert!(ui.leader.is_some());
+        let act_x = event::resolve_key_with_leader(
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
+            &mut ui,
+        )
+        .unwrap();
+        assert_eq!(act_x, Action::LeaderChord('x'));
+        action::dispatch(act_x, &mut app, &mut ui);
         assert!(matches!(
             ui.overlays.last(),
             Some(overlays::Overlay::CrossLink(_))

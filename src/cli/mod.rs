@@ -61,11 +61,13 @@ pub async fn run() -> Result<()> {
             let cli: Cli = parse::parse_cli_with_stack("atlassian");
             let site_override = cli.site.clone();
             let theme_override = cli.theme.clone();
+            let no_nerd_fonts = cli.no_nerd_fonts;
             Box::pin(dispatch_jira_cli(
                 &mut cfg,
                 persona,
                 site_override,
                 theme_override,
+                no_nerd_fonts,
                 cli.command,
             ))
             .await
@@ -86,11 +88,13 @@ pub async fn run() -> Result<()> {
             let cli: ConfluenceCli = parse::parse_cli_with_stack(name);
             let site_override = cli.site.clone();
             let theme_override = cli.theme.clone();
+            let no_nerd_fonts = cli.no_nerd_fonts;
             Box::pin(dispatch_confluence_cli(
                 &mut cfg,
                 persona,
                 site_override,
                 theme_override,
+                no_nerd_fonts,
                 cli.command,
             ))
             .await
@@ -103,12 +107,19 @@ async fn dispatch_jira_cli(
     persona: Persona,
     site_override: Option<String>,
     theme_override: Option<String>,
+    no_nerd_fonts: bool,
     command: Option<Command>,
 ) -> Result<()> {
     match command {
         None => {
             let mut run_cfg = apply_site_override(cfg, site_override.as_deref())?;
-            Box::pin(ops::cmd_tui(&mut run_cfg, persona, theme_override)).await
+            Box::pin(ops::cmd_tui(
+                &mut run_cfg,
+                persona,
+                theme_override,
+                no_nerd_fonts,
+            ))
+            .await
         }
         Some(Command::Shared(cmd)) => {
             Box::pin(ops::dispatch_shared_command(
@@ -116,17 +127,30 @@ async fn dispatch_jira_cli(
                 persona,
                 site_override,
                 theme_override,
+                no_nerd_fonts,
                 cmd,
             ))
             .await
         }
         Some(Command::Jira(cmd)) => {
             let scoped = apply_site_override(cfg, site_override.as_deref())?;
-            Box::pin(jira::dispatch_jira_subcommand(&scoped, cmd)).await
+            Box::pin(jira::dispatch_jira_subcommand(
+                &scoped,
+                theme_override.as_deref(),
+                no_nerd_fonts,
+                cmd,
+            ))
+            .await
         }
         Some(Command::Wiki { command }) => {
             let scoped = apply_site_override(cfg, site_override.as_deref())?;
-            Box::pin(confluence::dispatch_wiki_subcommand(&scoped, command)).await
+            Box::pin(confluence::dispatch_wiki_subcommand(
+                &scoped,
+                theme_override.as_deref(),
+                no_nerd_fonts,
+                command,
+            ))
+            .await
         }
     }
 }
@@ -136,12 +160,19 @@ async fn dispatch_confluence_cli(
     persona: Persona,
     site_override: Option<String>,
     theme_override: Option<String>,
+    no_nerd_fonts: bool,
     command: Option<ConfluenceCommand>,
 ) -> Result<()> {
     match command {
         None => {
             let mut run_cfg = apply_site_override(cfg, site_override.as_deref())?;
-            Box::pin(ops::cmd_tui(&mut run_cfg, persona, theme_override)).await
+            Box::pin(ops::cmd_tui(
+                &mut run_cfg,
+                persona,
+                theme_override,
+                no_nerd_fonts,
+            ))
+            .await
         }
         Some(ConfluenceCommand::Shared(cmd)) => {
             Box::pin(ops::dispatch_shared_command(
@@ -149,17 +180,30 @@ async fn dispatch_confluence_cli(
                 persona,
                 site_override,
                 theme_override,
+                no_nerd_fonts,
                 cmd,
             ))
             .await
         }
         Some(ConfluenceCommand::Wiki(cmd)) => {
             let scoped = apply_site_override(cfg, site_override.as_deref())?;
-            Box::pin(confluence::dispatch_wiki_subcommand(&scoped, cmd)).await
+            Box::pin(confluence::dispatch_wiki_subcommand(
+                &scoped,
+                theme_override.as_deref(),
+                no_nerd_fonts,
+                cmd,
+            ))
+            .await
         }
         Some(ConfluenceCommand::Jira { command }) => {
             let scoped = apply_site_override(cfg, site_override.as_deref())?;
-            Box::pin(jira::dispatch_jira_subcommand(&scoped, command)).await
+            Box::pin(jira::dispatch_jira_subcommand(
+                &scoped,
+                theme_override.as_deref(),
+                no_nerd_fonts,
+                command,
+            ))
+            .await
         }
     }
 }

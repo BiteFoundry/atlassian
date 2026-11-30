@@ -3,6 +3,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use bitefoundry_theme::ThemePickerLayout;
+use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
     ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
@@ -292,6 +293,11 @@ pub enum UiMsg {
         task_label: String,
         error: String,
     },
+    IssueDeleted {
+        site_id: String,
+        key: String,
+        task_label: String,
+    },
     TransitionsLoaded {
         seq: u64,
         site_id: String,
@@ -341,6 +347,11 @@ pub enum UiMsg {
     PageActionFailed {
         task_label: String,
         error: String,
+    },
+    PageDeleted {
+        site_id: String,
+        page_id: String,
+        task_label: String,
     },
     MyWorkLoaded {
         seq: u64,
@@ -587,6 +598,12 @@ impl DocRenderCache {
 pub struct UiState {
     pub active_tab: WorkspaceTab,
     pub focus: PaneFocus,
+    /// When `Some`, the indicated reading/detail pane fills the full workspace body (`z` / `Esc`).
+    pub zoomed_pane: Option<PaneFocus>,
+    /// Active pending `which-key` leader chord (`g` / `y`) with automatic expiry.
+    pub leader: Option<LeaderState>,
+    /// Active UI glyph set (standard Unicode or pure 7-bit ASCII via `--no-nerd-fonts`).
+    pub icons: IconSet,
     pub theme: Theme,
     pub density: DensityMode,
     pub notify: bool,
@@ -656,11 +673,26 @@ pub struct UiState {
 
 impl UiState {
     pub fn from_config_with_persona(config: &AppConfig, persona: Persona) -> Self {
+        Self::from_config_with_icons(config, persona, IconSet::unicode())
+    }
+
+    pub fn from_config_with_options(
+        config: &AppConfig,
+        persona: Persona,
+        no_nerd_fonts: bool,
+    ) -> Self {
+        Self::from_config_with_icons(config, persona, IconSet::resolve(no_nerd_fonts))
+    }
+
+    fn from_config_with_icons(config: &AppConfig, persona: Persona, icons: IconSet) -> Self {
         let active_tab = WorkspaceTab::from_persona(persona);
         let graphics_caps = img_preview::detect_graphics_caps(config.image_protocol);
         Self {
             active_tab,
             focus: PaneFocus::Main,
+            zoomed_pane: None,
+            leader: None,
+            icons,
             theme: Theme::resolve_theme(
                 config.theme,
                 config.theme_name.as_deref(),

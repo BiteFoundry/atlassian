@@ -50,6 +50,7 @@ pub enum ButtonId {
     ToggleDrawer,
     SiteSwitcher,
     // Global / workspace chrome controls
+    ToggleZoom,
     ToggleNavRail,
     ToggleDensity,
     CycleTheme,
@@ -64,6 +65,8 @@ pub enum ButtonId {
     // Overlay buttons
     OverlaySubmit,
     OverlayCancel,
+    ConfirmOk,
+    ConfirmCancel,
     OverlayExternalEditor,
     OverlayDiscoverSites,
     OverlayCopyUrl,
