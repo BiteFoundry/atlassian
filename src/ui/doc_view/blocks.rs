@@ -11,7 +11,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::{
     img_preview::DecodedImageCache,
-    models::{DocBlock, InlineNode, InlineStyle, TaskItem},
+    models::{DocBlock, InlineNode, InlineStyle, PanelKind, TaskItem},
     ui::theme::Theme,
 };
 
@@ -124,6 +124,14 @@ fn map_inline_style(style: &InlineStyle, theme: &Theme) -> Style {
     st
 }
 
+struct BlockRenderCtx<'a> {
+    width: usize,
+    theme: &'a Theme,
+    image_cache: Option<&'a DecodedImageCache>,
+    inline_images: bool,
+    show_hrefs: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_block_list(
     blocks: &[DocBlock],
@@ -135,299 +143,309 @@ pub(super) fn render_block_list(
     prefix: &[Span<'static>],
     out: &mut Vec<Line<'static>>,
 ) {
+    let ctx = BlockRenderCtx {
+        width,
+        theme,
+        image_cache,
+        inline_images,
+        show_hrefs,
+    };
+    render_blocks(&ctx, blocks, prefix, out);
+}
+
+fn render_blocks(
+    ctx: &BlockRenderCtx<'_>,
+    blocks: &[DocBlock],
+    prefix: &[Span<'static>],
+    out: &mut Vec<Line<'static>>,
+) {
     let prefix_w: usize = prefix.iter().map(|s| s.content.width()).sum();
-    let inner_w = width.saturating_sub(prefix_w);
+    let inner_w = ctx.width.saturating_sub(prefix_w);
 
     for (idx, block) in blocks.iter().enumerate() {
+        let mut emit_trailing_gap = true;
         match block {
-            DocBlock::Paragraph { spans } => {
-                let styled = inline_nodes_to_spans_with_hrefs(spans, theme, show_hrefs);
-                let wrapped = wrap_spans_with_prefix(&styled, width, prefix, prefix);
-                if wrapped.is_empty() {
-                    out.push(Line::from(prefix.to_vec()));
-                } else {
-                    out.extend(wrapped);
-                }
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
-            }
+            DocBlock::Paragraph { spans } => render_paragraph_block(ctx, spans, prefix, out),
             DocBlock::Heading { level, spans } => {
-                let (pfx_str, style) = heading_style(*level, theme);
-                let mut h_spans = vec![Span::styled(pfx_str.to_string(), style)];
-                for mut sp in inline_nodes_to_spans_with_hrefs(spans, theme, show_hrefs) {
-                    sp.style = sp.style.patch(style);
-                    h_spans.push(sp);
-                }
-                out.extend(wrap_spans_with_prefix(&h_spans, width, prefix, prefix));
-                if *level <= 2 {
-                    let rule_w = inner_w.min(48);
-                    let mut r_spans = prefix.to_vec();
-                    r_spans.push(Span::styled("─".repeat(rule_w), theme.subtle_style()));
-                    out.push(Line::from(r_spans));
-                }
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
+                render_heading_block(ctx, *level, spans, inner_w, prefix, out);
             }
             DocBlock::BulletList { items } => {
-                let bullet_style = if theme.no_color {
-                    Style::default()
-                } else {
-                    Style::default().fg(theme.accent)
-                };
-                for item in items {
-                    render_list_item(
-                        item,
-                        "• ",
-                        "  ",
-                        bullet_style,
-                        inner_w,
-                        theme,
-                        image_cache,
-                        inline_images,
-                        show_hrefs,
-                        prefix,
-                        out,
-                    );
-                }
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
+                render_bullet_list(ctx, items, inner_w, prefix, out);
             }
             DocBlock::OrderedList { start, items } => {
-                let num_style = theme.accent_style();
-                for (i, item) in items.iter().enumerate() {
-                    let marker = format!("{}. ", start + i);
-                    let cont = " ".repeat(marker.width());
-                    render_list_item(
-                        item,
-                        &marker,
-                        &cont,
-                        num_style,
-                        inner_w,
-                        theme,
-                        image_cache,
-                        inline_images,
-                        show_hrefs,
-                        prefix,
-                        out,
-                    );
-                }
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
+                render_ordered_list(ctx, *start, items, inner_w, prefix, out);
             }
-            DocBlock::TaskList { items } => {
-                for TaskItem { checked, content } in items {
-                    let (icon, icon_style) = if *checked {
-                        (
-                            "☑ ",
-                            if theme.no_color {
-                                Style::default().add_modifier(Modifier::BOLD)
-                            } else {
-                                Style::default()
-                                    .fg(theme.success)
-                                    .add_modifier(Modifier::BOLD)
-                            },
-                        )
-                    } else {
-                        ("☐ ", theme.muted_style())
-                    };
-                    let mut first_pfx = prefix.to_vec();
-                    first_pfx.push(Span::styled(icon, icon_style));
-                    let mut cont_pfx = prefix.to_vec();
-                    cont_pfx.push(Span::raw("  "));
-                    let mut spans = inline_nodes_to_spans_with_hrefs(content, theme, show_hrefs);
-                    if *checked {
-                        for sp in &mut spans {
-                            sp.style = theme.muted_style().add_modifier(Modifier::CROSSED_OUT);
-                        }
-                    }
-                    out.extend(wrap_spans_with_prefix(&spans, width, &first_pfx, &cont_pfx));
-                }
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
-            }
+            DocBlock::TaskList { items } => render_task_list(ctx, items, prefix, out),
             DocBlock::CodeBlock { language, code } => {
-                render_code_block(language.as_deref(), code, inner_w, theme, prefix, out);
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
+                render_code_block(language.as_deref(), code, inner_w, ctx.theme, prefix, out);
             }
             DocBlock::Blockquote { blocks: inner } => {
                 let mut bq_pfx = prefix.to_vec();
-                bq_pfx.push(Span::styled("│ ", theme.subtle_style()));
-                render_block_list(
-                    inner,
-                    width,
-                    theme,
-                    image_cache,
-                    inline_images,
-                    show_hrefs,
-                    &bq_pfx,
-                    out,
-                );
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
+                bq_pfx.push(Span::styled("│ ", ctx.theme.subtle_style()));
+                render_blocks(ctx, inner, &bq_pfx, out);
             }
             DocBlock::Panel {
                 kind,
                 title,
                 blocks: inner,
-            } => {
-                let (color, icon, default_lbl) = theme.panel_meta(*kind);
-                let accent = if theme.no_color {
-                    Style::default().add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(color).add_modifier(Modifier::BOLD)
-                };
-                let border_span = Span::styled("▌ ", accent);
-                let mut panel_pfx = prefix.to_vec();
-                panel_pfx.push(border_span);
-                let title_text = title
-                    .as_deref()
-                    .filter(|t| !t.trim().is_empty())
-                    .unwrap_or(default_lbl);
-                let title_spans = vec![Span::styled(format!("{icon} {title_text}"), accent)];
-                out.extend(wrap_spans_with_prefix(
-                    &title_spans,
-                    width,
-                    &panel_pfx,
-                    &panel_pfx,
-                ));
-
-                render_block_list(
-                    inner,
-                    width,
-                    theme,
-                    image_cache,
-                    inline_images,
-                    show_hrefs,
-                    &panel_pfx,
-                    out,
-                );
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
-            }
+            } => render_panel_block(ctx, *kind, title.as_deref(), inner, prefix, out),
             DocBlock::Expand {
                 title,
                 blocks: inner,
-            } => {
-                let mut first_hdr_pfx = prefix.to_vec();
-                first_hdr_pfx.push(Span::styled("▾ ", theme.accent_style()));
-                let mut exp_pfx = prefix.to_vec();
-                exp_pfx.push(Span::styled("  ", theme.muted_style()));
-                let title_spans = vec![Span::styled(title.clone(), theme.accent_style())];
-                out.extend(wrap_spans_with_prefix(
-                    &title_spans,
-                    width,
-                    &first_hdr_pfx,
-                    &exp_pfx,
-                ));
-
-                render_block_list(
-                    inner,
-                    width,
-                    theme,
-                    image_cache,
-                    inline_images,
-                    show_hrefs,
-                    &exp_pfx,
+            } => render_expand_block(ctx, title, inner, prefix, out),
+            DocBlock::Table { headers, rows } => {
+                render_table(
+                    headers,
+                    rows,
+                    ctx.width,
+                    ctx.theme,
+                    ctx.show_hrefs,
+                    prefix,
                     out,
                 );
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
-            }
-            DocBlock::Table { headers, rows } => {
-                render_table(headers, rows, width, theme, show_hrefs, prefix, out);
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
             }
             DocBlock::Media {
                 id_or_filename,
                 alt,
                 ..
             } => {
-                let label = alt
-                    .as_deref()
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or(id_or_filename);
-                if inline_images {
-                    if let Some(cache) = image_cache {
-                        if let Some(img) = cache.get(id_or_filename) {
-                            for line in &img.lines {
-                                let mut sp = prefix.to_vec();
-                                sp.extend(line.spans.clone());
-                                out.push(Line::from(sp));
-                            }
-                            continue;
-                        }
-                    }
-                }
-                let chip_style = if theme.no_color {
-                    Style::default().add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default()
-                        .bg(theme.chip_bg)
-                        .fg(theme.chip_fg)
-                        .add_modifier(Modifier::BOLD)
-                };
-                let media_spans = vec![Span::styled(
-                    format!("[Image: {label} — press v to preview]"),
-                    chip_style,
-                )];
-                out.extend(wrap_spans_with_prefix(&media_spans, width, prefix, prefix));
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
+                emit_trailing_gap =
+                    !render_media_block(ctx, id_or_filename, alt.as_deref(), prefix, out);
             }
             DocBlock::Rule => {
                 let mut sp = prefix.to_vec();
                 sp.push(Span::styled(
                     "─".repeat(inner_w.min(64)),
-                    theme.subtle_style(),
+                    ctx.theme.subtle_style(),
                 ));
                 out.push(Line::from(sp));
-                if idx + 1 < blocks.len() {
-                    out.push(Line::from(prefix.to_vec()));
-                }
             }
+        }
+        if emit_trailing_gap && idx + 1 < blocks.len() {
+            out.push(Line::from(prefix.to_vec()));
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_list_item(
-    item_blocks: &[DocBlock],
-    marker: &str,
-    cont_pad: &str,
-    marker_style: Style,
-    inner_w: usize,
-    theme: &Theme,
-    image_cache: Option<&DecodedImageCache>,
-    inline_images: bool,
-    show_hrefs: bool,
+fn render_paragraph_block(
+    ctx: &BlockRenderCtx<'_>,
+    spans: &[InlineNode],
     prefix: &[Span<'static>],
     out: &mut Vec<Line<'static>>,
 ) {
+    let styled = inline_nodes_to_spans_with_hrefs(spans, ctx.theme, ctx.show_hrefs);
+    let wrapped = wrap_spans_with_prefix(&styled, ctx.width, prefix, prefix);
+    if wrapped.is_empty() {
+        out.push(Line::from(prefix.to_vec()));
+    } else {
+        out.extend(wrapped);
+    }
+}
+
+fn render_heading_block(
+    ctx: &BlockRenderCtx<'_>,
+    level: u8,
+    spans: &[InlineNode],
+    inner_w: usize,
+    prefix: &[Span<'static>],
+    out: &mut Vec<Line<'static>>,
+) {
+    let (pfx_str, style) = heading_style(level, ctx.theme);
+    let mut h_spans = vec![Span::styled(pfx_str.to_string(), style)];
+    for mut sp in inline_nodes_to_spans_with_hrefs(spans, ctx.theme, ctx.show_hrefs) {
+        sp.style = sp.style.patch(style);
+        h_spans.push(sp);
+    }
+    out.extend(wrap_spans_with_prefix(&h_spans, ctx.width, prefix, prefix));
+    if level <= 2 {
+        let rule_w = inner_w.min(48);
+        let mut r_spans = prefix.to_vec();
+        r_spans.push(Span::styled("─".repeat(rule_w), ctx.theme.subtle_style()));
+        out.push(Line::from(r_spans));
+    }
+}
+
+fn render_bullet_list(
+    ctx: &BlockRenderCtx<'_>,
+    items: &[Vec<DocBlock>],
+    inner_w: usize,
+    prefix: &[Span<'static>],
+    out: &mut Vec<Line<'static>>,
+) {
+    let bullet_style = if ctx.theme.no_color {
+        Style::default()
+    } else {
+        Style::default().fg(ctx.theme.accent)
+    };
+    for item in items {
+        render_list_item(ctx, item, ("• ", "  ", bullet_style), inner_w, prefix, out);
+    }
+}
+
+fn render_ordered_list(
+    ctx: &BlockRenderCtx<'_>,
+    start: usize,
+    items: &[Vec<DocBlock>],
+    inner_w: usize,
+    prefix: &[Span<'static>],
+    out: &mut Vec<Line<'static>>,
+) {
+    let num_style = ctx.theme.accent_style();
+    for (i, item) in items.iter().enumerate() {
+        let marker = format!("{}. ", start + i);
+        let cont = " ".repeat(marker.width());
+        render_list_item(ctx, item, (&marker, &cont, num_style), inner_w, prefix, out);
+    }
+}
+
+fn render_task_list(
+    ctx: &BlockRenderCtx<'_>,
+    items: &[TaskItem],
+    prefix: &[Span<'static>],
+    out: &mut Vec<Line<'static>>,
+) {
+    for TaskItem { checked, content } in items {
+        let (icon, icon_style) = if *checked {
+            (
+                "☑ ",
+                if ctx.theme.no_color {
+                    Style::default().add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default()
+                        .fg(ctx.theme.success)
+                        .add_modifier(Modifier::BOLD)
+                },
+            )
+        } else {
+            ("☐ ", ctx.theme.muted_style())
+        };
+        let mut first_pfx = prefix.to_vec();
+        first_pfx.push(Span::styled(icon, icon_style));
+        let mut cont_pfx = prefix.to_vec();
+        cont_pfx.push(Span::raw("  "));
+        let mut spans = inline_nodes_to_spans_with_hrefs(content, ctx.theme, ctx.show_hrefs);
+        if *checked {
+            for sp in &mut spans {
+                sp.style = ctx.theme.muted_style().add_modifier(Modifier::CROSSED_OUT);
+            }
+        }
+        out.extend(wrap_spans_with_prefix(
+            &spans, ctx.width, &first_pfx, &cont_pfx,
+        ));
+    }
+}
+
+fn render_panel_block(
+    ctx: &BlockRenderCtx<'_>,
+    kind: PanelKind,
+    title: Option<&str>,
+    inner: &[DocBlock],
+    prefix: &[Span<'static>],
+    out: &mut Vec<Line<'static>>,
+) {
+    let (color, icon, default_lbl) = ctx.theme.panel_meta(kind);
+    let accent = if ctx.theme.no_color {
+        Style::default().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(color).add_modifier(Modifier::BOLD)
+    };
+    let border_span = Span::styled("▌ ", accent);
+    let mut panel_pfx = prefix.to_vec();
+    panel_pfx.push(border_span);
+    let title_text = title
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or(default_lbl);
+    let title_spans = vec![Span::styled(format!("{icon} {title_text}"), accent)];
+    out.extend(wrap_spans_with_prefix(
+        &title_spans,
+        ctx.width,
+        &panel_pfx,
+        &panel_pfx,
+    ));
+    render_blocks(ctx, inner, &panel_pfx, out);
+}
+
+fn render_expand_block(
+    ctx: &BlockRenderCtx<'_>,
+    title: &str,
+    inner: &[DocBlock],
+    prefix: &[Span<'static>],
+    out: &mut Vec<Line<'static>>,
+) {
+    let mut first_hdr_pfx = prefix.to_vec();
+    first_hdr_pfx.push(Span::styled("▾ ", ctx.theme.accent_style()));
+    let mut exp_pfx = prefix.to_vec();
+    exp_pfx.push(Span::styled("  ", ctx.theme.muted_style()));
+    let title_spans = vec![Span::styled(title.to_string(), ctx.theme.accent_style())];
+    out.extend(wrap_spans_with_prefix(
+        &title_spans,
+        ctx.width,
+        &first_hdr_pfx,
+        &exp_pfx,
+    ));
+    render_blocks(ctx, inner, &exp_pfx, out);
+}
+
+/// Returns `true` when an inline image was rendered directly (skipping the trailing blank gap).
+fn render_media_block(
+    ctx: &BlockRenderCtx<'_>,
+    id_or_filename: &str,
+    alt: Option<&str>,
+    prefix: &[Span<'static>],
+    out: &mut Vec<Line<'static>>,
+) -> bool {
+    let label = alt
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(id_or_filename);
+    if ctx.inline_images {
+        if let Some(cache) = ctx.image_cache {
+            if let Some(img) = cache.get(id_or_filename) {
+                for line in &img.lines {
+                    let mut sp = prefix.to_vec();
+                    sp.extend(line.spans.clone());
+                    out.push(Line::from(sp));
+                }
+                return true;
+            }
+        }
+    }
+    let chip_style = if ctx.theme.no_color {
+        Style::default().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+            .bg(ctx.theme.chip_bg)
+            .fg(ctx.theme.chip_fg)
+            .add_modifier(Modifier::BOLD)
+    };
+    let media_spans = vec![Span::styled(
+        format!("[Image: {label} — press v to preview]"),
+        chip_style,
+    )];
+    out.extend(wrap_spans_with_prefix(
+        &media_spans,
+        ctx.width,
+        prefix,
+        prefix,
+    ));
+    false
+}
+
+fn render_list_item(
+    ctx: &BlockRenderCtx<'_>,
+    item_blocks: &[DocBlock],
+    marker_spec: (&str, &str, Style),
+    inner_w: usize,
+    prefix: &[Span<'static>],
+    out: &mut Vec<Line<'static>>,
+) {
+    let (marker, cont_pad, marker_style) = marker_spec;
     let mut sub_out = Vec::new();
     let avail = inner_w.saturating_sub(marker.width()).max(2);
-    render_block_list(
-        item_blocks,
-        avail,
-        theme,
-        image_cache,
-        inline_images,
-        show_hrefs,
-        &[],
-        &mut sub_out,
-    );
+    let sub_ctx = BlockRenderCtx {
+        width: avail,
+        ..*ctx
+    };
+    render_blocks(&sub_ctx, item_blocks, &[], &mut sub_out);
     if sub_out.is_empty() {
         let mut sp = prefix.to_vec();
         sp.push(Span::styled(marker.to_string(), marker_style));

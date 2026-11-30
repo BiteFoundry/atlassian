@@ -46,7 +46,65 @@ pub(in crate::ui::action) fn handle_mouse_click(
     }
 
     let is_double_click = record_click(ui, row, col).is_double();
+    prepare_click_selection_state(target, row, col, ui);
 
+    match target {
+        HitTarget::Tab(idx) => switch_tab(WorkspaceTab::from_index(idx), app, ui),
+        HitTarget::BoardNavBoards
+        | HitTarget::BoardNavSprints
+        | HitTarget::BoardItem(_)
+        | HitTarget::SprintItem(_)
+        | HitTarget::KanbanColumn(_)
+        | HitTarget::KanbanCard { .. } => handle_board_click(target, is_double_click, app, ui),
+        HitTarget::IssueNavFilters
+        | HitTarget::IssueNavIssues
+        | HitTarget::FilterItem(_)
+        | HitTarget::IssueRow(_)
+        | HitTarget::MyWorkIssuesPane
+        | HitTarget::MyWorkPagesPane
+        | HitTarget::MyWorkIssue(_)
+        | HitTarget::MyWorkPage(_) => handle_issue_and_my_work_click(target, app, ui),
+        HitTarget::WikiNavSpaces
+        | HitTarget::WikiNavTree
+        | HitTarget::SpaceItem(_)
+        | HitTarget::TreeChevron(_)
+        | HitTarget::TreeRow(_)
+        | HitTarget::TocPane
+        | HitTarget::TocItem(_) => handle_confluence_click(target, is_double_click, app, ui),
+        HitTarget::SearchResultsPane
+        | HitTarget::SearchHit(_)
+        | HitTarget::DirectoryProjectsPane
+        | HitTarget::DirectorySpacesPane
+        | HitTarget::DirectorySitesPane
+        | HitTarget::DirectorySiteRow(_)
+        | HitTarget::DirectoryProject(_)
+        | HitTarget::DirectorySpace(_) => {
+            handle_search_and_directory_click(target, is_double_click, app, ui);
+        }
+        HitTarget::DetailSubtask(_)
+        | HitTarget::DetailIssueLink(_)
+        | HitTarget::DetailConfluenceLink(_)
+        | HitTarget::WikiBreadcrumb(_)
+        | HitTarget::JqlBar
+        | HitTarget::SearchBar
+        | HitTarget::DetailPane
+        | HitTarget::NavPane
+        | HitTarget::Attachment(_)
+        | HitTarget::SiteGroupHeader(_) => handle_detail_and_chrome_click(target, app, ui),
+        HitTarget::Button(btn) => return handle_button_click(btn, app, ui),
+        HitTarget::OverlayItem(_)
+        | HitTarget::OverlayItemToggle(_)
+        | HitTarget::OverlayField(_)
+        | HitTarget::OverlayScrollArea
+        | HitTarget::OverlayBody
+        | HitTarget::OverlayClose
+        | HitTarget::PaneDivider(_)
+        | HitTarget::Scrollbar { .. } => {}
+    }
+    MouseStep::Done
+}
+
+fn prepare_click_selection_state(target: HitTarget, row: u16, col: u16, ui: &mut UiState) {
     if matches!(target, HitTarget::Tab(_) | HitTarget::Button(_)) {
         ui.drag_selection.clear();
     } else {
@@ -63,8 +121,15 @@ pub(in crate::ui::action) fn handle_mouse_click(
     if !matches!(target, HitTarget::Button(ButtonId::FocusLocalFilter)) {
         ui.issue_ui.local_filter_active = false;
     }
+}
+
+fn handle_board_click(
+    target: HitTarget,
+    is_double_click: bool,
+    app: &mut AppState,
+    ui: &mut UiState,
+) {
     match target {
-        HitTarget::Tab(idx) => switch_tab(WorkspaceTab::from_index(idx), app, ui),
         HitTarget::BoardNavBoards => {
             ui.focus = PaneFocus::Nav;
             ui.board_ui.nav_section = 0;
@@ -115,6 +180,12 @@ pub(in crate::ui::action) fn handle_mouse_click(
                 }
             }
         }
+        _ => {}
+    }
+}
+
+fn handle_issue_and_my_work_click(target: HitTarget, app: &mut AppState, ui: &mut UiState) {
+    match target {
         HitTarget::IssueNavFilters => {
             ui.focus = PaneFocus::Nav;
             ui.issue_ui.nav_section = 0;
@@ -179,6 +250,17 @@ pub(in crate::ui::action) fn handle_mouse_click(
                 );
             }
         }
+        _ => {}
+    }
+}
+
+fn handle_confluence_click(
+    target: HitTarget,
+    is_double_click: bool,
+    app: &mut AppState,
+    ui: &mut UiState,
+) {
+    match target {
         HitTarget::WikiNavSpaces => {
             ui.focus = PaneFocus::Nav;
             ui.confluence_ui.nav_section = 0;
@@ -237,6 +319,17 @@ pub(in crate::ui::action) fn handle_mouse_click(
                 }
             }
         }
+        _ => {}
+    }
+}
+
+fn handle_search_and_directory_click(
+    target: HitTarget,
+    is_double_click: bool,
+    app: &mut AppState,
+    ui: &mut UiState,
+) {
+    match target {
         HitTarget::SearchResultsPane => {
             ui.focus = PaneFocus::Main;
         }
@@ -287,6 +380,12 @@ pub(in crate::ui::action) fn handle_mouse_click(
                 activate_selection(app, ui);
             }
         }
+        _ => {}
+    }
+}
+
+fn handle_detail_and_chrome_click(target: HitTarget, app: &mut AppState, ui: &mut UiState) {
+    match target {
         HitTarget::DetailSubtask(idx) => {
             let site_id = app.active_issue_site_id.clone();
             if let Some(sub) = app
@@ -391,73 +490,69 @@ pub(in crate::ui::action) fn handle_mouse_click(
                 app.clamp_selections(ui);
             }
         }
-        HitTarget::Button(btn) => match btn {
-            ButtonId::Quit => return MouseStep::Quit,
-            ButtonId::RunJql => {
-                ui.issue_ui.local_filter_active = false;
-                let jql = ui.issue_ui.jql.text.trim().to_string();
-                if !jql.is_empty() {
-                    app.request_jql_search(ui, jql, "Custom JQL".to_string());
-                }
-                ui.focus = PaneFocus::Main;
+        _ => {}
+    }
+}
+
+fn handle_button_click(btn: ButtonId, app: &mut AppState, ui: &mut UiState) -> MouseStep {
+    match btn {
+        ButtonId::Quit => return MouseStep::Quit,
+        ButtonId::RunJql => {
+            ui.issue_ui.local_filter_active = false;
+            let jql = ui.issue_ui.jql.text.trim().to_string();
+            if !jql.is_empty() {
+                app.request_jql_search(ui, jql, "Custom JQL".to_string());
             }
-            ButtonId::FocusLocalFilter => match ui.active_tab {
-                WorkspaceTab::Issues => {
-                    ui.focus = PaneFocus::Nav;
-                    ui.issue_ui.local_filter_active = true;
-                }
-                WorkspaceTab::Confluence => {
-                    ui.focus = PaneFocus::Nav;
-                    ui.confluence_ui.nav_section = 0;
-                    ui.confluence_ui.space_filter_active = true;
-                }
-                _ => {
-                    switch_tab(WorkspaceTab::Search, app, ui);
-                }
-            },
-            ButtonId::CloseLocalFilter => {
-                if ui.active_tab == WorkspaceTab::Issues {
-                    ui.issue_ui.local_filter_active = false;
-                    ui.issue_ui.local_filter.clear();
-                    ui.focus = PaneFocus::Nav;
-                    app.clamp_selections(ui);
-                } else if ui.active_tab == WorkspaceTab::Confluence {
-                    ui.confluence_ui.space_filter_active = false;
-                    ui.confluence_ui.space_filter.clear();
-                    app.keep_space_selection_visible(ui);
-                }
+            ui.focus = PaneFocus::Main;
+        }
+        ButtonId::FocusLocalFilter => match ui.active_tab {
+            WorkspaceTab::Issues => {
+                ui.focus = PaneFocus::Nav;
+                ui.issue_ui.local_filter_active = true;
             }
-            ButtonId::BoardColPrev => {
-                let prev_focus = ui.focus;
-                ui.focus = PaneFocus::Main;
-                move_direction(app, ui, 0, -1);
-                ui.focus = prev_focus;
+            WorkspaceTab::Confluence => {
+                ui.focus = PaneFocus::Nav;
+                ui.confluence_ui.nav_section = 0;
+                ui.confluence_ui.space_filter_active = true;
             }
-            ButtonId::BoardColNext => {
-                let prev_focus = ui.focus;
-                ui.focus = PaneFocus::Main;
-                move_direction(app, ui, 0, 1);
-                ui.focus = prev_focus;
-            }
-            other => {
-                if other != ButtonId::FocusJql {
-                    ui.issue_ui.local_filter_active = false;
-                    ui.confluence_ui.space_filter_active = false;
-                    if matches!(ui.focus, PaneFocus::JqlBar | PaneFocus::SearchBar) {
-                        ui.focus = PaneFocus::Main;
-                    }
-                }
-                return MouseStep::ReDispatch(crate::ui::event::button_to_action(other));
+            _ => {
+                switch_tab(WorkspaceTab::Search, app, ui);
             }
         },
-        HitTarget::OverlayItem(_)
-        | HitTarget::OverlayItemToggle(_)
-        | HitTarget::OverlayField(_)
-        | HitTarget::OverlayScrollArea
-        | HitTarget::OverlayBody
-        | HitTarget::OverlayClose
-        | HitTarget::PaneDivider(_)
-        | HitTarget::Scrollbar { .. } => {}
+        ButtonId::CloseLocalFilter => {
+            if ui.active_tab == WorkspaceTab::Issues {
+                ui.issue_ui.local_filter_active = false;
+                ui.issue_ui.local_filter.clear();
+                ui.focus = PaneFocus::Nav;
+                app.clamp_selections(ui);
+            } else if ui.active_tab == WorkspaceTab::Confluence {
+                ui.confluence_ui.space_filter_active = false;
+                ui.confluence_ui.space_filter.clear();
+                app.keep_space_selection_visible(ui);
+            }
+        }
+        ButtonId::BoardColPrev => {
+            let prev_focus = ui.focus;
+            ui.focus = PaneFocus::Main;
+            move_direction(app, ui, 0, -1);
+            ui.focus = prev_focus;
+        }
+        ButtonId::BoardColNext => {
+            let prev_focus = ui.focus;
+            ui.focus = PaneFocus::Main;
+            move_direction(app, ui, 0, 1);
+            ui.focus = prev_focus;
+        }
+        other => {
+            if other != ButtonId::FocusJql {
+                ui.issue_ui.local_filter_active = false;
+                ui.confluence_ui.space_filter_active = false;
+                if matches!(ui.focus, PaneFocus::JqlBar | PaneFocus::SearchBar) {
+                    ui.focus = PaneFocus::Main;
+                }
+            }
+            return MouseStep::ReDispatch(crate::ui::event::button_to_action(other));
+        }
     }
     MouseStep::Done
 }

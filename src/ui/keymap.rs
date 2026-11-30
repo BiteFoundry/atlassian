@@ -183,85 +183,10 @@ impl Keymap {
             key
         };
 
-        if ctrl_only && matches!(shortcut_key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
-            return Some(Action::Quit);
-        }
-
-        // Global workspace tab switching (Ctrl+1..6 / Alt+1..6).
-        if (ctrl_only || alt_only) && !has_overlay {
-            if let KeyCode::Char(c @ '1'..='6') = shortcut_key.code {
-                return Some(Action::SwitchTab((c as usize) - ('1' as usize)));
-            }
-        }
-
-        // Alt+Left pops Cross-App nav history globally when no modal is open.
-        if alt_only && shortcut_key.code == KeyCode::Left && !has_overlay {
-            return Some(Action::PopNavHistory);
-        }
-
-        if ctrl_only && matches!(shortcut_key.code, KeyCode::Char('p') | KeyCode::Char('P')) {
-            return Some(Action::OpenCommandPalette);
-        }
-
-        if ctrl_only && shortcut_key.code == KeyCode::Char(',') {
-            return Some(Action::OpenSettings);
-        }
-
-        if ctrl_only
-            && matches!(shortcut_key.code, KeyCode::Char('t') | KeyCode::Char('T'))
-            && !has_overlay
+        if let Some(action) =
+            resolve_global_shortcut(shortcut_key, ctrl_only, alt_only, has_overlay, accepts_text)
         {
-            return Some(Action::OpenThemePicker);
-        }
-
-        if ctrl_only
-            && matches!(shortcut_key.code, KeyCode::Char('b') | KeyCode::Char('B'))
-            && !has_overlay
-        {
-            return Some(Action::ToggleNavRail);
-        }
-
-        if alt_only && matches!(shortcut_key.code, KeyCode::Char('m') | KeyCode::Char('M')) {
-            return Some(Action::ToggleMouseCapture);
-        }
-
-        if ctrl_only
-            && matches!(shortcut_key.code, KeyCode::Char('r') | KeyCode::Char('R'))
-            && !has_overlay
-        {
-            return Some(Action::RemoteSearch);
-        }
-
-        if ctrl_only
-            && matches!(shortcut_key.code, KeyCode::Char('e') | KeyCode::Char('E'))
-            && accepts_text
-        {
-            return Some(Action::ExternalEditor);
-        }
-
-        if ctrl_only
-            && matches!(shortcut_key.code, KeyCode::Char('v') | KeyCode::Char('V'))
-            && (accepts_text || !has_overlay)
-        {
-            return Some(Action::PasteClipboard);
-        }
-
-        if ctrl_only
-            && matches!(shortcut_key.code, KeyCode::Char('f') | KeyCode::Char('F'))
-            && !has_overlay
-        {
-            return Some(Action::OpenFilePicker);
-        }
-
-        if ctrl_only && matches!(shortcut_key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
-            if accepts_text {
-                return Some(Action::Submit);
-            }
-            return Some(Action::OpenSiteSwitcher);
-        }
-
-        if alt_only && shortcut_key.code == KeyCode::Enter && accepts_text {
-            return Some(Action::Submit);
+            return Some(action);
         }
 
         if key.code == KeyCode::Esc {
@@ -274,156 +199,261 @@ impl Keymap {
         // Text-input mode (overlay form, JQL bar, filter bar, search bar).
         // Uses the raw (non-IME-normalized) key event + AltGr-aware `printable_text_char`.
         if accepts_text {
-            return match key.code {
-                KeyCode::Enter if shift => Some(Action::InsertNewline),
-                KeyCode::Enter => Some(Action::Submit),
-                KeyCode::Tab => Some(Action::NextField),
-                KeyCode::BackTab => Some(Action::PrevField),
-                KeyCode::Backspace => Some(Action::Backspace),
-                KeyCode::Delete => Some(Action::Delete),
-                KeyCode::Left => Some(Action::CursorLeft),
-                KeyCode::Right => Some(Action::CursorRight),
-                KeyCode::Up => Some(Action::CursorUp),
-                KeyCode::Down => Some(Action::CursorDown),
-                KeyCode::Home => Some(Action::CursorHome),
-                KeyCode::End => Some(Action::CursorEnd),
-                _ => printable_text_char(key).map(Action::Input),
-            };
+            return resolve_text_input(key, shift);
         }
-
-        let key = shortcut_key;
 
         // Non-text overlay mode (e.g. TransitionOverlay, CrossLinkOverlay, ImagePreview, HtmlPreview, Confirm, Help).
         if has_overlay {
-            return match key.code {
-                KeyCode::Tab => Some(Action::NextField),
-                KeyCode::BackTab => Some(Action::PrevField),
-                KeyCode::Up | KeyCode::Char('k') => Some(Action::MoveUp),
-                KeyCode::Down | KeyCode::Char('j') => Some(Action::MoveDown),
-                KeyCode::Left | KeyCode::Char('h') => Some(Action::MoveLeft),
-                KeyCode::Right | KeyCode::Char('l') => Some(Action::MoveRight),
-                KeyCode::PageUp => Some(Action::PageUp),
-                KeyCode::PageDown => Some(Action::PageDown),
-                KeyCode::Home => Some(Action::GoTop),
-                KeyCode::End => Some(Action::GoBottom),
-                KeyCode::Enter => Some(Action::Activate),
-                KeyCode::Backspace => Some(Action::CloseOverlay),
-                KeyCode::Char('y') => Some(Action::ConfirmYes),
-                KeyCode::Char('Y') => Some(Action::Input('Y')),
-                KeyCode::Char('n') | KeyCode::Char('N') => Some(Action::ConfirmNo),
-                _ => printable_text_char(key).map(Action::Input),
-            };
+            return resolve_overlay_nav(shortcut_key);
         }
 
         // Main workspace command mode.
         if ctrl_only {
-            return match key.code {
-                KeyCode::Char('u') | KeyCode::Char('U') => {
-                    if focus == PaneFocus::Nav {
-                        Some(Action::PreviewScrollHalfPageUp)
-                    } else {
-                        Some(Action::PageUp)
-                    }
-                }
-                KeyCode::Char('d') | KeyCode::Char('D') => {
-                    if focus == PaneFocus::Nav {
-                        Some(Action::PreviewScrollHalfPageDown)
-                    } else {
-                        Some(Action::PageDown)
-                    }
-                }
-                _ => None,
-            };
+            return resolve_workspace_ctrl(shortcut_key, focus);
         }
 
-        match key.code {
-            KeyCode::Char(c @ '1'..='6') => Some(Action::SwitchTab((c as usize) - ('1' as usize))),
-            KeyCode::Tab => Some(Action::FocusNextPane),
-            KeyCode::BackTab => Some(Action::FocusPrevPane),
-            KeyCode::Up | KeyCode::Char('k') => Some(Action::MoveUp),
-            KeyCode::Down | KeyCode::Char('j') => Some(Action::MoveDown),
-            KeyCode::Left => {
-                if tab == WorkspaceTab::Confluence && focus == PaneFocus::Nav {
-                    Some(Action::CollapseNode)
-                } else {
-                    Some(Action::MoveLeft)
-                }
-            }
-            KeyCode::Char('h') => {
-                if matches!(
-                    (tab, focus),
-                    (WorkspaceTab::Confluence, PaneFocus::Main)
-                        | (WorkspaceTab::Issues, PaneFocus::Main | PaneFocus::Detail)
-                        | (WorkspaceTab::Board, PaneFocus::Detail)
-                ) {
-                    Some(Action::ToggleHrefDisplay)
-                } else if tab == WorkspaceTab::Confluence && focus == PaneFocus::Nav {
-                    Some(Action::CollapseNode)
-                } else {
-                    Some(Action::MoveLeft)
-                }
-            }
-            KeyCode::Right | KeyCode::Char('l') => {
-                if tab == WorkspaceTab::Confluence && focus == PaneFocus::Nav {
-                    Some(Action::ExpandOrToggle)
-                } else {
-                    Some(Action::MoveRight)
-                }
-            }
-            KeyCode::Char(' ') => {
-                if tab == WorkspaceTab::Confluence && focus == PaneFocus::Nav {
-                    Some(Action::ExpandOrToggle)
-                } else {
-                    Some(Action::PageDown)
-                }
-            }
-            KeyCode::PageUp => Some(Action::PageUp),
-            KeyCode::PageDown => Some(Action::PageDown),
-            KeyCode::Home | KeyCode::Char('G') => {
-                if key.code == KeyCode::Home {
-                    Some(Action::GoTop)
-                } else {
-                    Some(Action::GoBottom)
-                }
-            }
-            KeyCode::End => Some(Action::GoBottom),
-            KeyCode::Enter => Some(Action::Activate),
-            KeyCode::Backspace => Some(Action::PopNavHistory),
-            KeyCode::Char('m') => Some(Action::OpenTransition),
-            KeyCode::Char('i') => Some(Action::AssignToMe),
-            KeyCode::Char('a') => Some(Action::OpenAssignee),
-            KeyCode::Char('A') => Some(Action::OpenAttachments),
-            KeyCode::Char('c') => Some(Action::OpenComment),
-            KeyCode::Char('e') => Some(Action::EditItem),
-            KeyCode::Char('n') => Some(Action::NewItem),
-            KeyCode::Char('u') => Some(Action::OpenLinks),
-            KeyCode::Char('d') => Some(Action::DownloadAttachment),
-            KeyCode::Char('v') => Some(Action::OpenImagePreview),
-            KeyCode::Char('H') => Some(Action::OpenHtmlPreview),
-            KeyCode::Char('g') => Some(Action::BeginLeader('g')),
-            KeyCode::Char('y') => Some(Action::BeginLeader('y')),
-            KeyCode::Char('z') | KeyCode::Char('Z') => Some(Action::ToggleZoom),
-            KeyCode::Char('o') => Some(Action::OpenInBrowser),
-            KeyCode::Char('J') => {
-                if focus == PaneFocus::Nav {
-                    Some(Action::PreviewScrollDown)
-                } else {
-                    Some(Action::FocusJql)
-                }
-            }
-            KeyCode::Char('K') => Some(Action::PreviewScrollUp),
-            KeyCode::Delete => Some(Action::RequestDeleteItem),
-            KeyCode::Char('/') => Some(Action::FocusFilter),
-            KeyCode::Char('t') => Some(Action::ToggleDrawerOrToc),
-            KeyCode::Char('p') => Some(Action::TogglePin),
-            KeyCode::Char('r') => Some(Action::SyncAll),
-            KeyCode::Char('U') => Some(Action::CheckUpdate),
-            KeyCode::Char('.') => Some(Action::OpenContextMenu),
-            KeyCode::Char(':') => Some(Action::OpenCommandPalette),
-            KeyCode::Char('?') => Some(Action::OpenHelp),
-            KeyCode::Char('q') => Some(Action::Quit),
-            _ => None,
+        resolve_workspace_key(shortcut_key, tab, focus)
+    }
+}
+
+fn resolve_global_shortcut(
+    shortcut_key: KeyEvent,
+    ctrl_only: bool,
+    alt_only: bool,
+    has_overlay: bool,
+    accepts_text: bool,
+) -> Option<Action> {
+    if ctrl_only && matches!(shortcut_key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
+        return Some(Action::Quit);
+    }
+
+    // Global workspace tab switching (Ctrl+1..6 / Alt+1..6).
+    if (ctrl_only || alt_only) && !has_overlay {
+        if let KeyCode::Char(c @ '1'..='6') = shortcut_key.code {
+            return Some(Action::SwitchTab((c as usize) - ('1' as usize)));
         }
+    }
+
+    // Alt+Left pops Cross-App nav history globally when no modal is open.
+    if alt_only && shortcut_key.code == KeyCode::Left && !has_overlay {
+        return Some(Action::PopNavHistory);
+    }
+
+    if ctrl_only && matches!(shortcut_key.code, KeyCode::Char('p') | KeyCode::Char('P')) {
+        return Some(Action::OpenCommandPalette);
+    }
+
+    if ctrl_only && shortcut_key.code == KeyCode::Char(',') {
+        return Some(Action::OpenSettings);
+    }
+
+    if ctrl_only
+        && matches!(shortcut_key.code, KeyCode::Char('t') | KeyCode::Char('T'))
+        && !has_overlay
+    {
+        return Some(Action::OpenThemePicker);
+    }
+
+    if ctrl_only
+        && matches!(shortcut_key.code, KeyCode::Char('b') | KeyCode::Char('B'))
+        && !has_overlay
+    {
+        return Some(Action::ToggleNavRail);
+    }
+
+    if alt_only && matches!(shortcut_key.code, KeyCode::Char('m') | KeyCode::Char('M')) {
+        return Some(Action::ToggleMouseCapture);
+    }
+
+    if ctrl_only
+        && matches!(shortcut_key.code, KeyCode::Char('r') | KeyCode::Char('R'))
+        && !has_overlay
+    {
+        return Some(Action::RemoteSearch);
+    }
+
+    if ctrl_only
+        && matches!(shortcut_key.code, KeyCode::Char('e') | KeyCode::Char('E'))
+        && accepts_text
+    {
+        return Some(Action::ExternalEditor);
+    }
+
+    if ctrl_only
+        && matches!(shortcut_key.code, KeyCode::Char('v') | KeyCode::Char('V'))
+        && (accepts_text || !has_overlay)
+    {
+        return Some(Action::PasteClipboard);
+    }
+
+    if ctrl_only
+        && matches!(shortcut_key.code, KeyCode::Char('f') | KeyCode::Char('F'))
+        && !has_overlay
+    {
+        return Some(Action::OpenFilePicker);
+    }
+
+    if ctrl_only && matches!(shortcut_key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
+        if accepts_text {
+            return Some(Action::Submit);
+        }
+        return Some(Action::OpenSiteSwitcher);
+    }
+
+    if alt_only && shortcut_key.code == KeyCode::Enter && accepts_text {
+        return Some(Action::Submit);
+    }
+
+    None
+}
+
+fn resolve_text_input(key: KeyEvent, shift: bool) -> Option<Action> {
+    match key.code {
+        KeyCode::Enter if shift => Some(Action::InsertNewline),
+        KeyCode::Enter => Some(Action::Submit),
+        KeyCode::Tab => Some(Action::NextField),
+        KeyCode::BackTab => Some(Action::PrevField),
+        KeyCode::Backspace => Some(Action::Backspace),
+        KeyCode::Delete => Some(Action::Delete),
+        KeyCode::Left => Some(Action::CursorLeft),
+        KeyCode::Right => Some(Action::CursorRight),
+        KeyCode::Up => Some(Action::CursorUp),
+        KeyCode::Down => Some(Action::CursorDown),
+        KeyCode::Home => Some(Action::CursorHome),
+        KeyCode::End => Some(Action::CursorEnd),
+        _ => printable_text_char(key).map(Action::Input),
+    }
+}
+
+fn resolve_overlay_nav(key: KeyEvent) -> Option<Action> {
+    match key.code {
+        KeyCode::Tab => Some(Action::NextField),
+        KeyCode::BackTab => Some(Action::PrevField),
+        KeyCode::Up | KeyCode::Char('k') => Some(Action::MoveUp),
+        KeyCode::Down | KeyCode::Char('j') => Some(Action::MoveDown),
+        KeyCode::Left | KeyCode::Char('h') => Some(Action::MoveLeft),
+        KeyCode::Right | KeyCode::Char('l') => Some(Action::MoveRight),
+        KeyCode::PageUp => Some(Action::PageUp),
+        KeyCode::PageDown => Some(Action::PageDown),
+        KeyCode::Home => Some(Action::GoTop),
+        KeyCode::End => Some(Action::GoBottom),
+        KeyCode::Enter => Some(Action::Activate),
+        KeyCode::Backspace => Some(Action::CloseOverlay),
+        KeyCode::Char('y') => Some(Action::ConfirmYes),
+        KeyCode::Char('Y') => Some(Action::Input('Y')),
+        KeyCode::Char('n') | KeyCode::Char('N') => Some(Action::ConfirmNo),
+        _ => printable_text_char(key).map(Action::Input),
+    }
+}
+
+fn resolve_workspace_ctrl(key: KeyEvent, focus: PaneFocus) -> Option<Action> {
+    match key.code {
+        KeyCode::Char('u') | KeyCode::Char('U') => {
+            if focus == PaneFocus::Nav {
+                Some(Action::PreviewScrollHalfPageUp)
+            } else {
+                Some(Action::PageUp)
+            }
+        }
+        KeyCode::Char('d') | KeyCode::Char('D') => {
+            if focus == PaneFocus::Nav {
+                Some(Action::PreviewScrollHalfPageDown)
+            } else {
+                Some(Action::PageDown)
+            }
+        }
+        _ => None,
+    }
+}
+
+fn resolve_workspace_key(key: KeyEvent, tab: WorkspaceTab, focus: PaneFocus) -> Option<Action> {
+    match key.code {
+        KeyCode::Char(c @ '1'..='6') => Some(Action::SwitchTab((c as usize) - ('1' as usize))),
+        KeyCode::Tab => Some(Action::FocusNextPane),
+        KeyCode::BackTab => Some(Action::FocusPrevPane),
+        KeyCode::Up | KeyCode::Char('k') => Some(Action::MoveUp),
+        KeyCode::Down | KeyCode::Char('j') => Some(Action::MoveDown),
+        KeyCode::Left => {
+            if tab == WorkspaceTab::Confluence && focus == PaneFocus::Nav {
+                Some(Action::CollapseNode)
+            } else {
+                Some(Action::MoveLeft)
+            }
+        }
+        KeyCode::Char('h') => {
+            if matches!(
+                (tab, focus),
+                (WorkspaceTab::Confluence, PaneFocus::Main)
+                    | (WorkspaceTab::Issues, PaneFocus::Main | PaneFocus::Detail)
+                    | (WorkspaceTab::Board, PaneFocus::Detail)
+            ) {
+                Some(Action::ToggleHrefDisplay)
+            } else if tab == WorkspaceTab::Confluence && focus == PaneFocus::Nav {
+                Some(Action::CollapseNode)
+            } else {
+                Some(Action::MoveLeft)
+            }
+        }
+        KeyCode::Right | KeyCode::Char('l') => {
+            if tab == WorkspaceTab::Confluence && focus == PaneFocus::Nav {
+                Some(Action::ExpandOrToggle)
+            } else {
+                Some(Action::MoveRight)
+            }
+        }
+        KeyCode::Char(' ') => {
+            if tab == WorkspaceTab::Confluence && focus == PaneFocus::Nav {
+                Some(Action::ExpandOrToggle)
+            } else {
+                Some(Action::PageDown)
+            }
+        }
+        KeyCode::PageUp => Some(Action::PageUp),
+        KeyCode::PageDown => Some(Action::PageDown),
+        KeyCode::Home | KeyCode::Char('G') => {
+            if key.code == KeyCode::Home {
+                Some(Action::GoTop)
+            } else {
+                Some(Action::GoBottom)
+            }
+        }
+        KeyCode::End => Some(Action::GoBottom),
+        KeyCode::Enter => Some(Action::Activate),
+        KeyCode::Backspace => Some(Action::PopNavHistory),
+        KeyCode::Char('m') => Some(Action::OpenTransition),
+        KeyCode::Char('i') => Some(Action::AssignToMe),
+        KeyCode::Char('a') => Some(Action::OpenAssignee),
+        KeyCode::Char('A') => Some(Action::OpenAttachments),
+        KeyCode::Char('c') => Some(Action::OpenComment),
+        KeyCode::Char('e') => Some(Action::EditItem),
+        KeyCode::Char('n') => Some(Action::NewItem),
+        KeyCode::Char('u') => Some(Action::OpenLinks),
+        KeyCode::Char('d') => Some(Action::DownloadAttachment),
+        KeyCode::Char('v') => Some(Action::OpenImagePreview),
+        KeyCode::Char('H') => Some(Action::OpenHtmlPreview),
+        KeyCode::Char('g') => Some(Action::BeginLeader('g')),
+        KeyCode::Char('y') => Some(Action::BeginLeader('y')),
+        KeyCode::Char('z') | KeyCode::Char('Z') => Some(Action::ToggleZoom),
+        KeyCode::Char('o') => Some(Action::OpenInBrowser),
+        KeyCode::Char('J') => {
+            if focus == PaneFocus::Nav {
+                Some(Action::PreviewScrollDown)
+            } else {
+                Some(Action::FocusJql)
+            }
+        }
+        KeyCode::Char('K') => Some(Action::PreviewScrollUp),
+        KeyCode::Delete => Some(Action::RequestDeleteItem),
+        KeyCode::Char('/') => Some(Action::FocusFilter),
+        KeyCode::Char('t') => Some(Action::ToggleDrawerOrToc),
+        KeyCode::Char('p') => Some(Action::TogglePin),
+        KeyCode::Char('r') => Some(Action::SyncAll),
+        KeyCode::Char('U') => Some(Action::CheckUpdate),
+        KeyCode::Char('.') => Some(Action::OpenContextMenu),
+        KeyCode::Char(':') => Some(Action::OpenCommandPalette),
+        KeyCode::Char('?') => Some(Action::OpenHelp),
+        KeyCode::Char('q') => Some(Action::Quit),
+        _ => None,
     }
 }
 

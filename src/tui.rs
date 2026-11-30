@@ -233,6 +233,308 @@ pub async fn run_with_persona_and_theme(
     .await
 }
 
+struct TuiRuntime {
+    guard: TerminalGuard,
+    terminal: Terminal<CrosstermBackend<BufWriter<Stdout>>>,
+    app: AppState,
+    ui: UiState,
+    pixel_tracker: PixelLayerTracker,
+    pixel_rt: PixelPreviewRuntime,
+    event_reader: EventReader,
+    core_rx: mpsc::UnboundedReceiver<CoreEvent>,
+    ui_rx: mpsc::UnboundedReceiver<UiMsg>,
+    term_ev_rx: mpsc::UnboundedReceiver<CrosstermEvent>,
+    pacer: FramePacer,
+    backlog: TermEventBacklog,
+    dirty: bool,
+    force_immediate_draw: bool,
+    next_spinner_at: Option<Instant>,
+}
+
+#[derive(Default)]
+struct BatchOutcome {
+    should_quit: bool,
+    needs_immediate_redraw: bool,
+    needs_resize_probe: bool,
+}
+
+impl TuiRuntime {
+    fn handle_editor_request(&mut self) {
+        if let Some((target, initial)) = self.ui.editor_request.take() {
+            self.pixel_rt.clear_graphics_before_suspend(
+                &mut self.terminal,
+                &mut self.ui,
+                &mut self.pixel_tracker,
+            );
+            let result = run_with_suspended_tui(
+                &mut self.terminal,
+                &mut self.guard,
+                Some(&self.event_reader),
+                || {
+                    text_edit::external_edit(&initial)
+                        .map_err(|err| io::Error::other(err.to_string()))
+                },
+            );
+            let _ = self.guard.set_mouse_capture(self.ui.hover.capture_enabled);
+            self.dirty = true;
+            self.force_immediate_draw = true;
+            match result {
+                Ok(edited) => {
+                    apply_external_edit_result(&mut self.ui, target, edited);
+                    self.ui.success("Updated content from external editor");
+                }
+                Err(err) => self
+                    .ui
+                    .error(format!("Failed to launch external editor: {err}")),
+            }
+        }
+    }
+
+    fn maybe_draw(&mut self) -> Result<()> {
+        if self.dirty {
+            let now = Instant::now();
+            if self.force_immediate_draw || self.pacer.next_render_delay(now).is_none() {
+                self.app.sync_open_item_watch(&self.ui);
+                draw_frame(
+                    &mut self.terminal,
+                    &mut self.app,
+                    &mut self.ui,
+                    &mut self.pixel_tracker,
+                    &mut self.pixel_rt,
+                )?;
+                self.pacer.mark_rendered(Instant::now());
+                self.dirty = false;
+                self.force_immediate_draw = false;
+            }
+        }
+        Ok(())
+    }
+
+    async fn wait_for_event(&mut self, outcome: &mut BatchOutcome) {
+        if !self.backlog.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        if !has_active_spinner(&self.app, &self.ui) {
+            self.next_spinner_at = None;
+        } else if self.next_spinner_at.is_none() {
+            self.next_spinner_at = Some(now + SPINNER_TICK_INTERVAL);
+        }
+        let wake_deadline = next_loop_deadline(
+            false,
+            Duration::ZERO,
+            self.ui.toasts.next_expiry(),
+            self.ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
+            self.dirty
+                .then(|| self.pacer.next_render_deadline(now))
+                .flatten(),
+            self.next_spinner_at,
+            now,
+        );
+
+        tokio::select! {
+            () = async {
+                match wake_deadline {
+                    Some(d) => tokio::time::sleep_until(tokio::time::Instant::from_std(d)).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                let tick_now = Instant::now();
+                if self.ui.toasts.tick(tick_now) {
+                    self.dirty = true;
+                }
+                if self.ui.leader.is_some_and(|l| l.is_expired(tick_now, WHICH_KEY_TIMEOUT)) {
+                    self.ui.leader = None;
+                    self.dirty = true;
+                }
+                if has_active_spinner(&self.app, &self.ui) {
+                    if self.next_spinner_at.is_none_or(|at| tick_now >= at) {
+                        self.next_spinner_at = Some(tick_now + SPINNER_TICK_INTERVAL);
+                        self.dirty = true;
+                    }
+                } else {
+                    self.next_spinner_at = None;
+                }
+            }
+            maybe_core = self.core_rx.recv() => match maybe_core {
+                Some(ev) => {
+                    let before = LayoutSnapshot::capture(&self.ui);
+                    self.app.handle_core_event(&mut self.ui, ev);
+                    self.dirty = true;
+                    outcome.needs_immediate_redraw |= LayoutSnapshot::capture(&self.ui) != before;
+                }
+                None => outcome.should_quit = true,
+            },
+            maybe_ui = self.ui_rx.recv() => if let Some(msg) = maybe_ui {
+                let before = LayoutSnapshot::capture(&self.ui);
+                self.app.handle_ui_msg(&mut self.ui, msg);
+                self.dirty = true;
+                outcome.needs_immediate_redraw |= LayoutSnapshot::capture(&self.ui) != before;
+            },
+            maybe_px = self.pixel_rt.pixel_rx.recv() => if let Some(msg) = maybe_px {
+                self.pixel_rt.handle_pixel_msg(&mut self.app, &mut self.ui, msg);
+                self.dirty = true;
+            },
+            maybe_ev = self.term_ev_rx.recv() => match maybe_ev {
+                Some(ev) => self.backlog.push(ev),
+                None => outcome.should_quit = true,
+            },
+        }
+    }
+
+    fn drain_async_channels(
+        &mut self,
+        batch_start: Instant,
+        drained: &mut usize,
+        outcome: &mut BatchOutcome,
+    ) {
+        while *drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
+            match self.core_rx.try_recv() {
+                Ok(ev) => {
+                    let before = LayoutSnapshot::capture(&self.ui);
+                    self.app.handle_core_event(&mut self.ui, ev);
+                    self.dirty = true;
+                    *drained += 1;
+                    if LayoutSnapshot::capture(&self.ui) != before {
+                        outcome.needs_immediate_redraw = true;
+                        return;
+                    }
+                }
+                Err(mpsc::error::TryRecvError::Disconnected) => {
+                    outcome.should_quit = true;
+                    return;
+                }
+                Err(mpsc::error::TryRecvError::Empty) => break,
+            }
+        }
+        while *drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
+            match self.ui_rx.try_recv() {
+                Ok(msg) => {
+                    let before = LayoutSnapshot::capture(&self.ui);
+                    self.app.handle_ui_msg(&mut self.ui, msg);
+                    self.dirty = true;
+                    *drained += 1;
+                    if LayoutSnapshot::capture(&self.ui) != before {
+                        outcome.needs_immediate_redraw = true;
+                        return;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        while *drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
+            match self.pixel_rt.pixel_rx.try_recv() {
+                Ok(msg) => {
+                    self.pixel_rt
+                        .handle_pixel_msg(&mut self.app, &mut self.ui, msg);
+                    self.dirty = true;
+                    *drained += 1;
+                }
+                Err(_) => break,
+            }
+        }
+    }
+
+    fn drain_event_batch(&mut self, outcome: &mut BatchOutcome) {
+        let batch_start = Instant::now();
+        let mut drained = 0usize;
+        while drained < BATCH_EVENT_CAP
+            && batch_start.elapsed() < BATCH_TIME_CAP
+            && self.ui.editor_request.is_none()
+            && !outcome.needs_immediate_redraw
+        {
+            self.drain_async_channels(batch_start, &mut drained, outcome);
+            if outcome.should_quit || outcome.needs_immediate_redraw {
+                break;
+            }
+            while self.backlog.len() < BATCH_EVENT_CAP {
+                match self.term_ev_rx.try_recv() {
+                    Ok(ev) => self.backlog.push(ev),
+                    Err(mpsc::error::TryRecvError::Disconnected) => {
+                        outcome.should_quit = true;
+                        break;
+                    }
+                    Err(mpsc::error::TryRecvError::Empty) => break,
+                }
+            }
+            let remaining = BATCH_EVENT_CAP.saturating_sub(drained);
+            let time_left = BATCH_TIME_CAP.saturating_sub(batch_start.elapsed());
+            let batch = self.backlog.drain_batch(remaining, time_left);
+            if batch.is_empty() {
+                break;
+            }
+            for raw_ev in batch {
+                let expanded = collect_paste_burst_or_single(
+                    raw_ev,
+                    self.guard.bracketed_paste_enabled(),
+                    &mut self.backlog,
+                    &mut self.term_ev_rx,
+                );
+                for ev in expanded {
+                    if self.ui.editor_request.is_some() {
+                        self.backlog.push(ev);
+                        break;
+                    }
+                    drained += 1;
+                    let ev_outcome = handle_terminal_event(
+                        ev,
+                        &mut self.app,
+                        &mut self.ui,
+                        &mut self.pixel_rt,
+                        &mut self.dirty,
+                    );
+                    flush_pending_terminal_io(&self.guard, &mut self.ui);
+                    match ev_outcome {
+                        TermEventOutcome::Quit => {
+                            outcome.should_quit = true;
+                            break;
+                        }
+                        TermEventOutcome::RedrawNow => {
+                            outcome.needs_immediate_redraw = true;
+                            break;
+                        }
+                        TermEventOutcome::Resized => {
+                            outcome.needs_immediate_redraw = true;
+                            outcome.needs_resize_probe = true;
+                            break;
+                        }
+                        TermEventOutcome::Continue => {}
+                    }
+                }
+                if outcome.should_quit
+                    || outcome.needs_immediate_redraw
+                    || self.ui.editor_request.is_some()
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn handle_resize_probe(&mut self) {
+        let reader_opt = cfg!(windows).then_some(&self.event_reader);
+        refresh_cell_px_paused(reader_opt, &self.guard, || {
+            let _ = img_preview::refresh_cell_pixel_size(&mut self.pixel_rt.graphics_caps);
+        });
+        self.ui.graphics_caps = self.pixel_rt.graphics_caps;
+        if let Some(Overlay::ImagePreview(ov)) = self.ui.overlays.last_mut() {
+            ov.apply_graphics_caps(self.pixel_rt.graphics_caps);
+            let _ = action::dispatch(Action::LoadPreviewImage, &mut self.app, &mut self.ui);
+            self.pixel_rt
+                .sync_overlay_state(&mut self.app, &mut self.ui);
+        }
+        self.force_immediate_draw = true;
+    }
+
+    fn shutdown(self, sync_ctrl: &sync::SyncController) {
+        self.app.html_server.shutdown();
+        let _ = sync_ctrl.request(SyncCommand::Shutdown);
+        self.event_reader.pause();
+        drop(self.event_reader);
+        drop(self.guard);
+    }
+}
+
 pub async fn run_with_persona_and_options(
     config: AppConfig,
     persona: Persona,
@@ -242,8 +544,8 @@ pub async fn run_with_persona_and_options(
     theme_override: Option<String>,
     no_nerd_fonts: bool,
 ) -> Result<()> {
-    let (core_tx, mut core_rx) = mpsc::unbounded_channel::<CoreEvent>();
-    let (ui_tx, mut ui_rx) = mpsc::unbounded_channel::<UiMsg>();
+    let (core_tx, core_rx) = mpsc::unbounded_channel::<CoreEvent>();
+    let (ui_tx, ui_rx) = mpsc::unbounded_channel::<UiMsg>();
 
     let sync_ctrl = match crate::atlassian::SiteClientPool::from_config(&config) {
         Ok(pool) if pool.enabled_clients().len() > 1 => {
@@ -281,267 +583,50 @@ pub async fn run_with_persona_and_options(
     app.spawn_bootstrap(&mut ui);
     app.sync_open_item_watch(&ui);
 
-    let (mut guard, mut terminal, graphics_caps) = enter_terminal(app.config.image_protocol)?;
-    let mut pixel_tracker = PixelLayerTracker::new();
-
+    let (guard, terminal, graphics_caps) = enter_terminal(app.config.image_protocol)?;
     ui.graphics_caps = graphics_caps;
-    let mut pixel_rt = PixelPreviewRuntime::new(graphics_caps);
-
-    let (term_ev_tx, mut term_ev_rx) = mpsc::unbounded_channel::<CrosstermEvent>();
+    let (term_ev_tx, term_ev_rx) = mpsc::unbounded_channel::<CrosstermEvent>();
     let event_reader = EventReader::spawn(move |ev| term_ev_tx.send(ev).is_ok())?;
-    let mut pacer = FramePacer::default();
-    let mut dirty = true;
-    let mut force_immediate_draw = true;
-    let mut next_spinner_at: Option<Instant> = None;
-    let mut backlog = TermEventBacklog::new();
+
+    let mut rt = TuiRuntime {
+        guard,
+        terminal,
+        app,
+        ui,
+        pixel_tracker: PixelLayerTracker::new(),
+        pixel_rt: PixelPreviewRuntime::new(graphics_caps),
+        event_reader,
+        core_rx,
+        ui_rx,
+        term_ev_rx,
+        pacer: FramePacer::default(),
+        backlog: TermEventBacklog::new(),
+        dirty: true,
+        force_immediate_draw: true,
+        next_spinner_at: None,
+    };
 
     loop {
-        if let Some((target, initial)) = ui.editor_request.take() {
-            pixel_rt.clear_graphics_before_suspend(&mut terminal, &mut ui, &mut pixel_tracker);
-            let result =
-                run_with_suspended_tui(&mut terminal, &mut guard, Some(&event_reader), || {
-                    text_edit::external_edit(&initial)
-                        .map_err(|err| io::Error::other(err.to_string()))
-                });
-            let _ = guard.set_mouse_capture(ui.hover.capture_enabled);
-            dirty = true;
-            force_immediate_draw = true;
-            match result {
-                Ok(edited) => {
-                    apply_external_edit_result(&mut ui, target, edited);
-                    ui.success("Updated content from external editor");
-                }
-                Err(err) => ui.error(format!("Failed to launch external editor: {err}")),
-            }
-        }
+        rt.handle_editor_request();
+        rt.maybe_draw()?;
 
-        if dirty {
-            let now = Instant::now();
-            if force_immediate_draw || pacer.next_render_delay(now).is_none() {
-                app.sync_open_item_watch(&ui);
-                draw_frame(
-                    &mut terminal,
-                    &mut app,
-                    &mut ui,
-                    &mut pixel_tracker,
-                    &mut pixel_rt,
-                )?;
-                pacer.mark_rendered(Instant::now());
-                dirty = false;
-                force_immediate_draw = false;
-            }
-        }
-
-        let mut should_quit = false;
-        let mut needs_immediate_redraw = false;
-        let mut needs_resize_probe = false;
-        if backlog.is_empty() {
-            let now = Instant::now();
-            if !has_active_spinner(&app, &ui) {
-                next_spinner_at = None;
-            } else if next_spinner_at.is_none() {
-                next_spinner_at = Some(now + SPINNER_TICK_INTERVAL);
-            }
-            let wake_deadline = next_loop_deadline(
-                false,
-                Duration::ZERO,
-                ui.toasts.next_expiry(),
-                ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
-                dirty.then(|| pacer.next_render_deadline(now)).flatten(),
-                next_spinner_at,
-                now,
-            );
-
-            tokio::select! {
-                () = async {
-                    match wake_deadline {
-                        Some(d) => tokio::time::sleep_until(tokio::time::Instant::from_std(d)).await,
-                        None => std::future::pending::<()>().await,
-                    }
-                } => {
-                    let tick_now = Instant::now();
-                    if ui.toasts.tick(tick_now) {
-                        dirty = true;
-                    }
-                    if ui.leader.is_some_and(|l| l.is_expired(tick_now, WHICH_KEY_TIMEOUT)) {
-                        ui.leader = None;
-                        dirty = true;
-                    }
-                    if has_active_spinner(&app, &ui) {
-                        if next_spinner_at.is_none_or(|at| tick_now >= at) {
-                            next_spinner_at = Some(tick_now + SPINNER_TICK_INTERVAL);
-                            dirty = true;
-                        }
-                    } else {
-                        next_spinner_at = None;
-                    }
-                }
-                maybe_core = core_rx.recv() => match maybe_core {
-                    Some(ev) => {
-                        let before = LayoutSnapshot::capture(&ui);
-                        app.handle_core_event(&mut ui, ev);
-                        dirty = true;
-                        needs_immediate_redraw |= LayoutSnapshot::capture(&ui) != before;
-                    }
-                    None => should_quit = true,
-                },
-                maybe_ui = ui_rx.recv() => if let Some(msg) = maybe_ui {
-                    let before = LayoutSnapshot::capture(&ui);
-                    app.handle_ui_msg(&mut ui, msg);
-                    dirty = true;
-                    needs_immediate_redraw |= LayoutSnapshot::capture(&ui) != before;
-                },
-                maybe_px = pixel_rt.pixel_rx.recv() => if let Some(msg) = maybe_px {
-                    pixel_rt.handle_pixel_msg(&mut app, &mut ui, msg);
-                    dirty = true;
-                },
-                maybe_ev = term_ev_rx.recv() => match maybe_ev {
-                    Some(ev) => backlog.push(ev),
-                    None => should_quit = true,
-                },
-            }
-        }
-        if should_quit {
+        let mut outcome = BatchOutcome::default();
+        rt.wait_for_event(&mut outcome).await;
+        if outcome.should_quit {
             break;
         }
-
-        let batch_start = Instant::now();
-        let mut drained = 0usize;
-        while drained < BATCH_EVENT_CAP
-            && batch_start.elapsed() < BATCH_TIME_CAP
-            && ui.editor_request.is_none()
-            && !needs_immediate_redraw
-        {
-            while drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
-                match core_rx.try_recv() {
-                    Ok(ev) => {
-                        let before = LayoutSnapshot::capture(&ui);
-                        app.handle_core_event(&mut ui, ev);
-                        dirty = true;
-                        drained += 1;
-                        if LayoutSnapshot::capture(&ui) != before {
-                            needs_immediate_redraw = true;
-                            break;
-                        }
-                    }
-                    Err(mpsc::error::TryRecvError::Disconnected) => {
-                        should_quit = true;
-                        break;
-                    }
-                    Err(mpsc::error::TryRecvError::Empty) => break,
-                }
-            }
-            if should_quit || needs_immediate_redraw {
-                break;
-            }
-            while drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
-                match ui_rx.try_recv() {
-                    Ok(msg) => {
-                        let before = LayoutSnapshot::capture(&ui);
-                        app.handle_ui_msg(&mut ui, msg);
-                        dirty = true;
-                        drained += 1;
-                        if LayoutSnapshot::capture(&ui) != before {
-                            needs_immediate_redraw = true;
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-            if needs_immediate_redraw {
-                break;
-            }
-            while drained < BATCH_EVENT_CAP && batch_start.elapsed() < BATCH_TIME_CAP {
-                match pixel_rt.pixel_rx.try_recv() {
-                    Ok(msg) => {
-                        pixel_rt.handle_pixel_msg(&mut app, &mut ui, msg);
-                        dirty = true;
-                        drained += 1;
-                    }
-                    Err(_) => break,
-                }
-            }
-            while backlog.len() < BATCH_EVENT_CAP {
-                match term_ev_rx.try_recv() {
-                    Ok(ev) => backlog.push(ev),
-                    Err(mpsc::error::TryRecvError::Disconnected) => {
-                        should_quit = true;
-                        break;
-                    }
-                    Err(mpsc::error::TryRecvError::Empty) => break,
-                }
-            }
-            let remaining = BATCH_EVENT_CAP.saturating_sub(drained);
-            let time_left = BATCH_TIME_CAP.saturating_sub(batch_start.elapsed());
-            let batch = backlog.drain_batch(remaining, time_left);
-            if batch.is_empty() {
-                break;
-            }
-            for raw_ev in batch {
-                let expanded = collect_paste_burst_or_single(
-                    raw_ev,
-                    guard.bracketed_paste_enabled(),
-                    &mut backlog,
-                    &mut term_ev_rx,
-                );
-                for ev in expanded {
-                    if ui.editor_request.is_some() {
-                        backlog.push(ev);
-                        break;
-                    }
-                    drained += 1;
-                    let outcome =
-                        handle_terminal_event(ev, &mut app, &mut ui, &mut pixel_rt, &mut dirty);
-                    flush_pending_terminal_io(&guard, &mut ui);
-                    match outcome {
-                        TermEventOutcome::Quit => {
-                            should_quit = true;
-                            break;
-                        }
-                        TermEventOutcome::RedrawNow => {
-                            needs_immediate_redraw = true;
-                            break;
-                        }
-                        TermEventOutcome::Resized => {
-                            needs_immediate_redraw = true;
-                            needs_resize_probe = true;
-                            break;
-                        }
-                        TermEventOutcome::Continue => {}
-                    }
-                }
-                if should_quit || needs_immediate_redraw || ui.editor_request.is_some() {
-                    break;
-                }
-            }
+        rt.drain_event_batch(&mut outcome);
+        if outcome.needs_immediate_redraw {
+            rt.force_immediate_draw = true;
         }
-
-        if needs_immediate_redraw {
-            force_immediate_draw = true;
-        }
-        if should_quit {
+        if outcome.should_quit {
             break;
         }
-        if needs_resize_probe {
-            let reader_opt = cfg!(windows).then_some(&event_reader);
-            refresh_cell_px_paused(reader_opt, &guard, || {
-                let _ = img_preview::refresh_cell_pixel_size(&mut pixel_rt.graphics_caps);
-            });
-            ui.graphics_caps = pixel_rt.graphics_caps;
-            if let Some(Overlay::ImagePreview(ov)) = ui.overlays.last_mut() {
-                ov.apply_graphics_caps(pixel_rt.graphics_caps);
-                let _ = action::dispatch(Action::LoadPreviewImage, &mut app, &mut ui);
-                pixel_rt.sync_overlay_state(&mut app, &mut ui);
-            }
-            force_immediate_draw = true;
+        if outcome.needs_resize_probe {
+            rt.handle_resize_probe();
         }
     }
 
-    app.html_server.shutdown();
-    let _ = sync_ctrl.request(SyncCommand::Shutdown);
-    event_reader.pause();
-    drop(event_reader);
-    drop(guard);
+    rt.shutdown(&sync_ctrl);
     Ok(())
 }

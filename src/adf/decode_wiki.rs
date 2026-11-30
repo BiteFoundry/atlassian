@@ -14,8 +14,7 @@ pub fn parse_jira_wiki(markup: &str) -> Vec<DocBlock> {
     let mut i = 0usize;
 
     while i < lines.len() {
-        let line = lines[i];
-        let trimmed = line.trim();
+        let trimmed = lines[i].trim();
 
         if trimmed.is_empty() {
             i += 1;
@@ -39,242 +38,249 @@ pub fn parse_jira_wiki(markup: &str) -> Vec<DocBlock> {
             continue;
         }
 
-        // {code...} / {noformat}
-        if trimmed.starts_with("{code") || trimmed.starts_with("{noformat") {
-            let is_noformat = trimmed.starts_with("{noformat");
-            let end_tag = if is_noformat { "{noformat}" } else { "{code}" };
-            if let Some(close_brace) = trimmed.find('}') {
-                let header = &trimmed[1..close_brace];
-                let language = if is_noformat {
-                    None
-                } else {
-                    extract_wiki_code_lang(header)
-                };
-                let after_open = &trimmed[close_brace + 1..];
-                if let Some(end_pos) = after_open.find(end_tag) {
-                    blocks.push(DocBlock::CodeBlock {
-                        language,
-                        code: after_open[..end_pos].trim().to_string(),
-                    });
-                    i += 1;
-                    continue;
-                }
-                let mut code_lines = Vec::new();
-                if !after_open.is_empty() {
-                    code_lines.push(after_open.to_string());
-                }
-                i += 1;
-                while i < lines.len() {
-                    let cur = lines[i];
-                    if let Some(pos) = cur.find(end_tag) {
-                        let tail = cur[..pos].trim_end();
-                        if !tail.is_empty() {
-                            code_lines.push(tail.to_string());
-                        }
-                        i += 1;
-                        break;
-                    }
-                    code_lines.push(cur.to_string());
-                    i += 1;
-                }
-                blocks.push(DocBlock::CodeBlock {
-                    language,
-                    code: code_lines.join("\n"),
-                });
-                continue;
-            }
+        if let Some(block) = try_parse_wiki_code_block(&lines, &mut i, trimmed) {
+            blocks.push(block);
+            continue;
         }
-
-        // {panel...} / {info} / {note} / {warning} / {tip}
-        if let Some((kind, title, open_tag, after_open)) = parse_wiki_panel_open(trimmed) {
-            let end_tag = format!("{{{open_tag}}}");
-            if let Some(pos) = after_open.find(&end_tag) {
-                let inner = &after_open[..pos];
-                blocks.push(DocBlock::Panel {
-                    kind,
-                    title,
-                    blocks: parse_jira_wiki(inner),
-                });
-                i += 1;
-                continue;
-            }
-            let mut inner_lines = Vec::new();
-            if !after_open.trim().is_empty() {
-                inner_lines.push(after_open.to_string());
-            }
-            i += 1;
-            while i < lines.len() {
-                let cur = lines[i];
-                if let Some(pos) = cur.find(&end_tag) {
-                    let tail = cur[..pos].trim_end();
-                    if !tail.is_empty() {
-                        inner_lines.push(tail.to_string());
-                    }
-                    i += 1;
-                    break;
-                }
-                inner_lines.push(cur.to_string());
-                i += 1;
-            }
-            blocks.push(DocBlock::Panel {
-                kind,
-                title,
-                blocks: parse_jira_wiki(&inner_lines.join("\n")),
-            });
+        if let Some(block) = try_parse_wiki_panel(&lines, &mut i, trimmed) {
+            blocks.push(block);
+            continue;
+        }
+        if let Some(block) = try_parse_wiki_quote(&lines, &mut i, trimmed) {
+            blocks.push(block);
+            continue;
+        }
+        if let Some(block) = try_parse_wiki_table(&lines, &mut i, trimmed) {
+            blocks.push(block);
+            continue;
+        }
+        if let Some(block) = try_parse_wiki_list(&lines, &mut i, trimmed) {
+            blocks.push(block);
+            continue;
+        }
+        if let Some(block) = try_parse_wiki_media(&mut i, trimmed) {
+            blocks.push(block);
             continue;
         }
 
-        // {quote}...{quote}
-        if let Some(after_open) = trimmed.strip_prefix("{quote}") {
-            if let Some(pos) = after_open.find("{quote}") {
-                blocks.push(DocBlock::Blockquote {
-                    blocks: parse_jira_wiki(&after_open[..pos]),
-                });
-                i += 1;
-                continue;
-            }
-            let mut inner_lines = Vec::new();
-            if !after_open.trim().is_empty() {
-                inner_lines.push(after_open.to_string());
-            }
-            i += 1;
-            while i < lines.len() {
-                let cur = lines[i];
-                if let Some(pos) = cur.find("{quote}") {
-                    let tail = cur[..pos].trim_end();
-                    if !tail.is_empty() {
-                        inner_lines.push(tail.to_string());
-                    }
-                    i += 1;
-                    break;
-                }
-                inner_lines.push(cur.to_string());
-                i += 1;
-            }
-            blocks.push(DocBlock::Blockquote {
-                blocks: parse_jira_wiki(&inner_lines.join("\n")),
-            });
-            continue;
-        }
-
-        // bq. single line quote
-        if let Some(rest) = trimmed.strip_prefix("bq. ") {
-            blocks.push(DocBlock::Blockquote {
-                blocks: vec![DocBlock::Paragraph {
-                    spans: parse_wiki_inlines(rest),
-                }],
-            });
-            i += 1;
-            continue;
-        }
-
-        // Table: ||hdr|| or |cell|
-        if trimmed.starts_with("||") || (trimmed.starts_with('|') && trimmed.ends_with('|')) {
-            let mut headers: Vec<Vec<InlineNode>> = Vec::new();
-            let mut rows: Vec<Vec<Vec<InlineNode>>> = Vec::new();
-            while i < lines.len() {
-                let t = lines[i].trim();
-                if t.starts_with("||") {
-                    let cells = split_wiki_table_cells(t, "||");
-                    let parsed: Vec<Vec<InlineNode>> =
-                        cells.into_iter().map(|c| parse_wiki_inlines(&c)).collect();
-                    if headers.is_empty() && rows.is_empty() {
-                        headers = parsed;
-                    } else {
-                        rows.push(parsed);
-                    }
-                    i += 1;
-                } else if t.starts_with('|') {
-                    let cells = split_wiki_table_cells(t, "|");
-                    let parsed: Vec<Vec<InlineNode>> =
-                        cells.into_iter().map(|c| parse_wiki_inlines(&c)).collect();
-                    rows.push(parsed);
-                    i += 1;
-                } else {
-                    break;
-                }
-            }
-            blocks.push(DocBlock::Table { headers, rows });
-            continue;
-        }
-
-        // Bullet / Ordered list
-        if is_wiki_bullet_line(trimmed) {
-            let mut items = Vec::new();
-            while i < lines.len() && is_wiki_bullet_line(lines[i].trim()) {
-                let t = lines[i].trim();
-                let rest = t.trim_start_matches('*').trim_start();
-                items.push(vec![DocBlock::Paragraph {
-                    spans: parse_wiki_inlines(rest),
-                }]);
-                i += 1;
-            }
-            blocks.push(DocBlock::BulletList { items });
-            continue;
-        }
-
-        if is_wiki_ordered_line(trimmed) {
-            let mut items = Vec::new();
-            while i < lines.len() && is_wiki_ordered_line(lines[i].trim()) {
-                let t = lines[i].trim();
-                let rest = t.trim_start_matches('#').trim_start();
-                items.push(vec![DocBlock::Paragraph {
-                    spans: parse_wiki_inlines(rest),
-                }]);
-                i += 1;
-            }
-            blocks.push(DocBlock::OrderedList { start: 1, items });
-            continue;
-        }
-
-        // Media line: !file.png! or !file.png|alt=foo!
-        if trimmed.starts_with('!')
-            && trimmed.ends_with('!')
-            && !trimmed.ends_with("\\!")
-            && trimmed.len() > 2
-            && !trimmed[1..trimmed.len() - 1].contains('\n')
-            && !trimmed[1..trimmed.len() - 1].contains(' ')
-        {
-            let inner = &trimmed[1..trimmed.len() - 1];
-            let filename = inner.split('|').next().unwrap_or(inner).trim().to_string();
-            blocks.push(DocBlock::Media {
-                id_or_filename: filename,
-                alt: None,
-                url: None,
-            });
-            i += 1;
-            continue;
-        }
-
-        // Paragraph: collect contiguous normal lines
-        let mut para_lines = Vec::new();
-        while i < lines.len() {
-            let t = lines[i].trim();
-            if t.is_empty()
-                || t == "----"
-                || parse_wiki_heading(t).is_some()
-                || t.starts_with("{code")
-                || t.starts_with("{noformat")
-                || t.starts_with("{quote}")
-                || t.starts_with("bq. ")
-                || parse_wiki_panel_open(t).is_some()
-                || t.starts_with("||")
-                || (t.starts_with('|') && t.ends_with('|'))
-                || is_wiki_bullet_line(t)
-                || is_wiki_ordered_line(t)
-            {
-                break;
-            }
-            para_lines.push(t);
-            i += 1;
-        }
-        let joined = para_lines.join(" ");
-        blocks.push(DocBlock::Paragraph {
-            spans: parse_wiki_inlines(&joined),
-        });
+        blocks.push(parse_wiki_paragraph(&lines, &mut i));
     }
 
     blocks
+}
+
+fn try_parse_wiki_code_block(lines: &[&str], i: &mut usize, trimmed: &str) -> Option<DocBlock> {
+    if !(trimmed.starts_with("{code") || trimmed.starts_with("{noformat")) {
+        return None;
+    }
+    let is_noformat = trimmed.starts_with("{noformat");
+    let end_tag = if is_noformat { "{noformat}" } else { "{code}" };
+    let close_brace = trimmed.find('}')?;
+    let header = &trimmed[1..close_brace];
+    let language = if is_noformat {
+        None
+    } else {
+        extract_wiki_code_lang(header)
+    };
+    let after_open = &trimmed[close_brace + 1..];
+    if let Some(end_pos) = after_open.find(end_tag) {
+        *i += 1;
+        return Some(DocBlock::CodeBlock {
+            language,
+            code: after_open[..end_pos].trim().to_string(),
+        });
+    }
+    let mut code_lines = Vec::new();
+    if !after_open.is_empty() {
+        code_lines.push(after_open.to_string());
+    }
+    *i += 1;
+    collect_until_end_tag(lines, i, end_tag, &mut code_lines);
+    Some(DocBlock::CodeBlock {
+        language,
+        code: code_lines.join("\n"),
+    })
+}
+
+fn try_parse_wiki_panel(lines: &[&str], i: &mut usize, trimmed: &str) -> Option<DocBlock> {
+    let (kind, title, open_tag, after_open) = parse_wiki_panel_open(trimmed)?;
+    let end_tag = format!("{{{open_tag}}}");
+    if let Some(pos) = after_open.find(&end_tag) {
+        let inner = &after_open[..pos];
+        *i += 1;
+        return Some(DocBlock::Panel {
+            kind,
+            title,
+            blocks: parse_jira_wiki(inner),
+        });
+    }
+    let mut inner_lines = Vec::new();
+    if !after_open.trim().is_empty() {
+        inner_lines.push(after_open.to_string());
+    }
+    *i += 1;
+    collect_until_end_tag(lines, i, &end_tag, &mut inner_lines);
+    Some(DocBlock::Panel {
+        kind,
+        title,
+        blocks: parse_jira_wiki(&inner_lines.join("\n")),
+    })
+}
+
+fn try_parse_wiki_quote(lines: &[&str], i: &mut usize, trimmed: &str) -> Option<DocBlock> {
+    // {quote}...{quote}
+    if let Some(after_open) = trimmed.strip_prefix("{quote}") {
+        if let Some(pos) = after_open.find("{quote}") {
+            *i += 1;
+            return Some(DocBlock::Blockquote {
+                blocks: parse_jira_wiki(&after_open[..pos]),
+            });
+        }
+        let mut inner_lines = Vec::new();
+        if !after_open.trim().is_empty() {
+            inner_lines.push(after_open.to_string());
+        }
+        *i += 1;
+        collect_until_end_tag(lines, i, "{quote}", &mut inner_lines);
+        return Some(DocBlock::Blockquote {
+            blocks: parse_jira_wiki(&inner_lines.join("\n")),
+        });
+    }
+
+    // bq. single line quote
+    if let Some(rest) = trimmed.strip_prefix("bq. ") {
+        *i += 1;
+        return Some(DocBlock::Blockquote {
+            blocks: vec![DocBlock::Paragraph {
+                spans: parse_wiki_inlines(rest),
+            }],
+        });
+    }
+
+    None
+}
+
+fn collect_until_end_tag(lines: &[&str], i: &mut usize, end_tag: &str, out: &mut Vec<String>) {
+    while *i < lines.len() {
+        let cur = lines[*i];
+        if let Some(pos) = cur.find(end_tag) {
+            let tail = cur[..pos].trim_end();
+            if !tail.is_empty() {
+                out.push(tail.to_string());
+            }
+            *i += 1;
+            break;
+        }
+        out.push(cur.to_string());
+        *i += 1;
+    }
+}
+
+fn try_parse_wiki_table(lines: &[&str], i: &mut usize, trimmed: &str) -> Option<DocBlock> {
+    if !(trimmed.starts_with("||") || (trimmed.starts_with('|') && trimmed.ends_with('|'))) {
+        return None;
+    }
+    let mut headers: Vec<Vec<InlineNode>> = Vec::new();
+    let mut rows: Vec<Vec<Vec<InlineNode>>> = Vec::new();
+    while *i < lines.len() {
+        let t = lines[*i].trim();
+        if t.starts_with("||") {
+            let cells = split_wiki_table_cells(t, "||");
+            let parsed: Vec<Vec<InlineNode>> =
+                cells.into_iter().map(|c| parse_wiki_inlines(&c)).collect();
+            if headers.is_empty() && rows.is_empty() {
+                headers = parsed;
+            } else {
+                rows.push(parsed);
+            }
+            *i += 1;
+        } else if t.starts_with('|') {
+            let cells = split_wiki_table_cells(t, "|");
+            let parsed: Vec<Vec<InlineNode>> =
+                cells.into_iter().map(|c| parse_wiki_inlines(&c)).collect();
+            rows.push(parsed);
+            *i += 1;
+        } else {
+            break;
+        }
+    }
+    Some(DocBlock::Table { headers, rows })
+}
+
+fn try_parse_wiki_list(lines: &[&str], i: &mut usize, trimmed: &str) -> Option<DocBlock> {
+    if is_wiki_bullet_line(trimmed) {
+        let mut items = Vec::new();
+        while *i < lines.len() && is_wiki_bullet_line(lines[*i].trim()) {
+            let t = lines[*i].trim();
+            let rest = t.trim_start_matches('*').trim_start();
+            items.push(vec![DocBlock::Paragraph {
+                spans: parse_wiki_inlines(rest),
+            }]);
+            *i += 1;
+        }
+        return Some(DocBlock::BulletList { items });
+    }
+    if is_wiki_ordered_line(trimmed) {
+        let mut items = Vec::new();
+        while *i < lines.len() && is_wiki_ordered_line(lines[*i].trim()) {
+            let t = lines[*i].trim();
+            let rest = t.trim_start_matches('#').trim_start();
+            items.push(vec![DocBlock::Paragraph {
+                spans: parse_wiki_inlines(rest),
+            }]);
+            *i += 1;
+        }
+        return Some(DocBlock::OrderedList { start: 1, items });
+    }
+    None
+}
+
+fn try_parse_wiki_media(i: &mut usize, trimmed: &str) -> Option<DocBlock> {
+    if trimmed.starts_with('!')
+        && trimmed.ends_with('!')
+        && !trimmed.ends_with("\\!")
+        && trimmed.len() > 2
+        && !trimmed[1..trimmed.len() - 1].contains('\n')
+        && !trimmed[1..trimmed.len() - 1].contains(' ')
+    {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        let filename = inner.split('|').next().unwrap_or(inner).trim().to_string();
+        *i += 1;
+        return Some(DocBlock::Media {
+            id_or_filename: filename,
+            alt: None,
+            url: None,
+        });
+    }
+    None
+}
+
+fn parse_wiki_paragraph(lines: &[&str], i: &mut usize) -> DocBlock {
+    let mut para_lines = Vec::new();
+    while *i < lines.len() {
+        let t = lines[*i].trim();
+        if t.is_empty()
+            || t == "----"
+            || parse_wiki_heading(t).is_some()
+            || t.starts_with("{code")
+            || t.starts_with("{noformat")
+            || t.starts_with("{quote}")
+            || t.starts_with("bq. ")
+            || parse_wiki_panel_open(t).is_some()
+            || t.starts_with("||")
+            || (t.starts_with('|') && t.ends_with('|'))
+            || is_wiki_bullet_line(t)
+            || is_wiki_ordered_line(t)
+        {
+            break;
+        }
+        para_lines.push(t);
+        *i += 1;
+    }
+    let joined = para_lines.join(" ");
+    DocBlock::Paragraph {
+        spans: parse_wiki_inlines(&joined),
+    }
 }
 
 fn parse_wiki_heading(trimmed: &str) -> Option<(u8, &str)> {
