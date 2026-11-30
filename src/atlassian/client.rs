@@ -313,126 +313,62 @@ impl IdentityProbe {
     }
 }
 
-/// Environment variables that may name extra trusted root CA bundles.
-/// Every variable that is set is loaded (not only the first one).
-pub(crate) const EXTRA_CA_ENV_VARS: [&str; 3] = [
-    "ATLASSIAN_EXTRA_CA_PEM",
-    "SSL_CERT_FILE",
-    "NODE_EXTRA_CA_CERTS",
-];
+/// Primary Atlassian extra CA bundle environment variable (file path or inline PEM).
+pub(crate) const EXTRA_CA_ENV: &str = "ATLASSIAN_EXTRA_CA_PEM";
+const USER_AGENT: &str = concat!("atlassian-cli/", env!("CARGO_PKG_VERSION"));
+
+pub(crate) fn extra_ca_config() -> bitefoundry_runtime::tls::ExtraCaConfig {
+    bitefoundry_runtime::tls::ExtraCaConfig::new(EXTRA_CA_ENV).with_user_agent(USER_AGENT)
+}
 
 /// One extra-CA source and what loading it produced. Never carries certificate contents.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ExtraCaSource {
-    pub env: &'static str,
+    pub env: String,
     /// File path, or "<inline PEM>" when the variable holds the PEM text itself.
     pub path: String,
     pub certificates: usize,
     pub error: Option<String>,
 }
 
-impl ExtraCaSource {
-    fn warning(&self) -> Option<String> {
-        self.error.as_ref().map(|err| {
-            format!(
-                "ignoring extra CA bundle from {} ({}): {err}",
-                self.env, self.path
-            )
-        })
-    }
-}
-
-/// Loads extra root certificates named by [EXTRA_CA_ENV_VARS] through "lookup".
-/// A missing or unparseable source is reported in the returned sources, never as a failure.
-pub(crate) fn load_extra_ca_sources(
-    lookup: impl Fn(&str) -> Option<String>,
-) -> (Vec<reqwest::Certificate>, Vec<ExtraCaSource>) {
-    let mut certs = Vec::new();
-    let mut sources = Vec::new();
-    for env in EXTRA_CA_ENV_VARS {
-        let Some(raw) = lookup(env)
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-        else {
-            continue;
-        };
-        // Only ATLASSIAN_EXTRA_CA_PEM may hold the PEM text itself; the other two are paths.
-        let inline = env == "ATLASSIAN_EXTRA_CA_PEM" && raw.starts_with("-----BEGIN");
-        let (path, bytes) = if inline {
-            (
-                "<inline PEM>".to_string(),
-                Ok(raw.replace("\\n", "\n").into_bytes()),
-            )
+impl From<bitefoundry_runtime::tls::CaReport> for ExtraCaSource {
+    fn from(report: bitefoundry_runtime::tls::CaReport) -> Self {
+        let path = if report.source == "inline PEM" {
+            "<inline PEM>".to_string()
         } else {
-            let read = std::fs::read(&raw).map_err(|e| format!("cannot read file: {e}"));
-            (raw, read)
+            report.source
         };
-        let parsed = bytes.and_then(|b| {
-            reqwest::Certificate::from_pem_bundle(&b).map_err(|e| format!("cannot parse PEM: {e}"))
-        });
-        match parsed {
-            Ok(list) if list.is_empty() => sources.push(ExtraCaSource {
-                env,
-                path,
-                certificates: 0,
-                error: Some("no PEM certificates found".to_string()),
-            }),
-            Ok(list) => {
-                sources.push(ExtraCaSource {
-                    env,
-                    path,
-                    certificates: list.len(),
-                    error: None,
-                });
-                certs.extend(list);
-            }
-            Err(error) => sources.push(ExtraCaSource {
-                env,
-                path,
-                certificates: 0,
-                error: Some(error),
-            }),
+        let error = if report.loaded_certs == 0 && !report.warnings.is_empty() {
+            Some(report.warnings.join("; "))
+        } else {
+            None
+        };
+        Self {
+            env: report.env_var,
+            path,
+            certificates: report.loaded_certs,
+            error,
         }
     }
-    (certs, sources)
 }
 
-/// Extra-CA sources from the process environment (for "atlassian doctor").
+/// Extra-CA sources from the process environment (for "atlassian doctor"), backed by
+/// [`bitefoundry_runtime::tls`].
 pub(crate) fn extra_ca_sources() -> Vec<ExtraCaSource> {
-    load_extra_ca_sources(|name| std::env::var(name).ok()).1
-}
-
-fn extra_ca_certificates_with(
-    lookup: impl Fn(&str) -> Option<String>,
-) -> (Vec<reqwest::Certificate>, Vec<String>) {
-    let (certs, sources) = load_extra_ca_sources(lookup);
-    let warnings = sources.iter().filter_map(ExtraCaSource::warning).collect();
-    (certs, warnings)
-}
-
-/// Extra root certificates from ATLASSIAN_EXTRA_CA_PEM, SSL_CERT_FILE and NODE_EXTRA_CA_CERTS,
-/// plus one warning per source that could not be used.
-fn extra_ca_certificates() -> (Vec<reqwest::Certificate>, Vec<String>) {
-    extra_ca_certificates_with(|name| std::env::var(name).ok())
-}
-
-/// Prints TLS trust-store warnings once per process, to stderr only (stdout carries
-/// JSON and the MCP stdio protocol).
-fn warn_tls_once(warnings: &[String]) {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    if warnings.is_empty() {
-        return;
+    match bitefoundry_runtime::tls::inspect_extra_cas(&extra_ca_config()) {
+        Ok(reports) => reports.into_iter().map(ExtraCaSource::from).collect(),
+        Err(err) => vec![ExtraCaSource {
+            env: EXTRA_CA_ENV.to_string(),
+            path: std::env::var(EXTRA_CA_ENV).unwrap_or_default(),
+            certificates: 0,
+            error: Some(format!("{err:#}")),
+        }],
     }
-    ONCE.call_once(|| {
-        for warning in warnings {
-            eprintln!("warning: {warning}");
-        }
-    });
 }
 
 fn base_http_client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
-        .user_agent(format!("atlassian-cli/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(15))
         .tcp_nodelay(true)
@@ -441,85 +377,33 @@ fn base_http_client_builder() -> reqwest::ClientBuilder {
         .tcp_keepalive(Duration::from_secs(60))
 }
 
-/// The one place HTTP clients are configured: user agent, 30 s timeout, the OS trust store
-/// plus bundled Mozilla roots (reqwest features), and any extra corporate root CAs.
-pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
-    let (certs, warnings) = extra_ca_certificates();
-    warn_tls_once(&warnings);
-    let mut builder = base_http_client_builder();
-    for cert in certs {
-        builder = builder.add_root_certificate(cert);
-    }
-    builder
-}
-
-/// Builds a client from [http_client_builder] after "customize". If the extra CA
-/// certificates are rejected at build time, falls back to the OS and bundled roots
-/// instead of leaving the user without any client.
+/// Builds a `reqwest::Client` trusting OS roots, bundled Mozilla roots, and extra corporate
+/// root CAs configured via `ATLASSIAN_EXTRA_CA_PEM`, `SSL_CERT_FILE`, and `NODE_EXTRA_CA_CERTS`.
 pub(crate) fn build_http_client(
     customize: impl Fn(reqwest::ClientBuilder) -> reqwest::ClientBuilder,
-) -> reqwest::Result<reqwest::Client> {
-    match customize(http_client_builder()).build() {
-        Ok(client) => Ok(client),
-        Err(err) => {
-            if extra_ca_certificates().0.is_empty() {
-                return Err(err);
-            }
-            static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| {
-                eprintln!(
-                    "warning: extra CA certificates were rejected ({err}); continuing with the OS and bundled trust roots only"
-                );
-            });
-            customize(base_http_client_builder()).build()
-        }
-    }
+) -> Result<reqwest::Client> {
+    let builder = bitefoundry_runtime::tls::apply_extra_ca_to_builder(
+        base_http_client_builder(),
+        &extra_ca_config(),
+    )?;
+    customize(builder)
+        .build()
+        .context("Failed to initialize HTTP client")
 }
 
 fn build_shared_http_client() -> Result<reqwest::Client> {
-    build_http_client(|builder| builder).context("Failed to initialize HTTP client")
+    build_http_client(|builder| builder)
 }
 
-fn error_chain_text(err: &(dyn std::error::Error + 'static)) -> String {
-    let mut text = err.to_string();
-    let mut source = err.source();
-    while let Some(inner) = source {
-        text.push_str(": ");
-        text.push_str(&inner.to_string());
-        source = inner.source();
-    }
-    text
-}
-
-/// Turns a TLS trust failure into an actionable message. "chain" is the rendered error
-/// chain: reqwest does not expose the rustls error type through a stable API, so this
-/// matches on text deliberately.
-pub(crate) fn tls_recovery_hint(chain: &str, host: &str) -> Option<String> {
-    let lower = chain.to_ascii_lowercase();
-    let reason = if lower.contains("unknownissuer") || lower.contains("unknown issuer") {
-        "UnknownIssuer"
-    } else if lower.contains("self-signed")
-        || lower.contains("self signed")
-        || lower.contains("unable to get local issuer")
-    {
-        "self-signed or private root"
-    } else if lower.contains("invalid peer certificate") {
-        "invalid peer certificate"
-    } else {
-        return None;
-    };
-    Some(format!(
-        "TLS certificate for {host} is not trusted ({reason}). If your company uses its own root CA, set ATLASSIAN_EXTRA_CA_PEM=<path to PEM bundle> (SSL_CERT_FILE and NODE_EXTRA_CA_CERTS are also honoured), then run \"atlassian doctor --probe\"."
-    ))
+/// Recovery hint when `err` failed because the server certificate's issuer is unknown.
+pub(crate) fn tls_trust_hint(err: &(dyn std::error::Error + 'static)) -> Option<String> {
+    bitefoundry_runtime::tls::is_unknown_issuer(err)
+        .then(|| bitefoundry_runtime::tls::tls_trust_hint(EXTRA_CA_ENV))
 }
 
 /// Wraps a transport error, adding the TLS recovery hint when the chain shows a trust failure.
 fn send_error(err: reqwest::Error) -> anyhow::Error {
-    let host = err
-        .url()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_else(|| "the server".to_string());
-    let hint = tls_recovery_hint(&error_chain_text(&err), &host);
+    let hint = tls_trust_hint(&err);
     let err = anyhow::Error::new(err);
     match hint {
         Some(hint) => err.context(format!("Failed to send Atlassian API request: {hint}")),
@@ -2743,102 +2627,124 @@ AiA+cNCCx29pol4ocp9J/G0R/45YiLiv6VdSopzRWi3hcw==\n\
         std::fs::write(&path, TEST_ROOT_CA_BUNDLE).unwrap();
         let path = path.display().to_string();
 
+        let cfg = extra_ca_config();
         let pairs = [("ATLASSIAN_EXTRA_CA_PEM", path.clone())];
-        let (certs, warnings) = extra_ca_certificates_with(env_lookup(&pairs));
-        assert_eq!(certs.len(), 2);
-        assert!(warnings.is_empty(), "{warnings:?}");
+        let (builder, reports) =
+            bitefoundry_runtime::tls::client_builder_with(&cfg, env_lookup(&pairs)).unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].loaded_certs, 2);
+        assert!(reports[0].warnings.is_empty(), "{:?}", reports[0].warnings);
+        builder.build().expect("client with extra roots");
 
-        // Every variable that is set is loaded, not only the first one.
+        // Distinct files across all three variables are loaded in precedence order.
+        let path2 = dir.path().join("ssl-roots.pem");
+        let path3 = dir.path().join("node-roots.pem");
+        std::fs::write(&path2, TEST_ROOT_CA_BUNDLE).unwrap();
+        std::fs::write(&path3, TEST_ROOT_CA_BUNDLE).unwrap();
         let pairs = [
             ("ATLASSIAN_EXTRA_CA_PEM", path.clone()),
-            ("SSL_CERT_FILE", path.clone()),
-            ("NODE_EXTRA_CA_CERTS", path.clone()),
+            ("SSL_CERT_FILE", path2.display().to_string()),
+            ("NODE_EXTRA_CA_CERTS", path3.display().to_string()),
         ];
-        let (certs, sources) = load_extra_ca_sources(env_lookup(&pairs));
-        assert_eq!(certs.len(), 6);
+        let loaded =
+            bitefoundry_runtime::tls::load_extra_cas_with(&cfg, env_lookup(&pairs)).unwrap();
+        assert_eq!(loaded.cert_count(), 6);
         assert_eq!(
-            sources.iter().map(|s| s.env).collect::<Vec<_>>(),
+            loaded
+                .reports
+                .iter()
+                .map(|r| r.env_var.as_str())
+                .collect::<Vec<_>>(),
             vec![
                 "ATLASSIAN_EXTRA_CA_PEM",
                 "SSL_CERT_FILE",
                 "NODE_EXTRA_CA_CERTS"
             ]
         );
-        assert!(sources
+        assert!(loaded
+            .reports
             .iter()
-            .all(|s| s.certificates == 2 && s.error.is_none() && s.path == path));
-
-        // The loaded roots are accepted by the TLS backend.
-        let mut builder = base_http_client_builder();
-        for cert in certs {
-            builder = builder.add_root_certificate(cert);
-        }
-        builder.build().expect("client with extra roots");
+            .all(|r| r.loaded_certs == 2 && r.warnings.is_empty()));
+        loaded
+            .apply_to_builder(base_http_client_builder())
+            .unwrap()
+            .build()
+            .expect("client with extra roots");
     }
 
     #[test]
     fn extra_ca_accepts_inline_pem() {
+        let cfg = extra_ca_config();
         let pairs = [("ATLASSIAN_EXTRA_CA_PEM", TEST_ROOT_CA_BUNDLE.to_string())];
-        let (certs, sources) = load_extra_ca_sources(env_lookup(&pairs));
-        assert_eq!(certs.len(), 2);
-        assert_eq!(sources[0].path, "<inline PEM>");
-        assert!(sources[0].error.is_none());
+        let (builder, reports) =
+            bitefoundry_runtime::tls::client_builder_with(&cfg, env_lookup(&pairs)).unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].loaded_certs, 2);
+        assert_eq!(reports[0].source, "inline PEM");
+        let mapped = ExtraCaSource::from(reports[0].clone());
+        assert_eq!(mapped.path, "<inline PEM>");
+        assert!(mapped.error.is_none());
+        builder.build().unwrap();
 
         // Inline text is only accepted in ATLASSIAN_EXTRA_CA_PEM; the others are file paths.
         let pairs = [("SSL_CERT_FILE", TEST_ROOT_CA_BUNDLE.to_string())];
-        let (certs, warnings) = extra_ca_certificates_with(env_lookup(&pairs));
-        assert!(certs.is_empty());
-        assert_eq!(warnings.len(), 1);
+        let loaded =
+            bitefoundry_runtime::tls::load_extra_cas_with(&cfg, env_lookup(&pairs)).unwrap();
+        assert!(loaded.is_empty());
+        assert_eq!(loaded.warnings.len(), 1);
     }
 
     #[test]
-    fn extra_ca_missing_file_warns_and_continues() {
+    fn extra_ca_required_var_errors_while_shared_vars_warn_and_continue() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("does-not-exist.pem").display().to_string();
         let garbage = dir.path().join("garbage.pem");
         std::fs::write(&garbage, "this is not a certificate").unwrap();
+        let cfg = extra_ca_config();
 
+        // Explicit ATLASSIAN_EXTRA_CA_PEM errors loudly naming the variable and path.
         let pairs = [("ATLASSIAN_EXTRA_CA_PEM", missing.clone())];
-        let (certs, warnings) = extra_ca_certificates_with(env_lookup(&pairs));
-        assert!(certs.is_empty());
-        assert_eq!(warnings.len(), 1);
+        let err =
+            bitefoundry_runtime::tls::load_extra_cas_with(&cfg, env_lookup(&pairs)).unwrap_err();
+        let msg = format!("{err:#}");
         assert!(
-            warnings[0].contains("ATLASSIAN_EXTRA_CA_PEM"),
-            "{warnings:?}"
+            msg.contains("ATLASSIAN_EXTRA_CA_PEM") && msg.contains(&missing),
+            "{msg}"
         );
-        assert!(warnings[0].contains(&missing), "{warnings:?}");
 
+        // Shared ambient variables warn and do not fail client construction.
         let pairs = [("NODE_EXTRA_CA_CERTS", garbage.display().to_string())];
-        let (certs, warnings) = extra_ca_certificates_with(env_lookup(&pairs));
-        assert!(certs.is_empty());
-        assert_eq!(warnings.len(), 1);
+        let loaded =
+            bitefoundry_runtime::tls::load_extra_cas_with(&cfg, env_lookup(&pairs)).unwrap();
+        assert!(loaded.is_empty());
+        assert_eq!(loaded.warnings.len(), 1);
 
         // Unset or blank variables are not sources at all.
         let pairs = [("SSL_CERT_FILE", "   ".to_string())];
-        let (certs, sources) = load_extra_ca_sources(env_lookup(&pairs));
-        assert!(certs.is_empty() && sources.is_empty());
+        let loaded =
+            bitefoundry_runtime::tls::load_extra_cas_with(&cfg, env_lookup(&pairs)).unwrap();
+        assert!(loaded.is_empty() && loaded.reports.is_empty());
 
-        // A bad extra bundle never prevents building a client.
         build_http_client(|builder| builder).expect("client still builds");
     }
 
     #[test]
-    fn tls_recovery_hint_matches_unknown_issuer_chain() {
-        let err = anyhow!("invalid peer certificate: UnknownIssuer")
-            .context("client error (Connect)")
-            .context("error sending request for url (https://jira.corp.example/rest/api/2/myself)");
-        let chain = format!("{err:#}");
-        let hint = tls_recovery_hint(&chain, "jira.corp.example").expect("hint");
-        assert!(hint.contains("jira.corp.example"));
-        assert!(hint.contains("UnknownIssuer"));
+    fn tls_trust_hint_matches_unknown_issuer_only() {
+        let tls_err = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
+        let io_err = std::io::Error::new(std::io::ErrorKind::InvalidData, tls_err);
+        let hint = tls_trust_hint(&io_err).expect("unknown issuer gets hint");
+        assert!(hint.starts_with(bitefoundry_runtime::tls::TLS_UNTRUSTED_MARKER));
         assert!(hint.contains("ATLASSIAN_EXTRA_CA_PEM"));
         assert!(hint.contains("SSL_CERT_FILE"));
         assert!(hint.contains("NODE_EXTRA_CA_CERTS"));
-        assert!(hint.contains("atlassian doctor --probe"));
 
-        assert!(tls_recovery_hint("self-signed certificate in certificate chain", "h").is_some());
-        assert!(tls_recovery_hint("connection refused", "h").is_none());
-        assert!(tls_recovery_hint("operation timed out", "h").is_none());
+        let expired = std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            rustls::Error::InvalidCertificate(rustls::CertificateError::Expired),
+        );
+        assert!(tls_trust_hint(&expired).is_none());
+        let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+        assert!(tls_trust_hint(&refused).is_none());
     }
 
     fn dc_site(id: &str, site_url: &str, confluence_url: &str) -> SiteProfile {

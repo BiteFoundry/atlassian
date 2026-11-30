@@ -387,6 +387,9 @@ pub enum SharedCommand {
         /// Require "Authorization: Bearer <TOKEN>" (mandatory unless --bind is a loopback address)
         #[arg(long)]
         token: Option<String>,
+        /// Run a loopback server without a bearer token instead of generating one for the session
+        #[arg(long = "allow-keyless", conflicts_with = "token")]
+        allow_keyless: bool,
         /// Browser origin allowed to call the API cross-origin, e.g. http://localhost:5173 (repeatable; default: none)
         #[arg(long = "cors-origin", value_name = "ORIGIN")]
         cors_origin: Vec<String>,

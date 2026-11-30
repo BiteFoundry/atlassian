@@ -1,9 +1,18 @@
+//! Per-site, per-endpoint circuit breakers and sync error classification, backed by
+//! [`bitefoundry_runtime::sync`].
+
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
+pub use bitefoundry_runtime::sync::parse_retry_after_secs;
+use bitefoundry_runtime::sync::{
+    CircuitBreakerConfig, CircuitState as SharedCircuitState,
+    EndpointCircuitBreaker as SharedCircuitBreaker, ErrorBackoffState,
+    DEFAULT_MAX_ERROR_BACKOFF_MS, DEFAULT_MAX_RETRY_AFTER_SECS, DEFAULT_MIN_RETRY_AFTER_SECS,
+};
 use rand::Rng;
 use reqwest::StatusCode;
 
@@ -16,9 +25,9 @@ pub(super) const FORBIDDEN_COOLDOWN_SECS: u64 = 300;
 const NOT_FOUND_COOLDOWN_SECS: u64 = 300;
 const RATE_LIMIT_BASE_COOLDOWN_SECS: u64 = 30;
 const TRANSIENT_BASE_BACKOFF_MS: u64 = 15_000;
-const MAX_ERROR_BACKOFF_MS: u64 = 300_000;
-const MIN_RETRY_AFTER_SECS: u64 = 5;
-pub(super) const MAX_RETRY_AFTER_SECS: u64 = 300;
+const MAX_ERROR_BACKOFF_MS: u64 = DEFAULT_MAX_ERROR_BACKOFF_MS;
+const MIN_RETRY_AFTER_SECS: u64 = DEFAULT_MIN_RETRY_AFTER_SECS;
+pub(super) const MAX_RETRY_AFTER_SECS: u64 = DEFAULT_MAX_RETRY_AFTER_SECS;
 
 /// Synced API domains tracked by independent circuit breakers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -91,21 +100,6 @@ pub struct CircuitTripResult {
     pub reason: CircuitOpenReason,
 }
 
-/// Parses an optional `Retry-After` duration in seconds from an error message string.
-pub fn parse_retry_after_secs(text: &str) -> Option<u64> {
-    let lower = text.to_ascii_lowercase();
-    for needle in ["retry-after:", "retry-after=", "retry after "] {
-        if let Some(idx) = lower.find(needle) {
-            let rest = lower[idx + needle.len()..].trim_start();
-            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if let Ok(secs) = digits.parse::<u64>() {
-                return Some(secs);
-            }
-        }
-    }
-    None
-}
-
 /// Classifies an `anyhow::Error` from `AtlassianClient` into a structured `SyncErrorKind`.
 pub fn classify_sync_error(err: &anyhow::Error) -> SyncErrorKind {
     let full_msg = format!("{err:#}");
@@ -166,35 +160,37 @@ pub fn classify_sync_error(err: &anyhow::Error) -> SyncErrorKind {
     SyncErrorKind::Transient
 }
 
-/// Computes exponential backoff in milliseconds with bounded jitter.
+/// Computes exponential backoff in milliseconds with bounded jitter via
+/// [`bitefoundry_runtime::sync::ErrorBackoffState`].
 pub fn compute_backoff_ms(base_ms: u64, failures: u32, jitter_factor: f64) -> u64 {
-    let shift = failures.saturating_sub(1).min(6);
-    let raw_ms = base_ms
-        .max(1)
-        .saturating_mul(1u64 << shift)
-        .min(MAX_ERROR_BACKOFF_MS);
-    let jittered = (raw_ms as f64 * jitter_factor).round() as u64;
-    jittered.clamp(1, MAX_ERROR_BACKOFF_MS)
+    ErrorBackoffState::compute_backoff_ms_capped(
+        base_ms,
+        MAX_ERROR_BACKOFF_MS,
+        failures.saturating_sub(1),
+        jitter_factor,
+    )
 }
 
-/// Per-endpoint circuit breaker with cooldown timers and half-open probe transitions.
+/// Per-endpoint circuit breaker with cooldown timers and half-open probe transitions,
+/// backed by [`bitefoundry_runtime::sync::EndpointCircuitBreaker`].
 #[derive(Debug, Clone)]
 pub struct EndpointCircuitBreaker {
     endpoint: SyncEndpoint,
-    consecutive_failures: u32,
+    inner: SharedCircuitBreaker<()>,
     open_reason: Option<CircuitOpenReason>,
-    cooldown_until: Option<Instant>,
-    half_open_probe_active: bool,
 }
 
 impl EndpointCircuitBreaker {
     pub fn new(endpoint: SyncEndpoint) -> Self {
+        let cfg = CircuitBreakerConfig::new(
+            1,
+            Duration::from_millis(TRANSIENT_BASE_BACKOFF_MS),
+            Duration::from_millis(MAX_ERROR_BACKOFF_MS),
+        );
         Self {
             endpoint,
-            consecutive_failures: 0,
+            inner: SharedCircuitBreaker::new(cfg),
             open_reason: None,
-            cooldown_until: None,
-            half_open_probe_active: false,
         }
     }
 
@@ -203,52 +199,39 @@ impl EndpointCircuitBreaker {
     }
 
     pub fn consecutive_failures(&self) -> u32 {
-        self.consecutive_failures
+        self.inner.consecutive_failures(&())
     }
 
     /// Evaluates the current circuit state at `now` without mutating internal state.
     pub fn state_at(&self, now: Instant) -> CircuitState {
-        match (self.open_reason, self.cooldown_until) {
-            (Some(reason), Some(until)) if now < until => CircuitState::Open {
-                reason,
-                cooldown_until: until,
+        match self.inner.state_at(&(), now) {
+            SharedCircuitState::Closed => CircuitState::Closed,
+            SharedCircuitState::HalfOpen => CircuitState::HalfOpen,
+            SharedCircuitState::Open { cooldown_until } => CircuitState::Open {
+                reason: self
+                    .open_reason
+                    .unwrap_or(CircuitOpenReason::TransientBackoff),
+                cooldown_until,
             },
-            (Some(_), Some(_)) => CircuitState::HalfOpen,
-            _ => CircuitState::Closed,
         }
     }
 
     /// Returns remaining cooldown duration if the breaker is currently open at `now`.
     pub fn remaining_cooldown(&self, now: Instant) -> Option<Duration> {
-        match self.state_at(now) {
-            CircuitState::Open { cooldown_until, .. } => {
-                Some(cooldown_until.saturating_duration_since(now))
-            }
-            _ => None,
-        }
+        self.inner.remaining_cooldown(&(), now)
     }
 
     /// Checks whether a request is allowed at `now`.
     /// When cooldown expires, transitions into a single half-open probe attempt.
     pub fn should_allow(&mut self, now: Instant) -> bool {
-        match self.state_at(now) {
-            CircuitState::Closed => true,
-            CircuitState::Open { .. } => false,
-            CircuitState::HalfOpen => {
-                self.half_open_probe_active = true;
-                true
-            }
-        }
+        self.inner.should_allow(&(), now)
     }
 
     /// Records a successful call, closing the circuit and clearing failure counters.
     /// Returns `true` if the circuit recovered from an open/half-open/failing state.
     pub fn record_success(&mut self) -> bool {
-        let was_tripped = self.open_reason.is_some() || self.consecutive_failures > 0;
-        self.consecutive_failures = 0;
+        let was_tripped = self.inner.record_success(&()) || self.open_reason.is_some();
         self.open_reason = None;
-        self.cooldown_until = None;
-        self.half_open_probe_active = false;
         was_tripped
     }
 
@@ -265,22 +248,19 @@ impl EndpointCircuitBreaker {
         now: Instant,
         jitter_factor: f64,
     ) -> CircuitTripResult {
-        let was_open = matches!(self.state_at(now), CircuitState::Open { .. });
-        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
-        self.half_open_probe_active = false;
-
-        let (reason, cooldown) = match kind {
+        let next_failures = self.inner.consecutive_failures(&()).saturating_add(1);
+        let (reason, cooldown_override) = match kind {
             SyncErrorKind::Unauthorized401 => (
                 CircuitOpenReason::Unauthorized401,
-                Duration::from_secs(AUTH_EXPIRY_PAUSE_SECS),
+                Some(Duration::from_secs(AUTH_EXPIRY_PAUSE_SECS)),
             ),
             SyncErrorKind::Forbidden403 => (
                 CircuitOpenReason::Forbidden403,
-                Duration::from_secs(FORBIDDEN_COOLDOWN_SECS),
+                Some(Duration::from_secs(FORBIDDEN_COOLDOWN_SECS)),
             ),
             SyncErrorKind::NotFound404 => (
                 CircuitOpenReason::NotFound404,
-                Duration::from_secs(NOT_FOUND_COOLDOWN_SECS),
+                Some(Duration::from_secs(NOT_FOUND_COOLDOWN_SECS)),
             ),
             SyncErrorKind::RateLimited429 { retry_after_secs } => {
                 let cooldown = if let Some(secs) = retry_after_secs {
@@ -288,42 +268,36 @@ impl EndpointCircuitBreaker {
                 } else {
                     let ms = compute_backoff_ms(
                         RATE_LIMIT_BASE_COOLDOWN_SECS * 1000,
-                        self.consecutive_failures,
+                        next_failures,
                         jitter_factor,
                     );
                     Duration::from_millis(ms)
                 };
-                (CircuitOpenReason::RateLimited429, cooldown)
+                (CircuitOpenReason::RateLimited429, Some(cooldown))
             }
             SyncErrorKind::Server5xx | SyncErrorKind::Transient => {
-                let ms = compute_backoff_ms(
-                    TRANSIENT_BASE_BACKOFF_MS,
-                    self.consecutive_failures,
-                    jitter_factor,
-                );
-                (
-                    CircuitOpenReason::TransientBackoff,
-                    Duration::from_millis(ms),
-                )
+                (CircuitOpenReason::TransientBackoff, None)
             }
         };
 
+        let outcome =
+            self.inner
+                .record_failure_with_jitter((), now, jitter_factor, cooldown_override);
         self.open_reason = Some(reason);
-        self.cooldown_until = Some(now + cooldown);
 
         CircuitTripResult {
-            newly_opened: !was_open,
-            cooldown,
+            newly_opened: outcome.newly_opened,
+            cooldown: outcome
+                .cooldown
+                .unwrap_or_else(|| Duration::from_millis(TRANSIENT_BASE_BACKOFF_MS)),
             reason,
         }
     }
 
     /// Resets the breaker immediately (e.g., on explicit user-triggered refresh).
     pub fn reset(&mut self) {
-        self.consecutive_failures = 0;
+        self.inner.reset(&());
         self.open_reason = None;
-        self.cooldown_until = None;
-        self.half_open_probe_active = false;
     }
 }
 

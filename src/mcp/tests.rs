@@ -612,11 +612,12 @@ async fn bootstrap_is_deferred_until_a_valid_current_site_cache_request() {
         ),
     ] {
         let line = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let st = storage.clone();
         assert!(handle_rpc_line_with_bootstrap(
             &cfg,
             &client,
             McpOptions::FULL,
-            |_| Ok(&storage),
+            move |_| Ok(st.clone()),
             &line.to_string(),
             &mut pending,
         )
@@ -637,11 +638,12 @@ async fn bootstrap_is_deferred_until_a_valid_current_site_cache_request() {
         &json!({ "cql": "type = page" }),
     ));
 
+    let st = storage.clone();
     let response = handle_rpc_line_with_bootstrap(
         &cfg,
         &client,
         McpOptions::FULL,
-        |_| Ok(&storage),
+        move |_| Ok(st.clone()),
         r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_projects"}}"#,
         &mut pending,
     )
@@ -1153,11 +1155,12 @@ async fn read_only_mode_exposes_exact_15_tools_and_blocks_all_other_tools_before
         })
         .to_string();
         let mut pending = true;
+        let blocked_name = tool.clone();
         let resp = handle_rpc_line_with_bootstrap(
             &cfg,
             &client,
             McpOptions::READ_ONLY,
-            |_| panic!("storage must not be accessed for blocked tool {tool}"),
+            move |_| panic!("storage must not be accessed for blocked tool {blocked_name}"),
             &call,
             &mut pending,
         )
@@ -1172,8 +1175,8 @@ async fn read_only_mode_exposes_exact_15_tools_and_blocks_all_other_tools_before
         );
     }
 
-    // Unavailable/unknown tool in read-only mode is rejected without touching storage;
-    // full mode keeps reporting "unknown tool".
+    // Unknown tool is rejected with JSON-RPC INVALID_PARAMS without touching storage
+    // in both read-only and full modes.
     let unknown_call = json!({
         "jsonrpc": "2.0",
         "id": 43,
@@ -1192,18 +1195,18 @@ async fn read_only_mode_exposes_exact_15_tools_and_blocks_all_other_tools_before
     )
     .await
     .unwrap();
-    assert_eq!(unknown_ro["result"]["isError"], true);
-    assert!(unknown_ro["result"]["content"][0]["text"]
+    assert_eq!(unknown_ro["error"]["code"], INVALID_PARAMS);
+    assert!(unknown_ro["error"]["message"]
         .as_str()
         .unwrap()
-        .contains("--read-only"));
+        .contains("unknown tool"));
 
     let unknown_full =
         handle_rpc_line_with_options(&cfg, &client, &storage, &unknown_call, McpOptions::FULL)
             .await
             .unwrap();
-    assert_eq!(unknown_full["result"]["isError"], true);
-    assert!(unknown_full["result"]["content"][0]["text"]
+    assert_eq!(unknown_full["error"]["code"], INVALID_PARAMS);
+    assert!(unknown_full["error"]["message"]
         .as_str()
         .unwrap()
         .contains("unknown tool"));

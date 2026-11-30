@@ -1,10 +1,12 @@
-//! MCP tool argument parser (`Args`) and upfront schema/range validation.
+//! MCP tool argument parser (`Args`) and upfront schema/range validation backed by
+//! [`bitefoundry_mcp::Args`].
 
 use std::{
     collections::{BTreeSet, HashMap},
     sync::LazyLock,
 };
 
+use bitefoundry_mcp::{Args as SharedArgs, McpError};
 use serde_json::{Map, Value};
 
 use crate::{
@@ -17,7 +19,7 @@ use crate::{
 };
 
 use super::{
-    catalog::tool_catalog,
+    catalog::tool_defs,
     context::{BodyInputs, ASSIGNEE_REQUIRED},
 };
 
@@ -30,16 +32,22 @@ pub(super) struct McpContext<'a> {
     pub(super) scoped_site: Option<String>,
 }
 
-/// Argument names a tool accepts: the properties of its own input schema in [tool_catalog],
+fn err_msg(err: McpError) -> String {
+    match err {
+        McpError::InvalidParams(msg) => msg,
+        other => other.to_string(),
+    }
+}
+
+/// Argument names a tool accepts: the properties of its own input schema in [`tool_defs`],
 /// the one place they are declared. None for a tool the catalog does not list.
 pub(super) fn allowed_tool_keys(name: &str) -> Option<&'static BTreeSet<String>> {
     static ALLOWED: LazyLock<HashMap<String, BTreeSet<String>>> = LazyLock::new(|| {
-        tool_catalog()
-            .iter()
+        tool_defs()
+            .into_iter()
             .filter_map(|tool| {
-                let name = tool.get("name")?.as_str()?.to_string();
-                let properties = tool.pointer("/inputSchema/properties")?.as_object()?;
-                Some((name, properties.keys().cloned().collect()))
+                let properties = tool.input_schema.pointer("/properties")?.as_object()?;
+                Some((tool.name, properties.keys().cloned().collect()))
             })
             .collect()
     });
@@ -48,12 +56,17 @@ pub(super) fn allowed_tool_keys(name: &str) -> Option<&'static BTreeSet<String>>
 
 /// Validates tool arguments before dispatching to Atlassian API or SQLite storage.
 pub(crate) fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
-    let args = Args::new(arguments);
+    let args = Args::new(arguments)?;
     let _ = args.optional_str("site")?;
     // Every schema says additionalProperties: false: reject an undeclared (often misspelled)
     // argument instead of dropping it silently.
-    if let (Some(allowed), Some(given)) = (allowed_tool_keys(name), arguments.as_object()) {
-        if let Some(key) = given.keys().find(|key| !allowed.contains(key.as_str())) {
+    if let Some(allowed) = allowed_tool_keys(name) {
+        if let Some(key) = args
+            .inner
+            .as_map()
+            .keys()
+            .find(|key| !allowed.contains(key.as_str()))
+        {
             let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
             return Err(format!(
                 "unknown argument '{key}' for {name}; allowed: {}",
@@ -371,60 +384,49 @@ pub(super) fn validate_range(
 
 #[cfg(test)]
 thread_local! {
-    /// Argument names read through [Args::get] while a test records them (Some).
+    /// Argument names read through [`Args`] while a test records them (`Some`).
     pub(super) static ARGS_READ: std::cell::RefCell<Option<BTreeSet<String>>> =
         const { std::cell::RefCell::new(None) };
 }
 
+/// Thin Atlassian wrapper over [`bitefoundry_mcp::Args`] that adds domain-specific extractors
+/// (nullable assignees, body edits, custom fields, worklog seconds) and schema-coverage tracking.
 pub(super) struct Args<'a> {
-    value: &'a Value,
+    inner: SharedArgs<'a>,
 }
 
 impl<'a> Args<'a> {
-    pub(super) fn new(value: &'a Value) -> Self {
-        Self { value }
+    pub(super) fn new(value: &'a Value) -> Result<Self, String> {
+        Ok(Self {
+            inner: SharedArgs::new(value).map_err(err_msg)?,
+        })
     }
 
-    pub(super) fn get(&self, key: &str) -> Result<Option<&'a Value>, String> {
+    #[inline]
+    fn record_read(key: &str) {
         #[cfg(test)]
         ARGS_READ.with(|read| {
             if let Some(keys) = read.borrow_mut().as_mut() {
                 keys.insert(key.to_string());
             }
         });
-        let Some(obj) = self.value.as_object() else {
-            return Err("arguments must be a JSON object".to_string());
-        };
-        Ok(obj.get(key))
+        #[cfg(not(test))]
+        let _ = key;
+    }
+
+    pub(super) fn get(&self, key: &str) -> Result<Option<&'a Value>, String> {
+        Self::record_read(key);
+        Ok(self.inner.get(key))
     }
 
     pub(super) fn required_str(&self, key: &str) -> Result<String, String> {
-        let val = self
-            .get(key)?
-            .ok_or_else(|| format!("missing required argument '{key}'"))?;
-        let raw = val
-            .as_str()
-            .ok_or_else(|| format!("'{key}' must be a string"))?;
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err(format!("'{key}' must not be empty"));
-        }
-        Ok(trimmed.to_string())
+        Self::record_read(key);
+        self.inner.required_str(key).map_err(err_msg)
     }
 
     pub(super) fn optional_str(&self, key: &str) -> Result<Option<String>, String> {
-        match self.get(key)? {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::String(s)) => {
-                let trimmed = s.trim();
-                if trimmed.is_empty() {
-                    Ok(None)
-                } else {
-                    Ok(Some(trimmed.to_string()))
-                }
-            }
-            Some(_) => Err(format!("'{key}' must be a string")),
-        }
+        Self::record_read(key);
+        self.inner.optional_str(key).map_err(err_msg)
     }
 
     pub(super) fn optional_nullable_str(
@@ -447,24 +449,13 @@ impl<'a> Args<'a> {
     }
 
     pub(super) fn required_text(&self, key: &str) -> Result<String, String> {
-        let val = self
-            .get(key)?
-            .ok_or_else(|| format!("missing required argument '{key}'"))?;
-        let raw = val
-            .as_str()
-            .ok_or_else(|| format!("'{key}' must be a string"))?;
-        if raw.trim().is_empty() {
-            return Err(format!("'{key}' must not be empty"));
-        }
-        Ok(raw.to_string())
+        Self::record_read(key);
+        self.inner.required_text(key).map_err(err_msg)
     }
 
     pub(super) fn optional_text(&self, key: &str) -> Result<Option<String>, String> {
-        match self.get(key)? {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::String(s)) => Ok(Some(s.clone())),
-            Some(_) => Err(format!("'{key}' must be a string")),
-        }
+        Self::record_read(key);
+        self.inner.optional_text(key).map_err(err_msg)
     }
 
     fn validate_detail(&self) -> Result<(), String> {
@@ -507,57 +498,27 @@ impl<'a> Args<'a> {
     }
 
     pub(super) fn optional_bool(&self, key: &str) -> Result<Option<bool>, String> {
-        match self.get(key)? {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::Bool(b)) => Ok(Some(*b)),
-            Some(_) => Err(format!("'{key}' must be a boolean")),
-        }
+        Self::record_read(key);
+        self.inner.optional_bool(key).map_err(err_msg)
     }
 
     pub(super) fn required_i64(&self, key: &str) -> Result<i64, String> {
-        let val = self
-            .get(key)?
-            .ok_or_else(|| format!("missing required argument '{key}'"))?;
-        val.as_i64()
-            .ok_or_else(|| format!("'{key}' must be an integer"))
+        self.optional_i64(key)?
+            .ok_or_else(|| format!("missing required argument: '{key}'"))
     }
 
     pub(super) fn optional_i64(&self, key: &str) -> Result<Option<i64>, String> {
-        match self.get(key)? {
-            None | Some(Value::Null) => Ok(None),
-            Some(v) => v
-                .as_i64()
-                .map(Some)
-                .ok_or_else(|| format!("'{key}' must be an integer")),
-        }
+        Self::record_read(key);
+        self.inner.optional_i64(key).map_err(err_msg)
     }
 
     pub(super) fn optional_usize(&self, key: &str) -> Result<Option<usize>, String> {
-        match self.get(key)? {
-            None | Some(Value::Null) => Ok(None),
-            Some(v) => {
-                let n = v
-                    .as_u64()
-                    .ok_or_else(|| format!("'{key}' must be a positive integer"))?;
-                usize::try_from(n)
-                    .map(Some)
-                    .map_err(|_| format!("'{key}' is too large"))
-            }
-        }
+        Self::record_read(key);
+        self.inner.optional_usize(key).map_err(err_msg)
     }
 
     pub(super) fn optional_nonneg_usize(&self, key: &str) -> Result<Option<usize>, String> {
-        match self.get(key)? {
-            None | Some(Value::Null) => Ok(None),
-            Some(v) => {
-                let n = v
-                    .as_u64()
-                    .ok_or_else(|| format!("'{key}' must be a non-negative integer"))?;
-                usize::try_from(n)
-                    .map(Some)
-                    .map_err(|_| format!("'{key}' is too large"))
-            }
-        }
+        self.optional_usize(key)
     }
 
     pub(super) fn optional_str_array(&self, key: &str) -> Result<Vec<String>, String> {
@@ -601,27 +562,14 @@ impl<'a> Args<'a> {
     }
 
     pub(super) fn required_str_array(&self, key: &str) -> Result<Vec<String>, String> {
-        let items = self
-            .get(key)?
-            .and_then(Value::as_array)
-            .filter(|items| !items.is_empty())
-            .ok_or_else(|| format!("'{key}' must be a nonempty array of strings"))?;
-        items
-            .iter()
-            .map(|item| {
-                item.as_str()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_owned)
-                    .ok_or_else(|| format!("'{key}' items must be nonempty strings"))
-            })
-            .collect()
+        Self::record_read(key);
+        self.inner.required_str_array(key).map_err(err_msg)
     }
 
     pub(super) fn require_confirm_true(&self) -> Result<(), String> {
-        match self.get("confirm")? {
-            Some(Value::Bool(true)) => Ok(()),
-            _ => Err("destructive operation requires confirm: true".to_string()),
-        }
+        Self::record_read("confirm");
+        self.inner
+            .required_true("confirm")
+            .map_err(|_| "destructive operation requires confirm: true".to_string())
     }
 }
