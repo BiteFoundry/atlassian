@@ -33,8 +33,6 @@ use crate::{
 #[cfg(test)]
 use args::ARGS_READ;
 #[cfg(test)]
-use catalog::tool_catalog;
-#[cfg(test)]
 #[allow(unused_imports)]
 use context::{
     format_error, refresh_mcp_issue_cache, refresh_mcp_page_cache, resolve_mcp_client,
@@ -43,7 +41,8 @@ use context::{
 
 pub(crate) use args::validate_tool_args;
 use args::{Args, McpContext};
-use catalog::{initialize_result, tool_catalog_for};
+use catalog::initialize_result;
+pub use catalog::{tool_catalog, tool_catalog_for};
 pub(crate) use context::normalize_abs_path;
 use context::{resolve_mcp_site_id, LATEST_PROTOCOL_VERSION, SERVER_NAME};
 pub use context::{McpOptions, READ_ONLY_TOOLS};

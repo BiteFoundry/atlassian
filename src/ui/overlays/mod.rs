@@ -712,6 +712,19 @@ fn build_help_section_lines(
     lines
 }
 
+/// Builds all formatted `?` Help overlay lines from [`crate::ui::action::ATLASSIAN_ACTIONS`].
+pub fn build_help_lines(theme: &Theme) -> Vec<Line<'static>> {
+    let sections = help_sections_from_registry();
+    let mut lines = Vec::new();
+    for (idx, (title, entries)) in sections.iter().enumerate() {
+        if idx > 0 {
+            lines.push(Line::from(""));
+        }
+        lines.extend(build_help_section_lines(idx, title, entries, true, theme));
+    }
+    lines
+}
+
 /// Computes the maximum vertical scroll offset for `Overlay::Help` at the given terminal area.
 pub fn help_max_scroll_for(area: Rect) -> u16 {
     let (rect, wide) = help_modal_rect(area);
@@ -752,7 +765,7 @@ pub fn help_max_scroll_for(area: Rect) -> u16 {
     total_lines.saturating_sub(body_h) as u16
 }
 
-fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &mut UiState, hitmap: &mut HitMap) {
+pub fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &mut UiState, hitmap: &mut HitMap) {
     let max_scroll = help_max_scroll_for(area);
     ui.help_max_scroll = max_scroll;
     let theme = &ui.theme;
