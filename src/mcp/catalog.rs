@@ -37,7 +37,7 @@ pub(super) fn initialize_result(message: &Value, options: McpOptions) -> Value {
 // Tool catalog
 // ---------------------------------------------------------------------------
 
-pub(super) fn tool_catalog_for(options: McpOptions) -> Vec<Value> {
+pub fn tool_catalog_for(options: McpOptions) -> Vec<Value> {
     let mut tools = tool_catalog();
     if options.read_only {
         tools.retain(|tool| {
@@ -90,7 +90,7 @@ fn catalog_refresh_cost(noun: &str) -> String {
     format!("refresh: true re-downloads the full catalog (one request per page of results; hundreds of {noun} means several requests and seconds of latency). Default reads the local cache with no network call; only an empty cache is fetched.")
 }
 
-pub(super) fn tool_catalog() -> Vec<Value> {
+pub fn tool_catalog() -> Vec<Value> {
     let refresh_property = json!({
         "type": "boolean",
         "default": false,

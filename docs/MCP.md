@@ -100,7 +100,7 @@ args = ["mcp"]
 - **Arguments**: each tool accepts exactly the properties of its `inputSchema` (`additionalProperties: false`). Every tool, `list_sites` included, also declares the optional `site` selector (site ID, name, or URL); `list_sites` checks it against the configured sites but always lists every site. Any other argument fails validation with `unknown argument '<name>' for <tool>; allowed: ...` before storage or the network is touched, so a misspelled argument (for example `assignee` for `assignee_id`) is never dropped silently.
 - **Site selection**: `site` takes a configured site ID, name, or URL, or `"all"`. Without it, a tool uses the site given at launch with `--site` (or `ATLASSIAN_SITE`), else the site saved by the TUI site switcher, else the default site. Cache searches (`search_all` and `search_confluence_pages` without `remote`, `search_jira_issues` with `offline: true` and `query`) and `sync_workspace` cover every site when `site` is `"all"`, or when it is omitted and no launch or TUI site is set; other read tools treat `"all"` as the server's site. An unknown `site` fails every tool with `unknown site '<name>'; configured sites: ...`, and write tools reject `site: "all"` with `site 'all' cannot be used for a write; name one site (...)`.
 
-## Tools
+## Tools (37)
 
 ### Jira Tools
 

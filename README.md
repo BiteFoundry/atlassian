@@ -31,7 +31,7 @@
 | **Minimal-Chrome TUI** | Dual-persona binary (`atlassian` / `confluence` / `conf`) with multi-column **Kanban Board**, **Issues & JQL Explorer**, **Confluence Space & Page Tree + TOC**, **Multi-Site Federation (`Ctrl+S`)** across Cloud OAuth 2.0 + Data Center PAT, **Link Extractor (`u`)**, **File Picker (`Ctrl+F`)** with `zoxide` jump, **Command Palette (`Ctrl+P`)**, and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`) plus drop-in custom `.toml` themes. |
 | **High-Res Terminal Images** | Inline attachment previews for Jira issues & Confluence pages via **Kitty Graphics**, **iTerm2**, **Sixel**, and **24-bit Truecolor Half-Block (`▀`)** fallback (`v` HD modal & `--preview-images`). |
 | **Local SQLite FTS5 + IPC Daemon** | Embedded SQLite WAL + FTS5 cache (`cache.db`) with instant offline unified search across Jira issues & Confluence pages (including `<3`-char CJK/Korean fallback), plus single-instance background sync IPC daemon (`atlassian daemon start`). |
-| **4-in-1 Agent Interface** | Same binary powers the **Interactive TUI**, scriptable **`--json` CLI**, local **HTTP JSON API** (`atlassian serve`, `:8789`, Bearer auth), and **stdio MCP server** (`atlassian mcp`, typed tools discovered through `tools/list` with `confirm: true` delete guards). |
+| **4-in-1 Agent Interface** | Same binary powers the **Interactive TUI**, scriptable **`--json` / `-p` `--print` / `--pager` CLI**, local **HTTP JSON API** (`atlassian serve`, `127.0.0.1:8789`, Bearer auth), and **stdio MCP server** (`atlassian mcp`, **37 tools** / **15 read-only** with `confirm: true` delete guards). |
 
 ---
 
@@ -125,31 +125,34 @@ Most Jira and Confluence integrations break agents in predictable ways: dumping 
 
 ## Keybindings Cheat Sheet
 
+Powered by a single `ATLASSIAN_ACTIONS` registry with live **`which-key`** leader popups (`g`, `y`), pane zoom (`z`), preview scrolling (`J` / `K` / `Ctrl+D` / `Ctrl+U`), and intentional **`Shift+Y`** destructive confirmation:
+
 | Key | Action | Context |
 | :--- | :--- | :--- |
-| `1`–`6` / `Ctrl+1`–`6` | Switch tabs: Board / Issues / My Work / Wiki / Search / Directory | Global |
-| `Tab` / `Shift+Tab` | Cycle focus across Nav rail, Main canvas, and Detail/TOC drawer | Global |
-| `Ctrl+B` | Toggle left navigation sidebar | Global |
-| `h` `j` `k` `l` / Arrows | Navigate Kanban columns, cards, issue lists, and page trees | Board / Lists / Tree |
+| `1` `2` `3` `4` `5` `6` | Switch tabs: Board / Issues / My Work / Wiki / Search / Directory (`Ctrl+1`–`6`) | Global |
+| `g j` / `g b` / `g c` | `which-key` Go: Jira Issues / Kanban Board / Confluence Wiki | Global |
+| `g s` / `g d` / `g x` / `g g` / `G` | `which-key` Go: Sidebar / Detail / Cross-Linked Jira↔Confluence / Top / Bottom | Global |
+| `Tab` / `Shift+Tab` / `Backspace` | Cycle focus across Nav rail, Main canvas, and Detail/TOC drawer / navigate back | Global |
+| `y l` / `y i` / `y m` / `y y` | `which-key` Yank: Copy URL / Issue Key or Page ID / Markdown body / quick body copy | Global |
+| `J` / `K` / `Ctrl+D` / `Ctrl+U` | Scroll preview pane 3 lines or half-page without leaving Nav (`J` focuses JQL bar in Main/Detail) | Nav / Preview |
+| `h` `j` `k` `l` / Arrows | Navigate Kanban columns, cards, issue lists, and page trees (`h` toggles inline link hrefs in Main/Detail) | Board / Lists / Tree |
 | `m` / `i` / `a` | Transition issue status / Assign to me / Pick assignee | Jira |
-| `c` / `n` / `e` | Add comment / Create issue or child page / Edit (`Ctrl+E` `$EDITOR`) | Jira / Confluence |
-| `g` / `Backspace` | Jump across linked `Jira <-> Confluence` refs / navigate back | Global |
-| `Space` / `t` | Expand or collapse Confluence tree node / toggle TOC drawer | Confluence |
+| `c` / `n` / `e` / `Del` | Add comment / Create issue or child page / Edit (`$EDITOR`) / Delete (`Shift+Y` confirm) | Jira / Confluence |
+| `Space` / `t` / `z` | Expand or collapse Confluence tree node / toggle Detail drawer or TOC / toggle pane zoom | Global / Confluence |
 | `/` | Filter the issue list, or the SPACES pane when it has focus (`~` = personal spaces; `Enter` opens, `Esc` clears, then closes) | Issues / Confluence |
-| `u` / `Ctrl+F` / `v` / `d` | Link Extractor / File Picker (`z` zoxide) / Image Preview / Download | Global |
-| `Ctrl+S` | Multi-Site Switcher (`All Sites` federated view, Cloud + DC) | Global |
-| `Ctrl+P` / `:` | Command Palette (fuzzy search every action) | Global |
-| `Ctrl+T` / `T` | **Live-Preview Theme Picker** (14 built-in + custom `.toml` themes, `/` filter, `Esc` revert) | Global |
-| `Ctrl+,` / `?` / `q` | Live Settings / Keyboard Shortcuts Help / Quit | Global |
+| `u` / `v` / `H` / `A` / `Ctrl+F` / `d` | Link Extractor / Image Preview / HTML Preview / Attachments / File Picker / Download | Global |
+| `o` / `.` / `p` / `r` | Open in Browser / Context Menu / Pin or Unpin Project or Space / Sync All | Global |
+| `Ctrl+B` / `Ctrl+S` / `Ctrl+P / :` | Toggle left sidebar / Multi-Site Switcher (`All Sites`) / Command Palette | Global |
+| `Ctrl+T` / `T` / `Ctrl+,` / `U` / `?` / `q` | Live-Preview Theme Picker / Settings / Check Updates / Keyboard Shortcuts Help / Quit | Global |
 
 ### Themes & Customization
 
 Press `Ctrl+T` or `T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
 
 ```bash
-# Override theme for a single session
+# Override theme or force pure 7-bit ASCII chrome icons for legacy terminals
 atlassian --theme tokyo-night
-conf --theme default   # inherit terminal background & foreground
+conf --theme default --no-nerd-fonts   # inherit terminal colors + ASCII icons
 ```
 
 Drop custom `.toml` theme files into `~/.config/atlassian-cli/themes/*.toml` (or `~/.config/bitefoundry/themes/*.toml` to share across all BiteFoundry apps) — they appear automatically in the Theme Picker with a `[User]` badge.
@@ -163,31 +166,48 @@ In the Confluence nav rail, press `/` while the SPACES section has focus to filt
 ### CLI (`--json` ready)
 
 ```bash
-# Multi-site management & diagnostics
+# Multi-site management, auth & diagnostics
 atlassian sites list --json
+atlassian whoami --json
 atlassian doctor
+atlassian sync --json
+atlassian tui                     # launch TUI explicitly
+atlassian logout
 
-# Jira boards, issue search and edits
+# Jira projects, boards, sprints, issue search and edits
+atlassian projects --json
 atlassian boards --project ENG --json
+atlassian sprints 7 --json
+atlassian board 7 --json
 atlassian issues --jql "project = ENG AND sprint in openSprints()" --json
 atlassian search "migration runbook" --json
 atlassian view ENG-101 --json
 atlassian view ENG-101 --json --full
+atlassian view ENG-101 -p         # --print styled ANSI to stdout (or --pager)
+atlassian create "Investigate latency" --project ENG --json
 atlassian edit ENG-101 --append "Confirm monitoring before rollout." --dry-run
 atlassian transition ENG-101 "In Review" --comment "Canary 50% green"
+atlassian assign ENG-101 me --json
+atlassian comment ENG-101 "Verified in staging" --json
 atlassian attach ENG-101 ./architecture.png
+atlassian download ENG-101 --dir ./downloads --json
+atlassian preview ENG-101         # inline image attachment preview
+atlassian preview-file ./architecture.png
+atlassian open ENG-101
+atlassian delete ENG-101 --yes --json
 
-# Confluence spaces, pages and versioned edits
+# Confluence spaces, pages and versioned edits (also available under `atlassian wiki ...`)
 conf spaces --json
 conf pages ENG --json
 conf view 40211 --json
 conf view 40211 --json --full
+conf view 40211 --print --pager
 # This example uses page.version_number 7.
 conf edit 40211 --prev-version 7 --replace "canary" "canary-verified"
 # Preview replacing the body under a top-level Confluence Cloud heading.
 confluence edit 40211 --prev-version 7 --replace-section "Rollout" "Verify the canary." --dry-run
 
-# Jira issue relationships, sprint and time
+# Jira issue relationships, sprint and time (also available under `conf jira ...`)
 atlassian parent ENG-101 ENG-9 --json
 atlassian custom-fields ENG-101 --fields-file ./fields.json --json
 atlassian link ENG-101 ENG-102 --type Blocks --json
@@ -229,6 +249,10 @@ Full endpoint catalog and OpenAPI schema: **[docs/API.md](docs/API.md)** · **[d
 
 Exposes **37 Jira, Agile, Confluence & unified search tools** over newline-delimited stdio JSON-RPC 2.0 — or **15 read-only query tools** with `--read-only`:
 
+- **Jira (20):** `get_myself`, `list_projects`, `list_boards`, `list_sprints`, `get_board_issues`, `search_jira_issues`, `get_jira_issue`, `create_jira_issue`, `update_jira_issue`, `list_jira_transitions`, `transition_jira_issue`, `assign_jira_issue`, `add_jira_comment`, `upload_jira_attachment`, `delete_jira_issue`, `set_jira_parent`, `update_jira_custom_fields`, `create_jira_issue_link`, `move_jira_issues_to_sprint`, `add_jira_worklog`
+- **Confluence (13):** `list_confluence_spaces`, `list_space_pages`, `list_child_pages`, `get_confluence_page`, `create_confluence_page`, `update_confluence_page`, `add_confluence_comment`, `search_confluence_pages`, `delete_confluence_page`, `upload_confluence_attachment`, `move_confluence_page`, `add_confluence_labels`, `remove_confluence_label`
+- **Unified (4):** `search_all`, `sync_workspace`, `list_sites`, `download_attachment`
+
 ```bash
 # Claude Code (full access / read-only mode)
 claude mcp add atlassian -- atlassian mcp
@@ -250,7 +274,7 @@ Pass `["mcp", "--read-only"]` in `args` to restrict the session to the 15 read-o
 
 Both CLI `--json` detail views (`atlassian view`, `atlassian wiki view`, `conf view`) and the two MCP detail tools (`get_jira_issue`, `get_confluence_page`) return compact responses with identifying fields, full Markdown, an `omitted` summary, and a `hint` by default. Pass `--json --full` in the CLI or `compact: false` in MCP for native body data and the full structure. In `omitted`, a `null` count means the collection could not be confirmed in full (failed or truncated subresource).
 
-Full tool catalog and argument schemas: **[docs/MCP.md](docs/MCP.md)** · npm packaging details: **[docs/NPM.md](docs/NPM.md)**.
+Full tool catalog and argument schemas: **[docs/MCP.md](docs/MCP.md)** · engineering architecture & tradeoffs: **[docs/design.md](docs/design.md)** · npm packaging details: **[docs/NPM.md](docs/NPM.md)**.
 
 ---
 
