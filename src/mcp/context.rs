@@ -13,8 +13,6 @@ use crate::{
     storage::Storage,
 };
 
-pub(super) const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
-pub(super) const LATEST_PROTOCOL_VERSION: &str = "2025-06-18";
 pub(super) const SERVER_NAME: &str = "atlassian";
 
 pub(super) const OFFLINE_JQL_ERROR: &str = "jql cannot be evaluated offline; pass query (a full-text search of the cache) and/or project, or leave offline unset";

@@ -138,6 +138,7 @@ pub(super) async fn dispatch_shared_command(
             bind,
             port,
             token,
+            allow_keyless,
             cors_origin,
         } => {
             let scoped = apply_site_override(cfg, site_override.as_deref())?;
@@ -150,6 +151,7 @@ pub(super) async fn dispatch_shared_command(
                     bind,
                     port,
                     token,
+                    allow_keyless,
                     cors_origins: cors_origin,
                 },
             ))

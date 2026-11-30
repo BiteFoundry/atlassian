@@ -36,10 +36,11 @@ impl AtlassianClient {
         let url = format!("{base}/rest/agile/1.0/sprint/{sprint_id}/issue");
         self.post_json_empty(&url, &json!({"issues": keys})).await?;
         const VERIFY_CONCURRENCY: usize = 6;
-        let verified: Vec<Result<String>> = stream::iter(keys.iter().copied())
+        let owned_keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
+        let verified: Vec<Result<String>> = stream::iter(owned_keys)
             .map(|key| async move {
                 let issue = self
-                    .get_agile_issue_fields(key, "sprint")
+                    .get_agile_issue_fields(&key, "sprint")
                     .await
                     .with_context(|| {
                         format!("Jira accepted the move to sprint {sprint_id}. Reading {key} failed")
@@ -50,7 +51,7 @@ impl AtlassianClient {
                 Ok(issue
                     .get("key")
                     .and_then(Value::as_str)
-                    .unwrap_or(key)
+                    .unwrap_or(&key)
                     .to_owned())
             })
             .buffered(VERIFY_CONCURRENCY)

@@ -1,11 +1,5 @@
-//! Model Context Protocol (MCP) server over stdio (newline-delimited JSON-RPC 2.0) for Jira & Confluence.
-//!
-//! # Framing
-//!
-//! MCP's stdio transport uses **newline-delimited JSON**: exactly one JSON-RPC 2.0
-//! object per line. `stdout` carries protocol messages only; all diagnostics go to
-//! `stderr`. Notifications (`notifications/*` or requests without `id`) emit no
-//! response.
+//! Model Context Protocol (MCP) server over stdio (newline-delimited JSON-RPC 2.0) for Jira &
+//! Confluence, powered by [`bitefoundry_mcp`].
 
 mod args;
 mod catalog;
@@ -17,11 +11,22 @@ mod workspace;
 #[cfg(test)]
 mod tests;
 
-use std::{io::Write, sync::LazyLock};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        OnceLock,
+    },
+};
 
 use anyhow::Result;
+use bitefoundry_mcp::{
+    handle_json_line, run_stdio, BoxFuture, LazyMcpHandler, McpError, McpHandler, McpServerConfig,
+    McpToolDef, ReadOnlyPolicy, ToolCallOutput, LATEST_PROTOCOL_VERSION,
+};
+#[cfg(test)]
+use bitefoundry_mcp::{INVALID_PARAMS, METHOD_NOT_FOUND, PARSE_ERROR};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::{
     atlassian::AtlassianClient,
@@ -36,20 +41,16 @@ use args::ARGS_READ;
 #[allow(unused_imports)]
 use context::{
     format_error, refresh_mcp_issue_cache, refresh_mcp_page_cache, resolve_mcp_client,
-    resolve_mcp_single_site_id, ASSIGNEE_REQUIRED, OFFLINE_JQL_ERROR, SUPPORTED_PROTOCOL_VERSIONS,
+    resolve_mcp_single_site_id, ASSIGNEE_REQUIRED, OFFLINE_JQL_ERROR,
 };
 
 pub(crate) use args::validate_tool_args;
 use args::{Args, McpContext};
-use catalog::initialize_result;
+use catalog::tool_defs;
 pub use catalog::{tool_catalog, tool_catalog_for};
 pub(crate) use context::normalize_abs_path;
-use context::{resolve_mcp_site_id, LATEST_PROTOCOL_VERSION, SERVER_NAME};
+use context::{resolve_mcp_site_id, SERVER_NAME};
 pub use context::{McpOptions, READ_ONLY_TOOLS};
-
-const PARSE_ERROR: i64 = -32700;
-const INVALID_REQUEST: i64 = -32600;
-const METHOD_NOT_FOUND: i64 = -32601;
 
 /// Tools that change Atlassian data; they need one named site, never "all".
 const WRITE_TOOLS: &[&str] = &[
@@ -75,6 +76,145 @@ const WRITE_TOOLS: &[&str] = &[
     "delete_confluence_page",
 ];
 
+/// Upper bound on serialized MCP tool response characters before UTF-8 safe truncation.
+/// Sized generously above `bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS` (32k) so valid JSON
+/// payloads for `limit: 1000` collections or `compact: false` documents are not clipped mid-JSON.
+const MAX_MCP_OUTPUT_CHARS: usize = 512_000;
+
+fn server_config(options: McpOptions) -> McpServerConfig {
+    let instructions = if options.read_only {
+        "Atlassian Jira & Confluence read-only tools supporting both Atlassian Cloud and Data Center. Use offline=true for local SQLite cache reads. Write, sync, and attachment download tools are disabled in --read-only mode."
+    } else {
+        "Atlassian Jira & Confluence tools supporting both Atlassian Cloud and Data Center. Use offline=true for local SQLite cache reads. Destructive operations (delete_jira_issue, delete_confluence_page) require confirm: true."
+    };
+    McpServerConfig::new(SERVER_NAME, env!("CARGO_PKG_VERSION"))
+        .with_instructions(instructions)
+        .with_read_only(options.read_only)
+        .with_read_only_policy(ReadOnlyPolicy::HideFromListAndReject)
+        .with_max_output_chars(MAX_MCP_OUTPUT_CHARS)
+}
+
+enum StorageBackend {
+    Fixed(Storage),
+    Deferred {
+        db_path: PathBuf,
+        cache: OnceLock<Result<Storage, String>>,
+        preview: OnceLock<Result<Storage, String>>,
+    },
+    #[cfg(test)]
+    Custom(Box<dyn Fn(bool) -> Result<Storage, String> + Send + Sync>),
+}
+
+impl StorageBackend {
+    fn get(&self, dry_run: bool) -> Result<Storage, String> {
+        match self {
+            Self::Fixed(storage) => Ok(storage.clone()),
+            Self::Deferred {
+                db_path,
+                cache,
+                preview,
+            } => {
+                let slot = if dry_run {
+                    preview.get_or_init(|| {
+                        Storage::open_in_memory().map_err(|error| error.to_string())
+                    })
+                } else {
+                    cache.get_or_init(|| Storage::open(db_path).map_err(|error| error.to_string()))
+                };
+                slot.clone()
+            }
+            #[cfg(test)]
+            Self::Custom(loader) => loader(dry_run),
+        }
+    }
+}
+
+struct AtlassianMcpHandler {
+    config: AppConfig,
+    client: AtlassianClient,
+    storage: StorageBackend,
+    bootstrap_pending: AtomicBool,
+    tools: Vec<McpToolDef>,
+}
+
+impl AtlassianMcpHandler {
+    fn new(
+        config: AppConfig,
+        client: AtlassianClient,
+        storage: StorageBackend,
+        bootstrap_pending: bool,
+    ) -> Self {
+        Self {
+            config,
+            client,
+            storage,
+            bootstrap_pending: AtomicBool::new(bootstrap_pending),
+            tools: tool_defs(),
+        }
+    }
+}
+
+impl McpHandler for AtlassianMcpHandler {
+    fn tools(&self) -> &[McpToolDef] {
+        &self.tools
+    }
+
+    fn call_tool<'a>(
+        &'a self,
+        name: &'a str,
+        arguments: Value,
+    ) -> BoxFuture<'a, Result<ToolCallOutput, McpError>> {
+        Box::pin(async move {
+            let outcome = match validate_tool_args(name, &arguments).and_then(|()| {
+                let is_edit_preview =
+                    matches!(name, "update_jira_issue" | "update_confluence_page")
+                        && arguments.get("dry_run").and_then(Value::as_bool) == Some(true);
+                self.storage.get(is_edit_preview)
+            }) {
+                Ok(storage) => {
+                    if self.bootstrap_pending.load(Ordering::Acquire)
+                        && tool_uses_current_site_cache(
+                            &self.config,
+                            &self.client,
+                            name,
+                            &arguments,
+                        )
+                        && self
+                            .bootstrap_pending
+                            .compare_exchange(true, false, Ordering::AcqRel, Ordering::Acquire)
+                            .is_ok()
+                    {
+                        Box::pin(bootstrap_if_empty(&self.config, &self.client, &storage)).await;
+                    }
+                    Box::pin(call_tool(
+                        &self.config,
+                        &self.client,
+                        &storage,
+                        name,
+                        &arguments,
+                    ))
+                    .await
+                }
+                Err(error) => Err(error),
+            };
+            Ok(to_tool_output(outcome))
+        })
+    }
+}
+
+fn log_startup(config: &AppConfig, options: McpOptions) {
+    eprintln!(
+        "{SERVER_NAME} MCP server ready (protocol {LATEST_PROTOCOL_VERSION}, mode={}, deployment={}, site={})",
+        if options.read_only { "read-only" } else { "full" },
+        config.deployment.as_str(),
+        if config.site_url.is_empty() {
+            "unconfigured"
+        } else {
+            &config.site_url
+        }
+    );
+}
+
 /// Run the stdio MCP server until stdin reaches EOF.
 pub async fn run(config: AppConfig, client: AtlassianClient, storage: Storage) -> Result<()> {
     run_with_options(config, client, storage, McpOptions::FULL).await
@@ -87,66 +227,37 @@ pub async fn run_with_options(
     storage: Storage,
     options: McpOptions,
 ) -> Result<()> {
-    run_with_storage(&config, &client, options, |_| Ok(&storage)).await
+    log_startup(&config, options);
+    let handler = AtlassianMcpHandler::new(config, client, StorageBackend::Fixed(storage), true);
+    run_stdio(server_config(options), handler).await?;
+    eprintln!("{SERVER_NAME} MCP server: stdin closed, shutting down");
+    Ok(())
 }
 
+/// Run the stdio MCP server with lazy SQLite initialization via [`bitefoundry_mcp::LazyMcpHandler`].
+///
+/// Protocol methods (`initialize`, `ping`, `tools/list`, notifications) and rejected calls
+/// (`--read-only`, missing `"confirm": true`, unknown tool) never touch the SQLite cache.
 pub(crate) async fn run_deferred(
     config: AppConfig,
     client: AtlassianClient,
     options: McpOptions,
 ) -> Result<()> {
-    let cache = LazyLock::new(|| Storage::open(&config::cache_db_path(&config.profile)));
-    let preview = LazyLock::new(Storage::open_in_memory);
-    run_with_storage(&config, &client, options, |dry_run| {
-        let storage = if dry_run { &*preview } else { &*cache };
-        storage.as_ref().map_err(|error| error.to_string())
-    })
-    .await
-}
-
-async fn run_with_storage<'a>(
-    config: &AppConfig,
-    client: &AtlassianClient,
-    options: McpOptions,
-    mut get_storage: impl FnMut(bool) -> Result<&'a Storage, String>,
-) -> Result<()> {
-    eprintln!(
-        "{SERVER_NAME} MCP server ready (protocol {LATEST_PROTOCOL_VERSION}, mode={}, deployment={}, site={})",
-        if options.read_only { "read-only" } else { "full" },
-        config.deployment.as_str(),
-        if config.site_url.is_empty() {
-            "unconfigured"
-        } else {
-            &config.site_url
-        }
-    );
-
-    let stdin = tokio::io::stdin();
-    let mut lines = BufReader::new(stdin).lines();
-    let mut stdout = std::io::stdout();
-    let mut bootstrap_pending = true;
-
-    while let Some(line) = lines.next_line().await? {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-
-        if let Some(response) = handle_rpc_line_with_bootstrap(
-            config,
-            client,
-            options,
-            &mut get_storage,
-            trimmed,
-            &mut bootstrap_pending,
-        )
-        .await
-        {
-            stdout.write_all(encode_message(&response).as_bytes())?;
-            stdout.flush()?;
-        }
-    }
-
+    log_startup(&config, options);
+    let db_path = config::cache_db_path(&config.profile);
+    let handler = LazyMcpHandler::new(tool_defs(), move || {
+        Ok(AtlassianMcpHandler::new(
+            config.clone(),
+            client.clone(),
+            StorageBackend::Deferred {
+                db_path: db_path.clone(),
+                cache: OnceLock::new(),
+                preview: OnceLock::new(),
+            },
+            true,
+        ))
+    });
+    run_stdio(server_config(options), handler).await?;
     eprintln!("{SERVER_NAME} MCP server: stdin closed, shutting down");
     Ok(())
 }
@@ -195,9 +306,8 @@ fn tool_uses_current_site_cache(
         "search_confluence_pages" => {
             !enabled("remote")
                 && Args::new(arguments)
-                    .optional_str("cql")
                     .ok()
-                    .flatten()
+                    .and_then(|a| a.optional_str("cql").ok().flatten())
                     .is_none()
         }
         "search_all" => !enabled("remote"),
@@ -230,83 +340,34 @@ pub async fn handle_rpc_line_with_options(
     line: &str,
     options: McpOptions,
 ) -> Option<Value> {
-    handle_rpc_line_with_bootstrap(config, client, options, |_| Ok(storage), line, &mut false).await
+    let handler = AtlassianMcpHandler::new(
+        config.clone(),
+        client.clone(),
+        StorageBackend::Fixed(storage.clone()),
+        false,
+    );
+    let resp = handle_json_line(line, &server_config(options), &handler).await?;
+    serde_json::from_str(&resp).ok()
 }
 
-async fn handle_rpc_line_with_bootstrap<'a>(
+#[cfg(test)]
+async fn handle_rpc_line_with_bootstrap(
     config: &AppConfig,
     client: &AtlassianClient,
     options: McpOptions,
-    get_storage: impl FnOnce(bool) -> Result<&'a Storage, String>,
+    get_storage: impl Fn(bool) -> Result<Storage, String> + Send + Sync + 'static,
     line: &str,
     bootstrap_pending: &mut bool,
 ) -> Option<Value> {
-    let message = match parse_message(line) {
-        Ok(msg) => msg,
-        Err(err_resp) => return Some(err_resp),
-    };
-
-    let method = message
-        .get("method")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let id = message.get("id").cloned().unwrap_or(Value::Null);
-    let has_id = message.get("id").is_some();
-
-    // Notifications (including `notifications/initialized`) never receive a response.
-    if method.starts_with("notifications/") || !has_id {
-        return None;
-    }
-
-    match method {
-        "initialize" => Some(success_response(id, initialize_result(&message, options))),
-        "ping" => Some(success_response(id, json!({}))),
-        "tools/list" => Some(success_response(
-            id,
-            json!({ "tools": tool_catalog_for(options) }),
-        )),
-        "tools/call" => {
-            let name = message
-                .pointer("/params/name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let arguments = message
-                .pointer("/params/arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-
-            let outcome = if !options.allows_tool(name) {
-                Err(format!(
-                    "tool '{name}' is not available in --read-only mode"
-                ))
-            } else {
-                match validate_tool_args(name, &arguments).and_then(|()| {
-                    let is_edit_preview =
-                        matches!(name, "update_jira_issue" | "update_confluence_page")
-                            && arguments.get("dry_run").and_then(Value::as_bool) == Some(true);
-                    get_storage(is_edit_preview)
-                }) {
-                    Ok(storage) => {
-                        if *bootstrap_pending
-                            && tool_uses_current_site_cache(config, client, name, &arguments)
-                        {
-                            *bootstrap_pending = false;
-                            Box::pin(bootstrap_if_empty(config, client, storage)).await;
-                        }
-                        Box::pin(call_tool(config, client, storage, name, &arguments)).await
-                    }
-                    Err(error) => Err(error),
-                }
-            };
-
-            Some(success_response(id, tool_result(outcome)))
-        }
-        _ => Some(error_response(
-            id,
-            METHOD_NOT_FOUND,
-            format!("method not found: {method}"),
-        )),
-    }
+    let handler = AtlassianMcpHandler::new(
+        config.clone(),
+        client.clone(),
+        StorageBackend::Custom(Box::new(get_storage)),
+        *bootstrap_pending,
+    );
+    let resp = handle_json_line(line, &server_config(options), &handler).await;
+    *bootstrap_pending = handler.bootstrap_pending.load(Ordering::Acquire);
+    resp.and_then(|raw| serde_json::from_str(&raw).ok())
 }
 
 async fn call_tool(
@@ -316,7 +377,7 @@ async fn call_tool(
     name: &str,
     arguments: &Value,
 ) -> Result<Value, String> {
-    let args = Args::new(arguments);
+    let args = Args::new(arguments)?;
     let site_arg = args.optional_str("site")?;
     let scoped_site = resolve_mcp_site_id(config, client, site_arg.as_deref())?;
     if WRITE_TOOLS.contains(&name) {
@@ -374,81 +435,10 @@ async fn call_tool(
     }
 }
 
-// ---------------------------------------------------------------------------
-// JSON-RPC framing & argument helpers
-// ---------------------------------------------------------------------------
-
-fn parse_message(line: &str) -> Result<Value, Value> {
-    let trimmed = line.trim();
-    let value: Value = match serde_json::from_str(trimmed) {
-        Ok(value) => value,
-        Err(error) => {
-            return Err(error_response(
-                Value::Null,
-                PARSE_ERROR,
-                format!("parse error: {error}"),
-            ));
-        }
-    };
-
-    let Some(object) = value.as_object() else {
-        return Err(error_response(
-            Value::Null,
-            INVALID_REQUEST,
-            "invalid request: expected a JSON object",
-        ));
-    };
-
-    let id = object.get("id").cloned().unwrap_or(Value::Null);
-
-    if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-        return Err(error_response(
-            id,
-            INVALID_REQUEST,
-            "invalid request: jsonrpc must be \"2.0\"",
-        ));
-    }
-
-    if !object.get("method").is_some_and(Value::is_string) {
-        return Err(error_response(
-            id,
-            INVALID_REQUEST,
-            "invalid request: method must be a string",
-        ));
-    }
-
-    Ok(value)
-}
-
-fn encode_message(value: &Value) -> String {
-    let body = serde_json::to_string(value).unwrap_or_else(|_| {
-        "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,\"message\":\"serialization failed\"}}"
-            .to_string()
-    });
-    format!("{body}\n")
-}
-
-fn success_response(id: Value, result: Value) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "result": result })
-}
-
-fn error_response(id: Value, code: i64, message: impl Into<String>) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": { "code": code, "message": message.into() },
-    })
-}
-
-fn tool_result(outcome: Result<Value, String>) -> Value {
+fn to_tool_output(outcome: Result<Value, String>) -> ToolCallOutput {
     match outcome {
-        Ok(value) => {
-            let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
-            json!({
-                "content": [{ "type": "text", "text": text }],
-                "isError": false,
-            })
-        }
+        Ok(value) => ToolCallOutput::json_pretty(&value)
+            .unwrap_or_else(|_| ToolCallOutput::text(value.to_string())),
         Err(err) => {
             let is_structured_error = serde_json::from_str::<Value>(&err).ok().and_then(|v| {
                 v.as_object()
@@ -467,10 +457,7 @@ fn tool_result(outcome: Result<Value, String>) -> Value {
                 });
                 serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
             };
-            json!({
-                "content": [{ "type": "text", "text": text }],
-                "isError": true,
-            })
+            ToolCallOutput::error(text)
         }
     }
 }

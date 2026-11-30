@@ -2106,8 +2106,10 @@ async fn http_offline_issues_filters_status_before_limit() {
     let jql = get("jql=project%20%3D%20ENG").await.unwrap();
     assert_eq!(jql.status(), reqwest::StatusCode::BAD_REQUEST);
     let body: Value = jql.json().await.unwrap();
+    assert_eq!(body["ok"], false, "{body}");
+    assert_eq!(body["error"]["code"], "bad_request", "{body}");
     assert!(
-        body["error"]
+        body["error"]["message"]
             .as_str()
             .unwrap()
             .contains("jql cannot be evaluated offline"),

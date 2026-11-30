@@ -27,6 +27,10 @@ fn build_updater_client() -> Result<reqwest::Client> {
         .context("Failed to create HTTP client")
 }
 
+fn annotate_tls_error(err: anyhow::Error) -> anyhow::Error {
+    bitefoundry_runtime::tls::annotate_tls_error(err, crate::atlassian::client::EXTRA_CA_ENV)
+}
+
 fn map_result(res: rt::UpdateCheckResult) -> UpdateCheckResult {
     UpdateCheckResult {
         current_version: res.current_version,
@@ -48,9 +52,10 @@ pub async fn check_or_apply_update(
     force: bool,
 ) -> Result<UpdateCheckResult> {
     let cfg = updater_config();
-    let client = build_updater_client()?;
-    rt::check_or_apply_update_with_client(&cfg, &client, github_repo, check_only, force)
+    let tls_cfg = crate::atlassian::client::extra_ca_config();
+    rt::check_or_apply_update_with_tls(&cfg, &tls_cfg, github_repo, check_only, force)
         .await
+        .map_err(annotate_tls_error)
         .map(map_result)
 }
 
@@ -72,6 +77,7 @@ pub async fn check_or_apply_update_with_api_base(
         force,
     )
     .await
+    .map_err(annotate_tls_error)
     .map(map_result)
 }
 
@@ -97,6 +103,7 @@ pub async fn check_or_apply_update_at(
         token,
     )
     .await
+    .map_err(annotate_tls_error)
     .map(map_result)
 }
 

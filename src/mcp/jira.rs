@@ -748,8 +748,12 @@ pub(super) async fn move_jira_issues_to_sprint(ctx: &McpContext<'_>) -> Result<V
         .await
         .map_err(format_error)?;
     Box::pin(
-        stream::iter(&confirmed)
-            .map(|key| refresh_mcp_issue_cache(&client, storage, &site, key))
+        stream::iter(confirmed.clone())
+            .map(|key| {
+                let client = &client;
+                let site = &site;
+                async move { refresh_mcp_issue_cache(client, storage, site, &key).await }
+            })
             .buffer_unordered(4)
             .for_each(|()| async {}),
     )
