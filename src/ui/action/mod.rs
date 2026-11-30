@@ -3,6 +3,7 @@
 mod mouse;
 mod navigation;
 mod overlays;
+pub mod registry;
 #[cfg(test)]
 mod tests;
 mod workspace;
@@ -19,6 +20,7 @@ use crate::ui::{
     },
 };
 
+pub use self::registry::{AtlassianActionId, AtlassianActionScope, ATLASSIAN_ACTIONS};
 pub use self::workspace::apply_settings_command;
 pub use crate::ui::keymap::Action as UiAction;
 

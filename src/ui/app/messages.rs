@@ -29,6 +29,7 @@ impl AppState {
             | UiMsg::IssueTransitionFailed { .. }
             | UiMsg::IssueAssignFailed { .. }
             | UiMsg::IssueActionFailed { .. }
+            | UiMsg::IssueDeleted { .. }
             | UiMsg::TransitionsLoaded { .. }
             | UiMsg::AssignableUsersLoaded { .. }
             | UiMsg::CommentAdded { .. } => self.handle_jira_ui_msg(ui, msg),
@@ -38,7 +39,8 @@ impl AppState {
             | UiMsg::ChildPagesLoaded { .. }
             | UiMsg::PageDetailLoaded { .. }
             | UiMsg::PageMutated { .. }
-            | UiMsg::PageActionFailed { .. } => self.handle_confluence_ui_msg(ui, msg),
+            | UiMsg::PageActionFailed { .. }
+            | UiMsg::PageDeleted { .. } => self.handle_confluence_ui_msg(ui, msg),
 
             UiMsg::ImageLoaded { .. }
             | UiMsg::HtmlAttachmentLoaded { .. }
@@ -412,6 +414,40 @@ impl AppState {
                 ui.tasks.finish(&task_label, Some(error.clone()));
                 ui.error(&error);
                 self.notify_desktop("Atlassian Jira Error", &error);
+            }
+            UiMsg::IssueDeleted {
+                site_id,
+                key,
+                task_label,
+            } => {
+                ui.tasks.finish(&task_label, None);
+                self.board_issues.retain(|i| i.key != key);
+                let mut kept_issues = Vec::with_capacity(self.issues.len());
+                let mut kept_sites = Vec::with_capacity(self.issue_site_ids.len());
+                for (idx, issue) in self.issues.drain(..).enumerate() {
+                    let row_site = self.issue_site_ids.get(idx).cloned().unwrap_or_default();
+                    let same = issue.key == key
+                        && (row_site.is_empty() || row_site.eq_ignore_ascii_case(&site_id));
+                    if !same {
+                        kept_issues.push(issue);
+                        if !row_site.is_empty() {
+                            kept_sites.push(row_site);
+                        }
+                    }
+                }
+                self.issues = kept_issues;
+                self.issue_site_ids = kept_sites;
+                if self
+                    .active_issue
+                    .as_ref()
+                    .is_some_and(|d| d.summary.key == key)
+                {
+                    self.active_issue = None;
+                    self.active_issue_target = None;
+                }
+                ui.issue_render_cache.clear();
+                self.clamp_selections(ui);
+                ui.success(format!("Deleted Jira issue {key}"));
             }
             UiMsg::TransitionsLoaded {
                 seq,
@@ -827,6 +863,33 @@ impl AppState {
                 ui.tasks.finish(&task_label, Some(error.clone()));
                 ui.error(&error);
                 self.notify_desktop("Atlassian Confluence Error", &error);
+            }
+            UiMsg::PageDeleted {
+                site_id,
+                page_id,
+                task_label,
+            } => {
+                ui.tasks.finish(&task_label, None);
+                for pages in self.root_pages_by_space.values_mut() {
+                    pages.retain(|p| p.id != page_id);
+                }
+                for children in self.page_children_map.values_mut() {
+                    children.retain(|p| p.id != page_id);
+                }
+                let node = SiteKey::new(&site_id, &page_id);
+                self.expanded_pages.remove(&node);
+                self.page_children_map.remove(&node);
+                if self
+                    .active_page
+                    .as_ref()
+                    .is_some_and(|p| p.summary.id == page_id)
+                {
+                    self.active_page = None;
+                    self.active_page_target = None;
+                }
+                ui.wiki_render_cache.clear();
+                self.clamp_selections(ui);
+                ui.success(format!("Deleted Confluence page #{page_id}"));
             }
             // All other variants are routed by `handle_ui_msg`.
             _ => {}

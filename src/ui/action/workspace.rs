@@ -8,7 +8,9 @@ use crate::{
         filter::is_personal_space,
         keymap::Action,
         overlays::{
+            self,
             comment::{CommentOverlay, CommentTarget},
+            confirm::ConfirmDialog,
             issue_form::IssueFormOverlay,
             page_form::PageFormOverlay,
             path_input::PathInputOverlay,
@@ -89,6 +91,16 @@ pub(super) fn try_dispatch(
         Action::UploadAttachment => open_upload_attachment(app, ui),
         Action::DownloadAttachment => download_first_attachment(app, ui),
         Action::OpenInBrowser => open_in_browser(app, ui),
+        Action::YankUrl => yank_active_url(app, ui),
+        Action::YankId => yank_active_id(app, ui),
+        Action::YankBody => yank_active_body(app, ui),
+        Action::RequestDeleteItem => request_delete_item(app, ui),
+        Action::DeleteIssue { site_id, key } => {
+            app.request_delete_issue(ui, site_id.as_deref(), &key);
+        }
+        Action::DeletePage { site_id, page_id } => {
+            app.request_delete_page(ui, site_id.as_deref(), &page_id);
+        }
         Action::RemoteSearch => {
             ui.active_tab = WorkspaceTab::Search;
             let q = ui.search_ui.query.text.clone();
@@ -372,6 +384,165 @@ fn open_in_browser(app: &AppState, ui: &mut UiState) {
         }
     } else {
         ui.info("No web URL available to open");
+    }
+}
+
+fn copy_yanked_text(label: &str, value: &str, ui: &mut UiState) {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        ui.info(format!("No {label} available to copy"));
+        return;
+    }
+    let seq = if std::env::var_os("TMUX").is_some() {
+        bitefoundry_tui_mouse::encode_osc52_tmux(trimmed)
+    } else {
+        bitefoundry_tui_mouse::encode_osc52(trimmed)
+    };
+    ui.pending_osc52 = Some(seq);
+    if cfg!(test) {
+        ui.success(format!("Copied {label}: {trimmed}"));
+        return;
+    }
+    match overlays::copy_to_clipboard(trimmed) {
+        Ok(()) => ui.success(format!("Copied {label}")),
+        Err(_) => ui.success(format!("Copied {label} via OSC 52")),
+    }
+}
+
+fn yank_active_url(app: &AppState, ui: &mut UiState) {
+    let url = if ui.active_tab == WorkspaceTab::Confluence {
+        app.active_page
+            .as_ref()
+            .map(|p| p.summary.web_url.clone())
+            .or_else(|| {
+                let tree = app.current_confluence_tree(ui);
+                tree.get(ui.confluence_ui.selected_tree_row)
+                    .map(|r| r.page.web_url.clone())
+            })
+    } else {
+        app.active_issue
+            .as_ref()
+            .map(|i| i.summary.web_url.clone())
+            .or_else(|| app.selected_board_issue(ui).map(|i| i.web_url.clone()))
+    };
+    match url.filter(|s| !s.trim().is_empty()) {
+        Some(u) => copy_yanked_text("URL", &u, ui),
+        None => ui.info("No URL available to copy"),
+    }
+}
+
+fn yank_active_id(app: &AppState, ui: &mut UiState) {
+    if ui.active_tab == WorkspaceTab::Confluence {
+        let page_id = app
+            .active_page
+            .as_ref()
+            .map(|p| p.summary.id.clone())
+            .or_else(|| {
+                let tree = app.current_confluence_tree(ui);
+                tree.get(ui.confluence_ui.selected_tree_row)
+                    .map(|r| r.page.id.clone())
+            });
+        match page_id.filter(|s| !s.trim().is_empty()) {
+            Some(id) => copy_yanked_text("Page ID", &id, ui),
+            None => ui.info("No Confluence page selected"),
+        }
+    } else {
+        let key = app
+            .selected_issue_ref(ui)
+            .map(|(_, k)| k)
+            .or_else(|| app.active_issue.as_ref().map(|i| i.summary.key.clone()));
+        match key.filter(|s| !s.trim().is_empty()) {
+            Some(k) => copy_yanked_text("Issue key", &k, ui),
+            None => ui.info("No Jira issue selected"),
+        }
+    }
+}
+
+fn yank_active_body(app: &AppState, ui: &mut UiState) {
+    if ui.active_tab == WorkspaceTab::Confluence {
+        if let Some(page) = &app.active_page {
+            let body = if page.body_markdown.trim().is_empty() {
+                page.summary.title.as_str()
+            } else {
+                page.body_markdown.as_str()
+            };
+            copy_yanked_text("Page Markdown", body, ui);
+        } else {
+            ui.info("No Confluence page loaded to copy");
+        }
+    } else if let Some(issue) = &app.active_issue {
+        let body = if issue.description_markdown.trim().is_empty() {
+            issue.summary.summary.as_str()
+        } else {
+            issue.description_markdown.as_str()
+        };
+        copy_yanked_text("Issue Markdown", body, ui);
+    } else {
+        ui.info("No Jira issue loaded to copy");
+    }
+}
+
+fn request_delete_item(app: &AppState, ui: &mut UiState) {
+    if ui.active_tab == WorkspaceTab::Confluence {
+        if let Some(page) = &app.active_page {
+            let site_id = app.active_page_site_id.clone();
+            let site_label = site_id.clone().unwrap_or_else(|| app.site_display());
+            let page_id = page.summary.id.clone();
+            let dialog = ConfirmDialog::destructive(
+                "Delete Confluence Page",
+                "Permanently delete this Confluence page from the remote site.",
+                vec![
+                    ("Site".to_string(), site_label),
+                    ("Space".to_string(), page.summary.space_key.clone()),
+                    (
+                        "Page".to_string(),
+                        format!("[{}] {}", page.summary.id, page.summary.title),
+                    ),
+                    ("Action".to_string(), "Delete page permanently".to_string()),
+                ],
+                Some(Action::DeletePage { site_id, page_id }),
+            );
+            ui.push_overlay(Overlay::Confirm(dialog));
+        } else {
+            ui.info("Select a Confluence page to delete first");
+        }
+        return;
+    }
+
+    if let Some((site, key)) = app.selected_issue_ref(ui) {
+        let summary = app
+            .active_issue
+            .as_ref()
+            .filter(|d| d.summary.key == key)
+            .map(|d| d.summary.summary.clone())
+            .or_else(|| {
+                app.issues
+                    .iter()
+                    .find(|i| i.key == key)
+                    .map(|i| i.summary.clone())
+            })
+            .unwrap_or_default();
+        let target_label = if summary.is_empty() {
+            key.clone()
+        } else {
+            format!("{key} — {summary}")
+        };
+        let dialog = ConfirmDialog::destructive(
+            "Delete Jira Issue",
+            "Permanently delete this Jira issue from the remote site.",
+            vec![
+                ("Site".to_string(), site.clone()),
+                ("Issue".to_string(), target_label),
+                ("Action".to_string(), "Delete issue permanently".to_string()),
+            ],
+            Some(Action::DeleteIssue {
+                site_id: Some(site),
+                key,
+            }),
+        );
+        ui.push_overlay(Overlay::Confirm(dialog));
+    } else {
+        ui.info("Select a Jira issue to delete first");
     }
 }
 

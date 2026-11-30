@@ -24,7 +24,7 @@ use crate::ui::{
 #[derive(Debug, Clone)]
 pub struct PaletteEntry {
     pub label: &'static str,
-    pub shortcut: &'static str,
+    pub shortcut: String,
     pub action: Action,
 }
 
@@ -61,203 +61,15 @@ impl CommandPalette {
     }
 
     pub fn entries() -> Vec<PaletteEntry> {
-        vec![
-            PaletteEntry {
-                label: "Switch to Kanban Board",
-                shortcut: "Ctrl+1",
-                action: Action::SwitchTab(0),
-            },
-            PaletteEntry {
-                label: "Switch to Issues & JQL Explorer",
-                shortcut: "Ctrl+2",
-                action: Action::SwitchTab(1),
-            },
-            PaletteEntry {
-                label: "Switch to My Work",
-                shortcut: "Ctrl+3",
-                action: Action::SwitchTab(2),
-            },
-            PaletteEntry {
-                label: "Switch to Confluence Wiki & Tree",
-                shortcut: "Ctrl+4",
-                action: Action::SwitchTab(3),
-            },
-            PaletteEntry {
-                label: "Switch to Unified Search",
-                shortcut: "Ctrl+5",
-                action: Action::SwitchTab(4),
-            },
-            PaletteEntry {
-                label: "Switch to Directory & Sync",
-                shortcut: "Ctrl+6",
-                action: Action::SwitchTab(5),
-            },
-            PaletteEntry {
-                label: "Transition Issue Status",
-                shortcut: "m",
-                action: Action::OpenTransition,
-            },
-            PaletteEntry {
-                label: "Assign Issue to Me",
-                shortcut: "i",
-                action: Action::AssignToMe,
-            },
-            PaletteEntry {
-                label: "Change Issue Assignee",
-                shortcut: "a",
-                action: Action::OpenAssignee,
-            },
-            PaletteEntry {
-                label: "Add Comment",
-                shortcut: "c",
-                action: Action::OpenComment,
-            },
-            PaletteEntry {
-                label: "Create New Issue / Child Page",
-                shortcut: "n",
-                action: Action::NewItem,
-            },
-            PaletteEntry {
-                label: "Edit Issue / Page ($EDITOR)",
-                shortcut: "e",
-                action: Action::EditItem,
-            },
-            PaletteEntry {
-                label: "Jump to Cross-Linked Jira / Confluence",
-                shortcut: "g",
-                action: Action::OpenCrossLinks,
-            },
-            PaletteEntry {
-                label: "Extract Links from Issue / Page",
-                shortcut: "u",
-                action: Action::OpenLinks,
-            },
-            PaletteEntry {
-                label: "Toggle Inline Link URLs (href)",
-                shortcut: "h",
-                action: Action::ToggleHrefDisplay,
-            },
-            PaletteEntry {
-                label: "Navigate Back in History",
-                shortcut: "Backspace",
-                action: Action::PopNavHistory,
-            },
-            PaletteEntry {
-                label: "Preview Image Attachments",
-                shortcut: "v",
-                action: Action::OpenImagePreview,
-            },
-            PaletteEntry {
-                label: "Open Interactive HTML Preview",
-                shortcut: "H",
-                action: Action::OpenHtmlPreview,
-            },
-            PaletteEntry {
-                label: "Browse Attachments",
-                shortcut: "A",
-                action: Action::OpenAttachments,
-            },
-            PaletteEntry {
-                label: "Pick File to Upload (File Picker)",
-                shortcut: "Ctrl+F",
-                action: Action::OpenFilePicker,
-            },
-            PaletteEntry {
-                label: "Upload Attachment by Path",
-                shortcut: "",
-                action: Action::UploadAttachment,
-            },
-            PaletteEntry {
-                label: "Download Attachment",
-                shortcut: "d",
-                action: Action::DownloadAttachment,
-            },
-            PaletteEntry {
-                label: "Open Context Menu",
-                shortcut: ".",
-                action: Action::OpenContextMenu,
-            },
-            PaletteEntry {
-                label: "Open in Browser",
-                shortcut: "o",
-                action: Action::OpenInBrowser,
-            },
-            PaletteEntry {
-                label: "Focus JQL Query Bar",
-                shortcut: "J",
-                action: Action::FocusJql,
-            },
-            PaletteEntry {
-                label: "Sync All Workspace Data",
-                shortcut: "r",
-                action: Action::SyncAll,
-            },
-            PaletteEntry {
-                label: "Switch site (Ctrl+S)",
-                shortcut: "Ctrl+S",
-                action: Action::OpenSiteSwitcher,
-            },
-            PaletteEntry {
-                label: "Discover Cloud sites (OAuth)",
-                shortcut: "",
-                action: Action::DiscoverCloudSites,
-            },
-            PaletteEntry {
-                label: "Open Settings",
-                shortcut: "Ctrl+,",
-                action: Action::OpenSettings,
-            },
-            PaletteEntry {
-                label: "Toggle Desktop Notifications",
-                shortcut: "",
-                action: Action::ToggleNotify,
-            },
-            PaletteEntry {
-                label: "Toggle View Density (Cozy / Compact)",
-                shortcut: "",
-                action: Action::ToggleDensity,
-            },
-            PaletteEntry {
-                label: "Theme: Switch Theme",
-                shortcut: "Ctrl+T",
-                action: Action::OpenThemePicker,
-            },
-            PaletteEntry {
-                label: "Cycle Color Theme",
-                shortcut: "",
-                action: Action::CycleTheme,
-            },
-            PaletteEntry {
-                label: "Cycle Image Protocol",
-                shortcut: "",
-                action: Action::CycleImageProtocol,
-            },
-            PaletteEntry {
-                label: "Toggle Inline Image Previews",
-                shortcut: "",
-                action: Action::ToggleInlineImages,
-            },
-            PaletteEntry {
-                label: "Toggle Left Sidebar",
-                shortcut: "Ctrl+B",
-                action: Action::ToggleNavRail,
-            },
-            PaletteEntry {
-                label: "Check for Updates",
-                shortcut: "U",
-                action: Action::CheckUpdate,
-            },
-            PaletteEntry {
-                label: "Open Keyboard Shortcuts Help",
-                shortcut: "?",
-                action: Action::OpenHelp,
-            },
-            PaletteEntry {
-                label: "Quit Atlassian TUI",
-                shortcut: "q",
-                action: Action::Quit,
-            },
-        ]
+        crate::ui::action::ATLASSIAN_ACTIONS
+            .all()
+            .iter()
+            .map(|desc| PaletteEntry {
+                label: desc.label,
+                shortcut: desc.keys.join(" "),
+                action: desc.id.to_action(),
+            })
+            .collect()
     }
 
     pub fn filtered_entries(&self) -> Vec<PaletteEntry> {
@@ -414,8 +226,12 @@ impl CommandPalette {
                 } else {
                     theme.muted_style()
                 };
-                let prefix = if is_sel { "▸ " } else { "  " };
-                let sc = entry.shortcut;
+                let prefix = if is_sel {
+                    format!("{} ", ui.icons.chevron_right)
+                } else {
+                    "  ".to_string()
+                };
+                let sc = entry.shortcut.as_str();
                 let sc_w = sc.width();
                 let label_budget =
                     (chunks[1].width as usize).saturating_sub(prefix.width() + sc_w + 2);
@@ -426,7 +242,7 @@ impl CommandPalette {
                 lines.push(Line::from(vec![
                     Span::styled(format!("{prefix}{label}"), row_style),
                     Span::styled(" ".repeat(pad), row_style),
-                    Span::styled(sc, sc_style),
+                    Span::styled(sc.to_string(), sc_style),
                     Span::styled(" ", row_style),
                 ]));
                 hitmap.add_line(

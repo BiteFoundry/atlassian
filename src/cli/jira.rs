@@ -21,14 +21,17 @@ use crate::{
 use super::{
     args::{EditBodyArgs, JiraSubcommand, JiraWorkflow},
     format::{
-        delete_gate, format_kanban_board, print_edit_preview, print_issue_detail, prompt_line,
-        read_body_arg, render_attachments_preview, select_attachment,
+        delete_gate, format_kanban_board, print_edit_preview, print_issue_detail,
+        print_issue_detail_ansi, prompt_line, read_body_arg, render_attachments_preview,
+        select_attachment,
     },
     runtime::{open_client, open_runtime},
 };
 
 pub(super) async fn dispatch_jira_subcommand(
     cfg: &AppConfig,
+    theme_override: Option<&str>,
+    no_nerd_fonts: bool,
     command: JiraSubcommand,
 ) -> Result<()> {
     match command {
@@ -96,6 +99,8 @@ pub(super) async fn dispatch_jira_subcommand(
             key,
             preview_images,
             offline,
+            print,
+            pager,
             json,
             compact: _,
             full,
@@ -106,6 +111,10 @@ pub(super) async fn dispatch_jira_subcommand(
                 &key,
                 preview_images,
                 offline,
+                print,
+                pager,
+                theme_override,
+                no_nerd_fonts,
                 json,
                 !full,
                 &fields,
@@ -667,11 +676,16 @@ async fn cmd_issues(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn cmd_issue_view(
     cfg: &AppConfig,
     key: &str,
     preview_images: bool,
     offline: bool,
+    print_ansi: bool,
+    use_pager: bool,
+    theme_override: Option<&str>,
+    no_nerd_fonts: bool,
     json_out: bool,
     compact: bool,
     fields: &[String],
@@ -727,11 +741,22 @@ async fn cmd_issue_view(
         return Ok(());
     }
 
-    print_issue_detail(&detail);
-    if detail_stale {
-        println!(
-            "\n[Note] Cached issue details are from an earlier revision. Fetch online to refresh."
-        );
+    if print_ansi || use_pager {
+        print_issue_detail_ansi(
+            cfg,
+            &detail,
+            detail_stale,
+            theme_override,
+            no_nerd_fonts,
+            use_pager,
+        )?;
+    } else {
+        print_issue_detail(&detail);
+        if detail_stale {
+            println!(
+                "\n[Note] Cached issue details are from an earlier revision. Fetch online to refresh."
+            );
+        }
     }
 
     if preview_images && !offline {

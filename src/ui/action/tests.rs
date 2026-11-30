@@ -2021,3 +2021,416 @@ async fn scrollbar_click_thumb_drag_and_alt_m_capture_toggle() {
     assert!(ui.hover.capture_enabled);
     assert_eq!(ui.pending_mouse_capture.take(), Some(true));
 }
+
+#[tokio::test]
+async fn wave_s2_pane_zoom_with_z_korean_ime_esc_and_input_guard() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    switch_tab(WorkspaceTab::Issues, &mut app, &mut ui);
+    ui.focus = PaneFocus::Nav;
+    assert_eq!(ui.zoomed_pane, None);
+
+    // `z` toggles zoom on Jira issue inspector
+    let act_z = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_z, Action::ToggleZoom);
+    dispatch(act_z, &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, Some(PaneFocus::Main));
+
+    // Render zoomed frame and verify ZOOM indicator + [z] Unzoom hint + single full-width pane
+    let backend = TestBackend::new(120, 32);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+    let text: String = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(text.contains("ZOOM"), "zoomed frame must show ZOOM badge");
+    assert!(
+        text.contains("[z] Unzoom"),
+        "zoomed frame must show [z] Unzoom hint"
+    );
+    assert_eq!(ui.last_nav_width, 0, "zoomed frame must hide nav rail");
+
+    // `Esc` unzooms when no overlay/leader is open
+    let act_esc = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_esc, Action::Unzoom);
+    dispatch(act_esc, &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, None);
+
+    // Korean 2-beolsik `ㅋ` normalizes to `z` and toggles zoom on Confluence too
+    switch_tab(WorkspaceTab::Confluence, &mut app, &mut ui);
+    let act_kor = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅋ'), KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_kor, Action::ToggleZoom);
+    dispatch(act_kor, &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, Some(PaneFocus::Main));
+
+    // `Z` (Shift+z) unzooms
+    let act_shift_z = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('Z'), KeyModifiers::SHIFT),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_shift_z, Action::ToggleZoom);
+    dispatch(act_shift_z, &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, None);
+
+    // While typing in JQL bar, `z` is plain text input, NEVER zoom!
+    switch_tab(WorkspaceTab::Issues, &mut app, &mut ui);
+    ui.focus = PaneFocus::JqlBar;
+    let act_text_z = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_text_z, Action::Input('z'));
+    dispatch(act_text_z, &mut app, &mut ui);
+    assert_eq!(ui.zoomed_pane, None);
+}
+
+#[tokio::test]
+async fn wave_s2_list_focus_preview_scroll_and_korean_ime() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    ui.term_height = 40;
+
+    // 1. Jira Issues tab (focus stays on PaneFocus::Nav)
+    switch_tab(WorkspaceTab::Issues, &mut app, &mut ui);
+    ui.focus = PaneFocus::Nav;
+    ui.issue_ui.detail_max_scroll = 100;
+    ui.issue_ui.detail_scroll = 0;
+
+    // Shift+J -> +3 lines
+    let act_j = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('J'), KeyModifiers::SHIFT),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_j, Action::PreviewScrollDown);
+    dispatch(act_j, &mut app, &mut ui);
+    assert_eq!(ui.issue_ui.detail_scroll, 3);
+    assert_eq!(ui.focus, PaneFocus::Nav);
+
+    // Korean Shift+ㅓ -> +3 lines (total 6)
+    let act_kor_j = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅓ'), KeyModifiers::SHIFT),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_kor_j, Action::PreviewScrollDown);
+    dispatch(act_kor_j, &mut app, &mut ui);
+    assert_eq!(ui.issue_ui.detail_scroll, 6);
+    assert_eq!(ui.focus, PaneFocus::Nav);
+
+    // Shift+K / Korean Shift+ㅏ -> -3 lines each
+    let act_k = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('K'), KeyModifiers::SHIFT),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_k, Action::PreviewScrollUp);
+    dispatch(act_k, &mut app, &mut ui);
+    assert_eq!(ui.issue_ui.detail_scroll, 3);
+
+    let act_kor_k = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅏ'), KeyModifiers::SHIFT),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_kor_k, Action::PreviewScrollUp);
+    dispatch(act_kor_k, &mut app, &mut ui);
+    assert_eq!(ui.issue_ui.detail_scroll, 0);
+    assert_eq!(ui.focus, PaneFocus::Nav);
+
+    // 2. Confluence tab: Ctrl+D / Ctrl+U (and Korean Ctrl+ㅇ / Ctrl+ㅕ) half-page preview scroll
+    switch_tab(WorkspaceTab::Confluence, &mut app, &mut ui);
+    ui.focus = PaneFocus::Nav;
+    ui.confluence_ui.reader_max_scroll = 120;
+    ui.confluence_ui.reader_scroll = 0;
+
+    let half_page = (ui.term_height.saturating_sub(4) / 2).max(4);
+    let act_cd = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_cd, Action::PreviewScrollHalfPageDown);
+    dispatch(act_cd, &mut app, &mut ui);
+    assert_eq!(ui.confluence_ui.reader_scroll, half_page);
+    assert_eq!(ui.focus, PaneFocus::Nav);
+
+    let act_kor_cd = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅇ'), KeyModifiers::CONTROL),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_kor_cd, Action::PreviewScrollHalfPageDown);
+    dispatch(act_kor_cd, &mut app, &mut ui);
+    assert_eq!(ui.confluence_ui.reader_scroll, half_page * 2);
+
+    let act_kor_cu = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅕ'), KeyModifiers::CONTROL),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_kor_cu, Action::PreviewScrollHalfPageUp);
+    dispatch(act_kor_cu, &mut app, &mut ui);
+    assert_eq!(ui.confluence_ui.reader_scroll, half_page);
+    assert_eq!(ui.focus, PaneFocus::Nav);
+}
+
+#[tokio::test]
+async fn wave_s2_which_key_leaders_g_and_y_with_korean_ime_and_popup_render() {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    switch_tab(WorkspaceTab::Board, &mut app, &mut ui);
+
+    // Press `g` -> opens pending leader `'g'` and renders docked `which-key` popup
+    let act_g = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_g, Action::BeginLeader('g'));
+    dispatch(act_g, &mut app, &mut ui);
+    assert_eq!(ui.leader.map(|l| l.leader), Some('g'));
+
+    let backend = TestBackend::new(120, 32);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, &app, &mut ui);
+        })
+        .unwrap();
+    let popup_text: String = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(popup_text.contains("g · Go"), "popup:\n{popup_text}");
+    assert!(
+        popup_text.contains("Go to Confluence Wiki"),
+        "popup:\n{popup_text}"
+    );
+    assert!(popup_text.contains("[Esc] Cancel"), "popup:\n{popup_text}");
+
+    // `gc` -> Confluence tab
+    let act_c = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_c, Action::LeaderChord('c'));
+    dispatch(act_c, &mut app, &mut ui);
+    assert_eq!(ui.leader, None);
+    assert_eq!(ui.active_tab, WorkspaceTab::Confluence);
+
+    // `gd` -> Detail/Reader focus, `gs` -> Sidebar focus
+    dispatch(Action::BeginLeader('g'), &mut app, &mut ui);
+    dispatch(Action::LeaderChord('d'), &mut app, &mut ui);
+    assert_eq!(ui.focus, PaneFocus::Main);
+
+    dispatch(Action::BeginLeader('g'), &mut app, &mut ui);
+    dispatch(Action::LeaderChord('s'), &mut app, &mut ui);
+    assert_eq!(ui.focus, PaneFocus::Nav);
+
+    // Korean `ㅎ` (`g`) + `ㅓ` (`j`) -> Jira Issues tab
+    let act_kor_g = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅎ'), KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_kor_g, Action::BeginLeader('g'));
+    dispatch(act_kor_g, &mut app, &mut ui);
+    let act_kor_j = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅓ'), KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_kor_j, Action::LeaderChord('j'));
+    dispatch(act_kor_j, &mut app, &mut ui);
+    assert_eq!(ui.active_tab, WorkspaceTab::Issues);
+
+    // `gg` jumps to top, `G` jumps to bottom
+    ui.issue_ui.detail_max_scroll = 50;
+    ui.issue_ui.detail_scroll = 25;
+    dispatch(Action::BeginLeader('g'), &mut app, &mut ui);
+    dispatch(Action::LeaderChord('g'), &mut app, &mut ui);
+    assert_eq!(ui.issue_ui.detail_scroll, 0);
+    dispatch(Action::GoBottom, &mut app, &mut ui);
+    assert_eq!(ui.issue_ui.detail_scroll, 50);
+
+    // `y` leader chords: `yl` (URL), `yi` (Issue Key), `ym` / `yy` (Markdown body)
+    dispatch(Action::BeginLeader('y'), &mut app, &mut ui);
+    dispatch(Action::LeaderChord('l'), &mut app, &mut ui);
+    assert!(ui.toasts.current().is_some_and(|t| t
+        .message
+        .contains("https://acme.atlassian.net/browse/ATL-42")));
+    assert!(ui.pending_osc52.take().is_some());
+
+    dispatch(Action::BeginLeader('y'), &mut app, &mut ui);
+    dispatch(Action::LeaderChord('i'), &mut app, &mut ui);
+    assert!(ui
+        .toasts
+        .current()
+        .is_some_and(|t| t.message.contains("ATL-42")));
+
+    dispatch(Action::BeginLeader('y'), &mut app, &mut ui);
+    dispatch(Action::LeaderChord('y'), &mut app, &mut ui);
+    assert!(ui
+        .toasts
+        .current()
+        .is_some_and(|t| t.message.contains("Copied Issue Markdown")));
+
+    // `Esc` cancels active leader without opening or closing anything else
+    dispatch(Action::BeginLeader('y'), &mut app, &mut ui);
+    assert!(ui.leader.is_some());
+    let act_cancel = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_cancel, Action::CancelLeader);
+    dispatch(act_cancel, &mut app, &mut ui);
+    assert!(ui.leader.is_none());
+}
+
+#[tokio::test]
+async fn wave_s2_destructive_confirm_flow_for_issue_and_page_delete() {
+    use bitefoundry_tui_chrome::ConfirmFriction;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    switch_tab(WorkspaceTab::Issues, &mut app, &mut ui);
+
+    // Press Delete -> opens destructive Shift+Y confirm modal with blast radius
+    let act_del = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
+        &mut ui,
+    )
+    .unwrap();
+    assert_eq!(act_del, Action::RequestDeleteItem);
+    dispatch(act_del, &mut app, &mut ui);
+
+    match ui.overlays.last() {
+        Some(Overlay::Confirm(dlg)) => {
+            assert_eq!(dlg.spec.friction, ConfirmFriction::DestructiveUppercaseY);
+            assert!(dlg.spec.blast_radius.len() >= 2);
+        }
+        other => panic!("expected destructive Confirm overlay, got {other:?}"),
+    }
+
+    // Enter, lowercase 'y', and unshifted Korean 'ㅛ' are IGNORED (modal stays open!)
+    for ignored_key in [
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('ㅛ'), KeyModifiers::NONE),
+    ] {
+        let act = crate::ui::event::resolve_key_with_leader(ignored_key, &mut ui).unwrap();
+        dispatch(act, &mut app, &mut ui);
+        assert!(
+            matches!(ui.overlays.last(), Some(Overlay::Confirm(_))),
+            "key {ignored_key:?} must NOT confirm destructive modal"
+        );
+    }
+
+    // Korean Shift+ㅛ confirms and closes the modal!
+    let act_confirm = crate::ui::event::resolve_key_with_leader(
+        KeyEvent::new(KeyCode::Char('ㅛ'), KeyModifiers::SHIFT),
+        &mut ui,
+    )
+    .unwrap();
+    dispatch(act_confirm, &mut app, &mut ui);
+    assert!(ui.overlays.is_empty());
+}
+
+#[tokio::test]
+async fn wave_s2_four_color_tiers_and_ascii_icons_render_cleanly() {
+    use bitefoundry_tui_chrome::{IconSet, ASCII_ICONS, UNICODE_ICONS};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    assert_eq!(IconSet::resolve_with_env(true, None, None), ASCII_ICONS);
+    assert_eq!(
+        IconSet::resolve_with_env(false, Some("1"), None),
+        ASCII_ICONS
+    );
+    assert_eq!(
+        IconSet::resolve_with_env(false, None, Some("dumb")),
+        ASCII_ICONS
+    );
+    assert_eq!(IconSet::resolve_with_env(false, None, None), UNICODE_ICONS);
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    let themes = [
+        crate::ui::theme::Theme::midnight_dark(),
+        crate::ui::theme::Theme::ansi256(),
+        crate::ui::theme::Theme::ansi16(),
+        crate::ui::theme::Theme::no_color(),
+    ];
+
+    let backend = TestBackend::new(120, 32);
+    let mut terminal = Terminal::new(backend).unwrap();
+
+    for theme in themes {
+        for icons in [UNICODE_ICONS, ASCII_ICONS] {
+            ui.theme = theme.clone();
+            ui.icons = icons;
+            for tab in [
+                WorkspaceTab::Board,
+                WorkspaceTab::Issues,
+                WorkspaceTab::Confluence,
+            ] {
+                switch_tab(tab, &mut app, &mut ui);
+                ui.zoomed_pane = Some(PaneFocus::Main);
+                terminal
+                    .draw(|f| {
+                        let _ = crate::ui::draw(f, &app, &mut ui);
+                    })
+                    .unwrap();
+                let rendered: String = terminal
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect();
+                assert!(rendered.contains("ZOOM"));
+                if icons == ASCII_ICONS {
+                    assert!(
+                        rendered.contains("[Z] ZOOM"),
+                        "ASCII icons must render [Z] ZOOM: {rendered}"
+                    );
+                    assert!(
+                        !rendered.contains('⤢'),
+                        "ASCII icons must not render Unicode zoom glyph"
+                    );
+                }
+            }
+        }
+    }
+}

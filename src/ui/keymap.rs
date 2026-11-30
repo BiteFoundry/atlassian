@@ -21,11 +21,38 @@ pub enum Action {
     PageDown,
     ScrollUp,
     ScrollDown,
+    PreviewScrollDown,
+    PreviewScrollUp,
+    PreviewScrollHalfPageDown,
+    PreviewScrollHalfPageUp,
     GoTop,
     GoBottom,
+    GoSidebar,
+    GoDetail,
     Activate,
     ExpandOrToggle,
     CollapseNode,
+
+    // Pane zoom & which-key leader chords
+    ToggleZoom,
+    Unzoom,
+    BeginLeader(char),
+    CancelLeader,
+    LeaderChord(char),
+
+    // Yank & destructive remote actions
+    YankUrl,
+    YankId,
+    YankBody,
+    RequestDeleteItem,
+    DeleteIssue {
+        site_id: Option<String>,
+        key: String,
+    },
+    DeletePage {
+        site_id: Option<String>,
+        page_id: String,
+    },
 
     // Jira / Confluence domain actions
     OpenTransition,
@@ -71,6 +98,7 @@ pub enum Action {
     CloseOverlay,
     ConfirmYes,
     ConfirmNo,
+    ConfirmAcceptClick,
 
     // Text editing / forms / modals
     Input(char),
@@ -91,13 +119,36 @@ pub enum Action {
     PrevField,
 
     // Mouse
-    MouseClick { row: u16, col: u16 },
-    MouseRightClick { row: u16, col: u16 },
-    MouseDrag { row: u16, col: u16 },
-    MouseUp { row: u16, col: u16 },
-    MouseMove { row: u16, col: u16 },
-    MouseScroll { delta: i32, row: u16, col: u16 },
-    MouseScrollHoriz { delta: i32, row: u16, col: u16 },
+    MouseClick {
+        row: u16,
+        col: u16,
+    },
+    MouseRightClick {
+        row: u16,
+        col: u16,
+    },
+    MouseDrag {
+        row: u16,
+        col: u16,
+    },
+    MouseUp {
+        row: u16,
+        col: u16,
+    },
+    MouseMove {
+        row: u16,
+        col: u16,
+    },
+    MouseScroll {
+        delta: i32,
+        row: u16,
+        col: u16,
+    },
+    MouseScrollHoriz {
+        delta: i32,
+        row: u16,
+        col: u16,
+    },
     LoadPreviewImage,
     DownloadPreviewImage,
 }
@@ -257,7 +308,8 @@ impl Keymap {
                 KeyCode::End => Some(Action::GoBottom),
                 KeyCode::Enter => Some(Action::Activate),
                 KeyCode::Backspace => Some(Action::CloseOverlay),
-                KeyCode::Char('y') | KeyCode::Char('Y') => Some(Action::ConfirmYes),
+                KeyCode::Char('y') => Some(Action::ConfirmYes),
+                KeyCode::Char('Y') => Some(Action::Input('Y')),
                 KeyCode::Char('n') | KeyCode::Char('N') => Some(Action::ConfirmNo),
                 _ => printable_text_char(key).map(Action::Input),
             };
@@ -266,8 +318,20 @@ impl Keymap {
         // Main workspace command mode.
         if ctrl_only {
             return match key.code {
-                KeyCode::Char('u') => Some(Action::PageUp),
-                KeyCode::Char('d') => Some(Action::PageDown),
+                KeyCode::Char('u') | KeyCode::Char('U') => {
+                    if focus == PaneFocus::Nav {
+                        Some(Action::PreviewScrollHalfPageUp)
+                    } else {
+                        Some(Action::PageUp)
+                    }
+                }
+                KeyCode::Char('d') | KeyCode::Char('D') => {
+                    if focus == PaneFocus::Nav {
+                        Some(Action::PreviewScrollHalfPageDown)
+                    } else {
+                        Some(Action::PageDown)
+                    }
+                }
                 _ => None,
             };
         }
@@ -336,9 +400,19 @@ impl Keymap {
             KeyCode::Char('d') => Some(Action::DownloadAttachment),
             KeyCode::Char('v') => Some(Action::OpenImagePreview),
             KeyCode::Char('H') => Some(Action::OpenHtmlPreview),
-            KeyCode::Char('g') => Some(Action::OpenCrossLinks),
+            KeyCode::Char('g') => Some(Action::BeginLeader('g')),
+            KeyCode::Char('y') => Some(Action::BeginLeader('y')),
+            KeyCode::Char('z') | KeyCode::Char('Z') => Some(Action::ToggleZoom),
             KeyCode::Char('o') => Some(Action::OpenInBrowser),
-            KeyCode::Char('J') => Some(Action::FocusJql),
+            KeyCode::Char('J') => {
+                if focus == PaneFocus::Nav {
+                    Some(Action::PreviewScrollDown)
+                } else {
+                    Some(Action::FocusJql)
+                }
+            }
+            KeyCode::Char('K') => Some(Action::PreviewScrollUp),
+            KeyCode::Delete => Some(Action::RequestDeleteItem),
             KeyCode::Char('/') => Some(Action::FocusFilter),
             KeyCode::Char('t') => Some(Action::ToggleDrawerOrToc),
             KeyCode::Char('p') => Some(Action::TogglePin),
@@ -416,7 +490,67 @@ mod tests {
                 false,
                 false
             ),
-            Some(Action::OpenCrossLinks)
+            Some(Action::BeginLeader('g'))
+        );
+        assert_eq!(
+            km.resolve(
+                key(KeyCode::Char('y')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
+            Some(Action::BeginLeader('y'))
+        );
+        assert_eq!(
+            km.resolve(
+                key(KeyCode::Char('z')),
+                WorkspaceTab::Issues,
+                PaneFocus::Main,
+                false,
+                false
+            ),
+            Some(Action::ToggleZoom)
+        );
+        assert_eq!(
+            km.resolve(
+                key(KeyCode::Char('J')),
+                WorkspaceTab::Issues,
+                PaneFocus::Nav,
+                false,
+                false
+            ),
+            Some(Action::PreviewScrollDown)
+        );
+        assert_eq!(
+            km.resolve(
+                key(KeyCode::Char('K')),
+                WorkspaceTab::Confluence,
+                PaneFocus::Nav,
+                false,
+                false
+            ),
+            Some(Action::PreviewScrollUp)
+        );
+        assert_eq!(
+            km.resolve(
+                ctrl(KeyCode::Char('d')),
+                WorkspaceTab::Confluence,
+                PaneFocus::Nav,
+                false,
+                false
+            ),
+            Some(Action::PreviewScrollHalfPageDown)
+        );
+        assert_eq!(
+            km.resolve(
+                ctrl(KeyCode::Char('u')),
+                WorkspaceTab::Confluence,
+                PaneFocus::Nav,
+                false,
+                false
+            ),
+            Some(Action::PreviewScrollHalfPageUp)
         );
         assert_eq!(
             km.resolve(

@@ -63,7 +63,7 @@ fn draw_space_and_tree(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut U
     }
 
     let hdr_rect = Rect::new(area.x, area.y, area.width, 1);
-    let focus_mark = if focused { "▸" } else { " " };
+    let focus_mark = if focused { ui.icons.chevron_right } else { " " };
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             truncate_width(&format!("{focus_mark} Spaces & Pages"), area.width as usize),
@@ -151,12 +151,14 @@ fn draw_space_and_tree(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut U
             let indent = indent_step.repeat(row.depth);
             let branch = if row.expandable {
                 if row.expanded {
-                    "▾ "
+                    format!("{} ", ui.icons.chevron_down)
                 } else {
-                    "▸ "
+                    format!("{} ", ui.icons.chevron_right)
                 }
+            } else if ui.icons.is_ascii() {
+                "- ".to_string()
             } else {
-                "· "
+                "· ".to_string()
             };
             let text = truncate_width(
                 &format!(" {indent}{branch}{}", row.page.title),
@@ -443,7 +445,7 @@ fn draw_wiki_reader(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSt
         None => " Confluence Wiki Reader".to_string(),
     };
     let hdr_rect = Rect::new(area.x, area.y, area.width, 1);
-    let focus_mark = if focused { "▸" } else { " " };
+    let focus_mark = if focused { ui.icons.chevron_right } else { " " };
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             truncate_width(&format!("{focus_mark}{title}"), area.width as usize),
@@ -918,7 +920,7 @@ fn draw_toc_drawer(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSta
     }
 
     let hdr_rect = Rect::new(area.x, area.y, area.width, 1);
-    let focus_mark = if focused { "▸" } else { " " };
+    let focus_mark = if focused { ui.icons.chevron_right } else { " " };
     let close_pill = "[✕]";
     let close_w = close_pill.width() as u16;
     if area.width > close_w + 3 {

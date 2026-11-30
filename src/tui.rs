@@ -16,19 +16,17 @@ use std::{
 use anyhow::Result;
 use bitefoundry_tui_chrome::{
     coalesce_pushed_event, earliest_deadline, is_safe_terminal_area, restore_terminal_best_effort,
-    EventReader, FramePacer, SyncGuard, BATCH_EVENT_CAP, BATCH_TIME_CAP,
+    run_with_suspended_tui, EventReader, FramePacer, SyncGuard,
+    TerminalGuard as ChromeTerminalGuard, BATCH_EVENT_CAP, BATCH_TIME_CAP, WHICH_KEY_TIMEOUT,
 };
-#[cfg(not(windows))]
-use ratatui::crossterm::event::EnableBracketedPaste;
 use ratatui::crossterm::{
     cursor::MoveTo,
     event::{
-        DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
-        Event as CrosstermEvent, KeyboardEnhancementFlags, MouseEvent, MouseEventKind,
-        PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+        DisableFocusChange, EnableFocusChange, Event as CrosstermEvent, KeyboardEnhancementFlags,
+        MouseEvent, MouseEventKind, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
     },
     execute, queue,
-    terminal::{enable_raw_mode, supports_keyboard_enhancement, EnterAlternateScreen},
+    terminal::supports_keyboard_enhancement,
 };
 use ratatui::{
     backend::CrosstermBackend,
@@ -68,136 +66,14 @@ const MAX_RAW_IMAGE_CACHE_ENTRIES: usize = 32;
 static KITTY_USED_GLOBAL: AtomicBool = AtomicBool::new(false);
 
 /// VT DECSET / DECRST sequences from `bitefoundry-tui-mouse` (Any-Event hover `?1003h` + SGR `?1006h`).
+#[cfg(test)]
 pub(crate) fn write_vt_mouse_enable(w: &mut impl io::Write) -> io::Result<()> {
     bitefoundry_tui_mouse::write_enable_mouse_any(w)
 }
 
+#[cfg(test)]
 pub(crate) fn write_vt_mouse_disable(w: &mut impl io::Write) -> io::Result<()> {
     bitefoundry_tui_mouse::write_disable_mouse(w)
-}
-
-#[cfg(windows)]
-mod win_console {
-    use std::ptr::null_mut;
-
-    const GENERIC_READ: u32 = 0x8000_0000;
-    const GENERIC_WRITE: u32 = 0x4000_0000;
-    const FILE_SHARE_READ: u32 = 0x0000_0001;
-    const FILE_SHARE_WRITE: u32 = 0x0000_0002;
-    const OPEN_EXISTING: u32 = 3;
-    const INVALID_HANDLE_VALUE: isize = -1;
-    const STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6;
-
-    const ENABLE_WINDOW_INPUT: u32 = 0x0008;
-    const ENABLE_MOUSE_INPUT: u32 = 0x0010;
-    const ENABLE_QUICK_EDIT_MODE: u32 = 0x0040;
-    pub const ENABLE_EXTENDED_FLAGS: u32 = 0x0080;
-
-    /// Raw-mode + ConPTY mouse capture console input mode (`0x0098`):
-    /// enables `ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS`,
-    /// explicitly clearing `ENABLE_QUICK_EDIT_MODE`, `ENABLE_VIRTUAL_TERMINAL_INPUT`,
-    /// `ENABLE_LINE_INPUT`, `ENABLE_ECHO_INPUT`, and `ENABLE_PROCESSED_INPUT`.
-    pub const TUI_MOUSE_CAPTURE_MODE: u32 =
-        ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
-
-    /// Raw-mode + native ConPTY QuickEdit console input mode (`0x00C8`) used when mouse capture
-    /// is toggled OFF (`Alt+M`): restores `ENABLE_QUICK_EDIT_MODE` and clears `ENABLE_MOUSE_INPUT`
-    /// while preserving raw keyboard delivery so `Alt+M` can re-enable capture cleanly.
-    pub const TUI_QUICK_EDIT_MODE: u32 =
-        ENABLE_WINDOW_INPUT | ENABLE_QUICK_EDIT_MODE | ENABLE_EXTENDED_FLAGS;
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn CreateFileW(
-            lp_file_name: *const u16,
-            dw_desired_access: u32,
-            dw_share_mode: u32,
-            lp_security_attributes: *mut std::ffi::c_void,
-            dw_creation_disposition: u32,
-            dw_flags_and_attributes: u32,
-            h_template_file: isize,
-        ) -> isize;
-        fn CloseHandle(h_object: isize) -> i32;
-        fn GetStdHandle(n_std_handle: u32) -> isize;
-        fn GetConsoleMode(h_console_handle: isize, lp_mode: *mut u32) -> i32;
-        fn SetConsoleMode(h_console_handle: isize, dw_mode: u32) -> i32;
-    }
-
-    fn with_conin_handle<T>(f: impl FnOnce(isize) -> Option<T>) -> Option<T> {
-        const CONIN_WIDE: [u16; 7] = [
-            b'C' as u16,
-            b'O' as u16,
-            b'N' as u16,
-            b'I' as u16,
-            b'N' as u16,
-            b'$' as u16,
-            0,
-        ];
-        let conin = unsafe {
-            CreateFileW(
-                CONIN_WIDE.as_ptr(),
-                GENERIC_READ | GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                null_mut(),
-                OPEN_EXISTING,
-                0,
-                0,
-            )
-        };
-        if conin != 0 && conin != INVALID_HANDLE_VALUE {
-            let res = f(conin);
-            unsafe {
-                CloseHandle(conin);
-            }
-            return res;
-        }
-        let std_in = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
-        if std_in != 0 && std_in != INVALID_HANDLE_VALUE {
-            f(std_in)
-        } else {
-            None
-        }
-    }
-
-    pub fn snapshot_console_mode() -> Option<u32> {
-        with_conin_handle(|h| {
-            let mut mode = 0u32;
-            if unsafe { GetConsoleMode(h, &mut mode) } != 0 {
-                Some(mode)
-            } else {
-                None
-            }
-        })
-    }
-
-    pub fn enforce_windows_mouse_capture() {
-        let _ = with_conin_handle(|h| {
-            unsafe {
-                SetConsoleMode(h, TUI_MOUSE_CAPTURE_MODE);
-            }
-            Some(())
-        });
-    }
-
-    pub fn enable_windows_quick_edit() {
-        let _ = with_conin_handle(|h| {
-            unsafe {
-                SetConsoleMode(h, TUI_QUICK_EDIT_MODE);
-            }
-            Some(())
-        });
-    }
-
-    pub fn restore_console_mode(orig_mode: Option<u32>) {
-        if let Some(mode) = orig_mode {
-            let _ = with_conin_handle(|h| {
-                unsafe {
-                    SetConsoleMode(h, mode | ENABLE_EXTENDED_FLAGS);
-                }
-                Some(())
-            });
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -323,11 +199,10 @@ fn parse_pixel_key(key: &str) -> (&str, Option<(u16, u16, u16, u16)>) {
 }
 
 struct TerminalGuard {
+    chrome: ChromeTerminalGuard,
     keyboard_enhanced: bool,
     kitty_used: bool,
     pixel_tracker: PixelLayerTracker,
-    #[cfg(windows)]
-    orig_conin_mode: Option<u32>,
 }
 
 type TerminalSession = (
@@ -340,36 +215,14 @@ type FetchedImageBytes = (Option<Arc<[u8]>>, Result<Arc<[u8]>, String>);
 
 impl TerminalGuard {
     fn enter(image_pref: ImageProtocolPreference) -> Result<TerminalSession> {
-        #[cfg(windows)]
-        let orig_conin_mode = win_console::snapshot_console_mode();
-
-        enable_raw_mode()?;
-        // Probe graphics & cell pixel dimensions while raw mode is active, BEFORE entering
-        // alternate screen / mouse capture so Windows VT probe never clobbers ConPTY mouse mode.
+        // Enter raw mode & alternate screen without mouse capture yet so Windows ConPTY
+        // snapshots the original shell mode before probing graphics & cell pixel dimensions.
+        let chrome = ChromeTerminalGuard::enter(false, cfg!(not(windows)))?;
         let graphics_caps = img_preview::probe_terminal_graphics_caps(image_pref);
+        chrome.set_mouse_capture(true)?;
 
         let mut stdout = io::stdout();
-        #[cfg(not(windows))]
-        {
-            execute!(
-                stdout,
-                EnterAlternateScreen,
-                EnableMouseCapture,
-                EnableFocusChange,
-                EnableBracketedPaste
-            )?;
-            write_vt_mouse_enable(&mut stdout)?;
-        }
-        #[cfg(windows)]
-        {
-            execute!(
-                stdout,
-                EnterAlternateScreen,
-                EnableMouseCapture,
-                EnableFocusChange
-            )?;
-            write_vt_mouse_enable(&mut stdout)?;
-        }
+        execute!(stdout, EnableFocusChange)?;
 
         let keyboard_enhanced = if supports_keyboard_enhancement().unwrap_or(false) {
             execute!(
@@ -384,12 +237,6 @@ impl TerminalGuard {
             false
         };
 
-        #[cfg(windows)]
-        {
-            win_console::enforce_windows_mouse_capture();
-            let _ = write_vt_mouse_enable(&mut stdout);
-        }
-
         let backend = CrosstermBackend::new(BufWriter::with_capacity(64 * 1024, stdout));
         let mut terminal = Terminal::new(backend)?;
         terminal.hide_cursor()?;
@@ -397,18 +244,21 @@ impl TerminalGuard {
 
         Ok((
             Self {
+                chrome,
                 keyboard_enhanced,
                 kitty_used: false,
                 pixel_tracker: PixelLayerTracker::default(),
-                #[cfg(windows)]
-                orig_conin_mode,
             },
             terminal,
             graphics_caps,
         ))
     }
 
-    fn restore(&self) {
+    fn set_mouse_capture(&self, enabled: bool) {
+        let _ = self.chrome.set_mouse_capture(enabled);
+    }
+
+    fn suspend_extensions(&mut self) {
         let mut stdout = io::stdout();
         if self.kitty_used || KITTY_USED_GLOBAL.load(Ordering::Relaxed) {
             let _ = stdout.write_all(img_preview::kitty_delete_preview_sequence().as_bytes());
@@ -419,50 +269,12 @@ impl TerminalGuard {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
         let _ = execute!(stdout, DisableFocusChange);
-        restore_terminal_best_effort();
-        #[cfg(windows)]
-        win_console::restore_console_mode(self.orig_conin_mode);
     }
 
-    fn set_mouse_capture(&self, enabled: bool) {
+    fn resume_extensions(&mut self, mouse_capture_enabled: bool) {
+        let _ = self.chrome.set_mouse_capture(mouse_capture_enabled);
         let mut stdout = io::stdout();
-        if enabled {
-            let _ = execute!(stdout, EnableMouseCapture);
-            #[cfg(windows)]
-            win_console::enforce_windows_mouse_capture();
-            let _ = write_vt_mouse_enable(&mut stdout);
-        } else {
-            let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(stdout, DisableMouseCapture);
-            #[cfg(windows)]
-            win_console::enable_windows_quick_edit();
-        }
-    }
-
-    fn resume(&self, mouse_capture_enabled: bool) -> Result<()> {
-        let mut stdout = io::stdout();
-        enable_raw_mode()?;
-        #[cfg(not(windows))]
-        {
-            execute!(
-                stdout,
-                EnterAlternateScreen,
-                EnableFocusChange,
-                EnableBracketedPaste
-            )?;
-            if mouse_capture_enabled {
-                execute!(stdout, EnableMouseCapture)?;
-                write_vt_mouse_enable(&mut stdout)?;
-            }
-        }
-        #[cfg(windows)]
-        {
-            execute!(stdout, EnterAlternateScreen, EnableFocusChange)?;
-            if mouse_capture_enabled {
-                execute!(stdout, EnableMouseCapture)?;
-                write_vt_mouse_enable(&mut stdout)?;
-            }
-        }
+        let _ = execute!(stdout, EnableFocusChange);
         if self.keyboard_enhanced {
             let _ = execute!(
                 stdout,
@@ -472,16 +284,11 @@ impl TerminalGuard {
                 )
             );
         }
-        #[cfg(windows)]
-        {
-            if mouse_capture_enabled {
-                win_console::enforce_windows_mouse_capture();
-                let _ = write_vt_mouse_enable(&mut stdout);
-            } else {
-                win_console::enable_windows_quick_edit();
-            }
-        }
-        Ok(())
+    }
+
+    fn restore(&mut self) {
+        self.suspend_extensions();
+        let _ = self.chrome.restore();
     }
 }
 
@@ -491,9 +298,7 @@ impl Drop for TerminalGuard {
     }
 }
 
-fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
-    #[cfg(not(windows))]
-    let _ = orig_conin_mode;
+fn install_panic_hook(keyboard_enhanced: bool) {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let mut stdout = io::stdout();
@@ -507,8 +312,6 @@ fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
         }
         let _ = execute!(stdout, DisableFocusChange);
         restore_terminal_best_effort();
-        #[cfg(windows)]
-        win_console::restore_console_mode(orig_conin_mode);
         prev(info);
     }));
 }
@@ -519,7 +322,11 @@ fn has_active_spinner(app: &AppState, ui: &UiState) -> bool {
 
 fn next_ui_deadline(app: &AppState, ui: &UiState, now: Instant) -> Option<Instant> {
     let spinner = has_active_spinner(app, ui).then(|| now + SPINNER_TICK_INTERVAL);
-    earliest_deadline(spinner, ui.toasts.next_expiry())
+    let toast_or_leader = earliest_deadline(
+        ui.toasts.next_expiry(),
+        ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
+    );
+    earliest_deadline(spinner, toast_or_leader)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -528,6 +335,8 @@ struct LayoutSnapshot {
     overlays_len: usize,
     top_overlay: Option<ui::overlays::OverlayKind>,
     show_nav_rail: bool,
+    zoomed_pane: Option<ui::app::PaneFocus>,
+    leader: Option<char>,
     board_drawer_open: bool,
     confluence_toc_open: bool,
     issue_local_filter_active: bool,
@@ -544,6 +353,8 @@ impl LayoutSnapshot {
             overlays_len: ui.overlays.len(),
             top_overlay: ui.overlays.last().map(Overlay::kind),
             show_nav_rail: ui.show_nav_rail,
+            zoomed_pane: ui.zoomed_pane,
+            leader: ui.leader.map(|l| l.leader),
             board_drawer_open: ui.board_ui.drawer_open,
             confluence_toc_open: ui.confluence_ui.toc_open,
             issue_local_filter_active: ui.issue_ui.local_filter_active,
@@ -1151,14 +962,7 @@ fn handle_terminal_event(
 
     match ev {
         CrosstermEvent::Key(key) => {
-            if let Some(act) = event::key_to_action(
-                key,
-                ui.active_tab,
-                ui.focus,
-                ui.has_overlay(),
-                ui.accepts_text_input(),
-                &ui.keymap,
-            ) {
+            if let Some(act) = event::resolve_key_with_leader(key, ui) {
                 *dirty = true;
                 if action::dispatch(act, app, ui) {
                     return TermEventOutcome::Quit;
@@ -1278,6 +1082,27 @@ pub async fn run_with_persona_and_theme(
     storage: Storage,
     theme_override: Option<String>,
 ) -> Result<()> {
+    run_with_persona_and_options(
+        config,
+        persona,
+        auth,
+        client,
+        storage,
+        theme_override,
+        false,
+    )
+    .await
+}
+
+pub async fn run_with_persona_and_options(
+    config: AppConfig,
+    persona: Persona,
+    auth: AuthManager,
+    client: AtlassianClient,
+    storage: Storage,
+    theme_override: Option<String>,
+    no_nerd_fonts: bool,
+) -> Result<()> {
     let (core_tx, mut core_rx) = mpsc::unbounded_channel::<CoreEvent>();
     let (ui_tx, mut ui_rx) = mpsc::unbounded_channel::<UiMsg>();
 
@@ -1295,7 +1120,7 @@ pub async fn run_with_persona_and_theme(
         _ => sync::spawn_sync_engine(config.clone(), client.clone(), storage.clone(), core_tx),
     };
 
-    let mut ui = UiState::from_config_with_persona(&config, persona);
+    let mut ui = UiState::from_config_with_options(&config, persona, no_nerd_fonts);
     ui.theme = ui::theme::Theme::resolve_theme(
         config.theme,
         config.theme_name.as_deref(),
@@ -1318,11 +1143,7 @@ pub async fn run_with_persona_and_theme(
     app.sync_open_item_watch(&ui);
 
     let (mut guard, mut terminal, graphics_caps) = TerminalGuard::enter(app.config.image_protocol)?;
-    #[cfg(windows)]
-    let orig_conin_mode = guard.orig_conin_mode;
-    #[cfg(not(windows))]
-    let orig_conin_mode = None;
-    install_panic_hook(guard.keyboard_enhanced, orig_conin_mode);
+    install_panic_hook(guard.keyboard_enhanced);
 
     ui.graphics_caps = graphics_caps;
     let mut pixel_rt = PixelPreviewRuntime::new(graphics_caps);
@@ -1337,13 +1158,18 @@ pub async fn run_with_persona_and_theme(
 
     loop {
         if let Some((target, initial)) = ui.editor_request.take() {
-            event_reader.pause();
             pixel_rt.clear_graphics_before_suspend(&mut terminal, &mut ui, &mut guard);
-            guard.restore();
-            let result = text_edit::external_edit(&initial);
-            guard.resume(ui.hover.capture_enabled)?;
-            terminal.clear()?;
-            event_reader.resume();
+            guard.suspend_extensions();
+            let result = run_with_suspended_tui(
+                &mut terminal,
+                &mut guard.chrome,
+                Some(&event_reader),
+                || {
+                    text_edit::external_edit(&initial)
+                        .map_err(|err| io::Error::other(err.to_string()))
+                },
+            );
+            guard.resume_extensions(ui.hover.capture_enabled);
             dirty = true;
             force_immediate_draw = true;
 
@@ -1380,7 +1206,13 @@ pub async fn run_with_persona_and_theme(
                 next_spinner_at = Some(now + SPINNER_TICK_INTERVAL);
             }
             let ui_deadline = if let Some(sp_at) = next_spinner_at {
-                earliest_deadline(Some(sp_at), ui.toasts.next_expiry())
+                earliest_deadline(
+                    Some(sp_at),
+                    earliest_deadline(
+                        ui.toasts.next_expiry(),
+                        ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
+                    ),
+                )
             } else {
                 next_ui_deadline(&app, &ui, now)
             };
@@ -1404,6 +1236,13 @@ pub async fn run_with_persona_and_theme(
                     let before = ui.toasts.len();
                     ui.toasts.tick(tick_now);
                     if ui.toasts.len() != before {
+                        dirty = true;
+                    }
+                    if ui
+                        .leader
+                        .is_some_and(|l| l.is_expired(tick_now, WHICH_KEY_TIMEOUT))
+                    {
+                        ui.leader = None;
                         dirty = true;
                     }
                     if has_active_spinner(&app, &ui) {
@@ -1635,12 +1474,7 @@ pub async fn run_with_persona_and_theme(
             {
                 event_reader.pause();
                 let _ = img_preview::refresh_cell_pixel_size(&mut pixel_rt.graphics_caps);
-                if ui.hover.capture_enabled {
-                    win_console::enforce_windows_mouse_capture();
-                    let _ = write_vt_mouse_enable(terminal.backend_mut());
-                } else {
-                    win_console::enable_windows_quick_edit();
-                }
+                guard.set_mouse_capture(ui.hover.capture_enabled);
                 event_reader.resume();
             }
             #[cfg(not(windows))]
@@ -1803,20 +1637,6 @@ mod tests {
         assert!(current_pending_pixel_graphic(area, &app, &ui).is_none());
 
         let _ = app.sync_ctrl.request(SyncCommand::Shutdown);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn test_windows_mouse_capture_mode_bits() {
-        // 0x0098 = ENABLE_WINDOW_INPUT (0x0008) | ENABLE_MOUSE_INPUT (0x0010) | ENABLE_EXTENDED_FLAGS (0x0080)
-        assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE, 0x0098);
-        assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE & 0x0040, 0); // QuickEdit cleared
-        assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE & 0x0200, 0); // VTInput cleared
-
-        // 0x00C8 = ENABLE_WINDOW_INPUT (0x0008) | ENABLE_QUICK_EDIT_MODE (0x0040) | ENABLE_EXTENDED_FLAGS (0x0080)
-        assert_eq!(win_console::TUI_QUICK_EDIT_MODE, 0x00C8);
-        assert_ne!(win_console::TUI_QUICK_EDIT_MODE & 0x0040, 0); // QuickEdit restored
-        assert_eq!(win_console::TUI_QUICK_EDIT_MODE & 0x0010, 0); // MouseInput cleared
     }
 
     #[test]
@@ -2078,6 +1898,19 @@ mod tests {
             ttl: Duration::from_millis(40),
         });
         assert_eq!(next_ui_deadline(&app, &ui, now), Some(soon_expiry));
+
+        // Leader timeout wakes the loop when idle and returns None once cleared (0.0% idle CPU).
+        app.syncing = false;
+        ui.toasts.clear();
+        assert_eq!(next_ui_deadline(&app, &ui, now), None);
+        let leader = bitefoundry_tui_chrome::LeaderState::new('g', now);
+        ui.leader = Some(leader);
+        assert_eq!(
+            next_ui_deadline(&app, &ui, now),
+            Some(leader.expiry(WHICH_KEY_TIMEOUT))
+        );
+        ui.leader = None;
+        assert_eq!(next_ui_deadline(&app, &ui, now), None);
         let _ = app.sync_ctrl.request(SyncCommand::Shutdown);
     }
 
@@ -2107,6 +1940,19 @@ mod tests {
         ui.nav_width_override = Some(32);
         let snap5 = LayoutSnapshot::capture(&ui);
         assert_ne!(snap4, snap5);
+
+        ui.zoomed_pane = Some(ui::app::PaneFocus::Main);
+        let snap6 = LayoutSnapshot::capture(&ui);
+        assert_ne!(snap5, snap6);
+        assert_eq!(snap6.zoomed_pane, Some(ui::app::PaneFocus::Main));
+
+        ui.leader = Some(bitefoundry_tui_chrome::LeaderState::new(
+            'g',
+            Instant::now(),
+        ));
+        let snap7 = LayoutSnapshot::capture(&ui);
+        assert_ne!(snap6, snap7);
+        assert_eq!(snap7.leader, Some('g'));
 
         let _ = app.sync_ctrl.request(SyncCommand::Shutdown);
     }

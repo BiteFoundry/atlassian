@@ -1732,3 +1732,170 @@ fn parses_smart_view_shortcuts_short_flags_and_aliases() {
         "-j"
     ])));
 }
+
+#[test]
+fn wave_s2_cli_flags_have_no_collisions_and_parse_print_pager_and_no_nerd_fonts() {
+    use clap::CommandFactory;
+
+    // Zero clap short-flag or conflict panics across both personas.
+    Cli::command().debug_assert();
+    ConfluenceCli::command().debug_assert();
+
+    // Global `--no-nerd-fonts` parses for both personas and with subcommands.
+    let cli = Cli::try_parse_from(["atlassian", "--no-nerd-fonts"]).unwrap();
+    assert!(cli.no_nerd_fonts);
+    let conf = ConfluenceCli::try_parse_from(["confluence", "tui", "--no-nerd-fonts"]).unwrap();
+    assert!(conf.no_nerd_fonts);
+
+    // `-p` / `--print` and `--pager` on Jira & Confluence `view`.
+    let jira_view = Cli::try_parse_from(["atlassian", "view", "ENG-101", "-p", "--pager"]).unwrap();
+    assert!(matches!(
+        jira_view.command,
+        Some(Command::Jira(JiraSubcommand::View {
+            key,
+            print: true,
+            pager: true,
+            ..
+        })) if key == "ENG-101"
+    ));
+
+    let wiki_view = Cli::try_parse_from(["atlassian", "wiki", "view", "40211", "--print"]).unwrap();
+    assert!(matches!(
+        wiki_view.command,
+        Some(Command::Wiki {
+            command: WikiCommand::View {
+                page_id,
+                print: true,
+                pager: false,
+                ..
+            }
+        }) if page_id == "40211"
+    ));
+
+    let conf_view =
+        ConfluenceCli::try_parse_from(["confluence", "view", "40211", "-p", "--no-nerd-fonts"])
+            .unwrap();
+    assert!(conf_view.no_nerd_fonts);
+    assert!(matches!(
+        conf_view.command,
+        Some(ConfluenceCommand::Wiki(WikiCommand::View {
+            page_id,
+            print: true,
+            ..
+        })) if page_id == "40211"
+    ));
+
+    // `-p` and `--json` conflict cleanly.
+    assert!(Cli::try_parse_from(["atlassian", "view", "ENG-101", "-p", "--json"]).is_err());
+    assert!(Cli::try_parse_from(["atlassian", "wiki", "view", "40211", "--pager", "-j"]).is_err());
+}
+
+#[test]
+fn wave_s2_ansi_print_mode_honors_four_color_tiers_and_zero_esc_in_no_color() {
+    use crate::models::{IssueDetail, IssueType, PageDetail, PageSummary};
+    use crate::ui::theme::Theme;
+    use bitefoundry_theme::TerminalColorTier;
+    use bitefoundry_tui_chrome::{ASCII_ICONS, UNICODE_ICONS};
+
+    let mut issue = IssueDetail::default();
+    issue.summary.key = "ENG-101".into();
+    issue.summary.summary = "Wave S2 ANSI print verification".into();
+    issue.summary.status = IssueStatus {
+        id: "3".into(),
+        name: "In Progress".into(),
+        category: StatusCategory::InProgress,
+    };
+    issue.summary.issue_type = IssueType {
+        id: "1".into(),
+        name: "Story".into(),
+        subtask: false,
+        epic: false,
+    };
+    issue.description_markdown = "## Summary\n\nShip **styled** output with `NO_COLOR=1`.".into();
+
+    let dark = Theme::midnight_dark();
+    let tc = super::format::format_issue_ansi(
+        &issue,
+        &dark,
+        UNICODE_ICONS,
+        TerminalColorTier::TrueColor,
+        88,
+    );
+    assert!(tc.contains("\x1b["), "TrueColor must emit ANSI SGR: {tc:?}");
+    assert!(tc.contains("38;2;"), "TrueColor must emit RGB SGR: {tc:?}");
+    assert!(tc.contains("ENG-101"));
+    assert!(tc.contains("IN PROGRESS"));
+
+    let a256 = super::format::format_issue_ansi(
+        &issue,
+        &Theme::ansi256(),
+        UNICODE_ICONS,
+        TerminalColorTier::Ansi256,
+        88,
+    );
+    assert!(a256.contains("38;5;"), "Ansi256 must emit 256-color SGR");
+    assert!(!a256.contains("38;2;"), "Ansi256 must not emit RGB SGR");
+
+    let a16 = super::format::format_issue_ansi(
+        &issue,
+        &Theme::ansi16(),
+        ASCII_ICONS,
+        TerminalColorTier::Ansi16,
+        88,
+    );
+    assert!(a16.contains("\x1b["), "Ansi16 must emit SGR");
+    assert!(!a16.contains("38;2;"), "Ansi16 must not emit RGB SGR");
+    assert!(!a16.contains("38;5;"), "Ansi16 must not emit 256-color SGR");
+    assert!(a16.contains("[D] Description"));
+
+    let nc = super::format::format_issue_ansi(
+        &issue,
+        &Theme::no_color(),
+        ASCII_ICONS,
+        TerminalColorTier::NoColor,
+        88,
+    );
+    assert!(
+        !nc.as_bytes().contains(&0x1b),
+        "NoColor issue print must emit 0 ESC bytes: {nc:?}"
+    );
+    assert!(nc.contains("ENG-101"));
+    assert!(nc.contains("Wave S2 ANSI print verification"));
+
+    let page = PageDetail {
+        summary: PageSummary {
+            id: "40211".into(),
+            space_key: "ENG".into(),
+            title: "Runbook Guide".into(),
+            version_number: 4,
+            web_url: "https://acme.atlassian.net/wiki/pages/40211".into(),
+            ..Default::default()
+        },
+        body_markdown: "# Rollout\n\n- Check metrics\n- Promote canary".into(),
+        ..Default::default()
+    };
+
+    let page_tc = super::format::format_page_ansi(
+        &page,
+        &dark,
+        UNICODE_ICONS,
+        TerminalColorTier::TrueColor,
+        88,
+    );
+    assert!(page_tc.contains("\x1b["));
+    assert!(page_tc.contains("Runbook Guide"));
+
+    let page_nc = super::format::format_page_ansi(
+        &page,
+        &Theme::no_color(),
+        ASCII_ICONS,
+        TerminalColorTier::NoColor,
+        88,
+    );
+    assert!(
+        !page_nc.as_bytes().contains(&0x1b),
+        "NoColor page print must emit 0 ESC bytes: {page_nc:?}"
+    );
+    assert!(page_nc.contains("Runbook Guide"));
+    assert!(page_nc.contains("[D] "));
+}

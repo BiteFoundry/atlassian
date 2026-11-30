@@ -44,6 +44,9 @@ pub struct Cli {
     /// tokyo-night, nord, dracula, warm-paper, or custom .toml theme name)
     #[arg(long, global = true, value_name = "THEME")]
     pub theme: Option<String>,
+    /// Use pure 7-bit ASCII icons instead of Unicode glyphs (for legacy terminals / fonts)
+    #[arg(long = "no-nerd-fonts", global = true)]
+    pub no_nerd_fonts: bool,
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -63,6 +66,9 @@ pub struct ConfluenceCli {
     /// tokyo-night, nord, dracula, warm-paper, or custom .toml theme name)
     #[arg(long, global = true, value_name = "THEME")]
     pub theme: Option<String>,
+    /// Use pure 7-bit ASCII icons instead of Unicode glyphs (for legacy terminals / fonts)
+    #[arg(long = "no-nerd-fonts", global = true)]
+    pub no_nerd_fonts: bool,
     #[command(subcommand)]
     pub command: Option<ConfluenceCommand>,
 }
@@ -461,6 +467,12 @@ pub enum WikiCommand {
         preview_images: bool,
         #[arg(short = 'o', long)]
         offline: bool,
+        /// Render styled ANSI output to stdout (honors NO_COLOR and terminal color tier)
+        #[arg(short = 'p', long = "print", conflicts_with = "json")]
+        print: bool,
+        /// Pipe styled ANSI output through $PAGER (defaults to `less -FRX` on Unix)
+        #[arg(long = "pager", conflicts_with = "json")]
+        pager: bool,
         #[arg(short = 'j', long)]
         json: bool,
         /// Accepted for compatibility: compact is the default for --json
@@ -654,6 +666,12 @@ pub enum JiraSubcommand {
         preview_images: bool,
         #[arg(short = 'o', long)]
         offline: bool,
+        /// Render styled ANSI output to stdout (honors NO_COLOR and terminal color tier)
+        #[arg(short = 'p', long = "print", conflicts_with = "json")]
+        print: bool,
+        /// Pipe styled ANSI output through $PAGER (defaults to `less -FRX` on Unix)
+        #[arg(long = "pager", conflicts_with = "json")]
+        pager: bool,
         #[arg(short = 'j', long)]
         json: bool,
         /// Accepted for compatibility: compact is the default for --json

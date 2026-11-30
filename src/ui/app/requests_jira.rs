@@ -999,4 +999,44 @@ impl AppState {
             }
         }
     }
+
+    pub fn request_delete_issue(&mut self, ui: &mut UiState, site_id: Option<&str>, key: &str) {
+        let site = self.issue_write_site(site_id);
+        let (resolved_site, client) = self.site_id_and_client_for(site.as_deref());
+        let task_label = format!("Delete {key}");
+        if tokio::runtime::Handle::try_current().is_err() {
+            let _ = self.storage.delete_issue_for_site(&resolved_site, key);
+            self.handle_ui_msg(
+                ui,
+                UiMsg::IssueDeleted {
+                    site_id: resolved_site,
+                    key: key.to_string(),
+                    task_label,
+                },
+            );
+            return;
+        }
+        ui.tasks.begin(&task_label);
+        let storage = self.storage.clone();
+        let tx = self.ui_tx.clone();
+        let key_owned = key.to_string();
+        tokio::spawn(async move {
+            match client.delete_issue(&key_owned).await {
+                Ok(()) => {
+                    let _ = storage.delete_issue_for_site(&resolved_site, &key_owned);
+                    let _ = tx.send(UiMsg::IssueDeleted {
+                        site_id: resolved_site,
+                        key: key_owned,
+                        task_label,
+                    });
+                }
+                Err(e) => {
+                    let _ = tx.send(UiMsg::IssueActionFailed {
+                        task_label,
+                        error: format!("Failed to delete {key_owned}: {e}"),
+                    });
+                }
+            }
+        });
+    }
 }
