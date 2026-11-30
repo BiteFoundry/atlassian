@@ -308,8 +308,8 @@ fn dispatch_when_overlay_active(
                         Overlay::ThemePicker(picker) => {
                             if let Some(entry) = picker.selected_entry() {
                                 ui.theme = crate::ui::theme::Theme::from_tokens(&entry.tokens);
-                                ui.wiki_render_cache = None;
-                                ui.issue_render_cache = None;
+                                ui.wiki_render_cache.clear();
+                                ui.issue_render_cache.clear();
                             }
                         }
                         _ => {}

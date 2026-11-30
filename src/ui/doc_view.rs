@@ -1,6 +1,11 @@
 //! Rich `DocBlock` -> styled `Vec<Line<'static>>` renderer (Unicode width-aware).
 
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    cell::RefCell,
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 
 use bitefoundry_html::layout::{
     pad_display_width, render_wrapped_table, wrap_styled_spans, TableAlign, TableBorder, TableSpec,
@@ -10,6 +15,7 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
+use rustc_hash::{FxHashMap, FxHasher};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
@@ -140,6 +146,200 @@ pub fn render_blocks_with_prefix(
         out.pop();
     }
     out
+}
+
+const SECTION_RENDER_CACHE_MAX: usize = 1024;
+const SECTION_FLAG_INLINE_IMAGES: u8 = 1 << 0;
+const SECTION_FLAG_SHOW_HREFS: u8 = 1 << 1;
+
+/// Allocation-free theme signature covering every palette token read by rich document renderers.
+pub(crate) fn theme_render_sig(theme: &Theme) -> u64 {
+    let mut h = FxHasher::default();
+    theme.no_color.hash(&mut h);
+    theme.accent.hash(&mut h);
+    theme.accent_soft.hash(&mut h);
+    theme.bg_canvas.hash(&mut h);
+    theme.fg_primary.hash(&mut h);
+    theme.fg_muted.hash(&mut h);
+    theme.border.hash(&mut h);
+    theme.success.hash(&mut h);
+    theme.warning.hash(&mut h);
+    theme.error.hash(&mut h);
+    theme.jira_cobalt.hash(&mut h);
+    theme.confluence_teal.hash(&mut h);
+    theme.note.hash(&mut h);
+    theme.chip_bg.hash(&mut h);
+    theme.chip_fg.hash(&mut h);
+    theme.wiki_chip_bg.hash(&mut h);
+    theme.mention_bg.hash(&mut h);
+    theme.mention_fg.hash(&mut h);
+    theme.code_bg.hash(&mut h);
+    theme.lozenge_todo_bg.hash(&mut h);
+    theme.lozenge_todo_fg.hash(&mut h);
+    theme.lozenge_progress_bg.hash(&mut h);
+    theme.lozenge_progress_fg.hash(&mut h);
+    theme.lozenge_done_bg.hash(&mut h);
+    theme.lozenge_done_fg.hash(&mut h);
+    h.finish()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct SectionRenderKey {
+    content_hash: u64,
+    env_sig: u64,
+    width: u16,
+    prefix_tag: u8,
+    flags: u8,
+}
+
+struct SectionRenderCache {
+    entries: FxHashMap<SectionRenderKey, (u64, Arc<[Line<'static>]>)>,
+    access_seq: u64,
+}
+
+impl SectionRenderCache {
+    fn new() -> Self {
+        Self {
+            entries: FxHashMap::default(),
+            access_seq: 0,
+        }
+    }
+
+    fn next_seq(&mut self) -> u64 {
+        self.access_seq = self.access_seq.wrapping_add(1);
+        self.access_seq
+    }
+
+    fn get(&mut self, key: &SectionRenderKey) -> Option<Arc<[Line<'static>]>> {
+        let seq = self.next_seq();
+        let entry = self.entries.get_mut(key)?;
+        entry.0 = seq;
+        Some(Arc::clone(&entry.1))
+    }
+
+    fn insert(&mut self, key: SectionRenderKey, lines: Arc<[Line<'static>]>) {
+        let seq = self.next_seq();
+        self.entries.insert(key, (seq, lines));
+        if self.entries.len() > SECTION_RENDER_CACHE_MAX {
+            self.evict_half();
+        }
+    }
+
+    fn evict_half(&mut self) {
+        let target_keep = SECTION_RENDER_CACHE_MAX / 2;
+        if self.entries.len() <= target_keep {
+            return;
+        }
+        let mut seqs: Vec<u64> = self.entries.values().map(|(seq, _)| *seq).collect();
+        let pivot_idx = seqs.len().saturating_sub(target_keep);
+        let (_, pivot, _) = seqs.select_nth_unstable(pivot_idx);
+        let cutoff = *pivot;
+        self.entries.retain(|_, (seq, _)| *seq >= cutoff);
+    }
+
+    #[cfg(test)]
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+thread_local! {
+    static SECTION_RENDER_CACHE: RefCell<SectionRenderCache> =
+        RefCell::new(SectionRenderCache::new());
+    #[cfg(test)]
+    static SECTION_RENDER_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_section_render_cache_for_tests() {
+    SECTION_RENDER_CACHE.with_borrow_mut(SectionRenderCache::clear);
+    SECTION_RENDER_MISSES.set(0);
+}
+
+#[cfg(test)]
+pub(crate) fn section_render_misses_for_tests() -> usize {
+    SECTION_RENDER_MISSES.get()
+}
+
+/// Renders a document body or comment section through a bounded `FxHashMap` LRU cache so
+/// single-comment additions or metadata edits reuse unchanged body/comment `Arc<[Line<'static>]>`
+/// slices in O(1) without re-parsing Markdown or re-wrapping styled spans.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_blocks_or_markdown_cached(
+    blocks: &[DocBlock],
+    markdown: Option<&str>,
+    width: u16,
+    theme: &Theme,
+    image_cache: Option<&DecodedImageCache>,
+    inline_images: bool,
+    show_hrefs: bool,
+    prefix: &[Span<'static>],
+    prefix_tag: u8,
+) -> Arc<[Line<'static>]> {
+    if width == 0 {
+        return Arc::from([]);
+    }
+
+    let mut ch = FxHasher::default();
+    if blocks.is_empty() {
+        0u8.hash(&mut ch);
+        markdown.unwrap_or("").hash(&mut ch);
+    } else {
+        1u8.hash(&mut ch);
+        blocks.hash(&mut ch);
+    }
+    let content_hash = ch.finish();
+
+    let mut eh = FxHasher::default();
+    theme_render_sig(theme).hash(&mut eh);
+    if inline_images {
+        if let Some(cache) = image_cache {
+            cache.len().hash(&mut eh);
+            cache.total_bytes().hash(&mut eh);
+        }
+    }
+    let env_sig = eh.finish();
+
+    let mut flags = 0u8;
+    if inline_images && image_cache.is_some() {
+        flags |= SECTION_FLAG_INLINE_IMAGES;
+    }
+    if show_hrefs {
+        flags |= SECTION_FLAG_SHOW_HREFS;
+    }
+
+    let key = SectionRenderKey {
+        content_hash,
+        env_sig,
+        width,
+        prefix_tag,
+        flags,
+    };
+
+    if let Some(hit) = SECTION_RENDER_CACHE.with_borrow_mut(|cache| cache.get(&key)) {
+        return hit;
+    }
+
+    #[cfg(test)]
+    SECTION_RENDER_MISSES.set(SECTION_RENDER_MISSES.get() + 1);
+
+    let resolved = blocks_or_markdown(blocks, markdown);
+    let rendered: Arc<[Line<'static>]> = if resolved.is_empty() {
+        Arc::from([])
+    } else {
+        Arc::from(render_blocks_with_prefix(
+            &resolved,
+            width,
+            theme,
+            image_cache,
+            inline_images,
+            show_hrefs,
+            prefix,
+        ))
+    };
+
+    SECTION_RENDER_CACHE.with_borrow_mut(|cache| cache.insert(key, Arc::clone(&rendered)));
+    rendered
 }
 
 /// Renders a slice of `InlineNode`s into styled `Span`s, optionally appending ` (https://...)` next to link labels.
