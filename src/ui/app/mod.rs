@@ -41,7 +41,7 @@ pub use state::{
     IssueUiState, KanbanColumn, MyWorkUiState, PaneFocus, SearchUiState, SpacePaneRow, TreeRow,
     UiMsg, UiState, WorkspaceTab, TAB_LABELS,
 };
-pub(crate) use state::{CachedLineHit, CachedRenderedDoc};
+pub(crate) use state::{CachedLineHit, CachedRenderedDoc, SegmentedDocBuilder};
 
 /// Maximum uncached sibling issues/pages warmed per interactive TUI list/tree load.
 pub(super) const INTERACTIVE_SIBLING_PREFETCH_LIMIT: usize = 3;

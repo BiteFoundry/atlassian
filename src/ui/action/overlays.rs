@@ -128,8 +128,8 @@ fn revert_theme_picker(
             &config::config_dir(),
         );
     }
-    ui.wiki_render_cache = None;
-    ui.issue_render_cache = None;
+    ui.wiki_render_cache.clear();
+    ui.issue_render_cache.clear();
 }
 
 fn handle_theme_picker_action(action: Action, app: &mut AppState, ui: &mut UiState) -> OverlayStep {
@@ -182,8 +182,8 @@ fn handle_theme_picker_action(action: Action, app: &mut AppState, ui: &mut UiSta
                 ui.pop_overlay();
                 if let Some((id, label, tokens)) = confirmed {
                     ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
-                    ui.wiki_render_cache = None;
-                    ui.issue_render_cache = None;
+                    ui.wiki_render_cache.clear();
+                    ui.issue_render_cache.clear();
                     app.cli_theme_override = None;
                     app.config.theme_name = Some(id);
                     app.image_cache.clear();
@@ -211,8 +211,8 @@ fn handle_theme_picker_action(action: Action, app: &mut AppState, ui: &mut UiSta
 
     if let Some(tokens) = preview_tokens {
         ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
-        ui.wiki_render_cache = None;
-        ui.issue_render_cache = None;
+        ui.wiki_render_cache.clear();
+        ui.issue_render_cache.clear();
     }
     OverlayStep::Done
 }
@@ -261,8 +261,8 @@ pub(super) fn handle_theme_picker_mouse_click(
         };
         if let Some(tokens) = preview_tokens {
             ui.theme = crate::ui::theme::Theme::from_tokens(&tokens);
-            ui.wiki_render_cache = None;
-            ui.issue_render_cache = None;
+            ui.wiki_render_cache.clear();
+            ui.issue_render_cache.clear();
         }
     }
 

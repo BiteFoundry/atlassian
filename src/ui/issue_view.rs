@@ -1,7 +1,6 @@
 //! Tab 1 (`Ctrl+2`): Minimal-chrome Jira Issue Explorer, JQL Navigator, and Native Issue Inspector.
 
 use std::{
-    collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
     sync::Arc,
 };
@@ -15,16 +14,20 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
     Frame,
 };
+use rustc_hash::FxHasher;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
     config::DensityMode,
     models::{IssueDetail, StatusCategory},
     ui::{
-        app::{AppState, CachedLineHit, CachedRenderedDoc, PaneFocus, UiState, WorkspaceTab},
+        app::{
+            AppState, CachedLineHit, CachedRenderedDoc, PaneFocus, SegmentedDocBuilder, UiState,
+            WorkspaceTab,
+        },
         chrome::{draw_horizontal_hairline, fill_surface, visible_window},
         doc_view::{
-            blocks_or_markdown, pad_right_width, render_blocks_with_prefix, truncate_width,
+            pad_right_width, render_blocks_or_markdown_cached, theme_render_sig, truncate_width,
         },
         hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
     },
@@ -807,25 +810,14 @@ pub fn draw_issue_inspector_pane(
     };
 
     let cache_key = issue_render_cache_key(detail, inner.width, compact_drawer, app, ui);
-    let cache_hit = ui
-        .issue_render_cache
-        .as_ref()
-        .is_some_and(|c| c.key == cache_key);
-    if !cache_hit {
-        let (lines, action_row, row_hits) =
-            build_issue_inspector_lines_with_hits(detail, inner.width, app, ui, compact_drawer);
-        ui.issue_render_cache = Some(CachedRenderedDoc {
-            key: cache_key,
-            lines: Arc::from(lines),
-            action_row,
-            hits: Arc::from(row_hits),
-        });
-    }
-    let cached = ui
-        .issue_render_cache
-        .as_ref()
-        .expect("issue render cache populated");
-    let total_lines = cached.lines.len();
+    let cached = if let Some(hit) = ui.issue_render_cache.get(cache_key) {
+        hit
+    } else {
+        let built = build_issue_inspector_doc(detail, inner.width, app, ui, compact_drawer);
+        ui.issue_render_cache.insert(cache_key, built.clone());
+        built
+    };
+    let total_lines = cached.total_lines();
     let max_scroll = total_lines.saturating_sub(inner.height as usize) as u16;
     let clamped_scroll = scroll.min(max_scroll);
     let action_row_u16 = cached.action_row as u16;
@@ -833,8 +825,7 @@ pub fn draw_issue_inspector_pane(
     let vis_end = scroll_usize
         .saturating_add(inner.height as usize)
         .min(total_lines);
-    let visible_lines: Vec<Line<'static>> = cached.lines[scroll_usize..vis_end].to_vec();
-    let hits = Arc::clone(&cached.hits);
+    let visible_lines = cached.slice_lines(scroll_usize, vis_end);
 
     if ui.active_tab == WorkspaceTab::Board {
         ui.board_ui.detail_max_scroll = max_scroll;
@@ -858,19 +849,15 @@ pub fn draw_issue_inspector_pane(
         }
     }
 
-    // Register clickable subtasks, linked issues/pages, attachments, and Add Comment prompt.
-    for hit in hits.iter() {
-        if hit.line_idx >= scroll_usize {
-            let vis_row = hit.line_idx - scroll_usize;
-            if vis_row < inner.height as usize {
-                let y = inner.y + vis_row as u16;
-                let x = inner.x.saturating_add(hit.x_offset);
-                if x < inner.right() {
-                    let max_w = inner.right().saturating_sub(x);
-                    let w = hit.width.map_or(max_w, |w| w.min(max_w));
-                    ui.hitmap.add_line(x, y, w, hit.target);
-                }
-            }
+    // Register clickable subtasks, linked issues/pages, attachments, and Add Comment prompt in O(log H + visible).
+    for hit in cached.visible_hits(scroll_usize, vis_end) {
+        let vis_row = hit.line_idx - scroll_usize;
+        let y = inner.y + vis_row as u16;
+        let x = inner.x.saturating_add(hit.x_offset);
+        if x < inner.right() {
+            let max_w = inner.right().saturating_sub(x);
+            let w = hit.width.map_or(max_w, |w| w.min(max_w));
+            ui.hitmap.add_line(x, y, w, hit.target);
         }
     }
 
@@ -910,16 +897,17 @@ fn issue_render_cache_key(
     app: &AppState,
     ui: &UiState,
 ) -> u64 {
-    let mut h = DefaultHasher::new();
+    let mut h = FxHasher::default();
     width.hash(&mut h);
     compact.hash(&mut h);
     (app.config.density == DensityMode::Compact).hash(&mut h);
-    ui.theme.no_color.hash(&mut h);
-    format!("{:?}", ui.theme.accent).hash(&mut h);
+    theme_render_sig(&ui.theme).hash(&mut h);
     ui.inline_images.hash(&mut h);
     ui.show_hrefs.hash(&mut h);
-    app.image_cache.len().hash(&mut h);
-    app.image_cache.total_bytes().hash(&mut h);
+    if ui.inline_images {
+        app.image_cache.len().hash(&mut h);
+        app.image_cache.total_bytes().hash(&mut h);
+    }
     let s = &detail.summary;
     s.key.hash(&mut h);
     s.project_key.hash(&mut h);
@@ -937,8 +925,11 @@ fn issue_render_cache_key(
     s.story_points.map(f64::to_bits).hash(&mut h);
     s.updated_at.hash(&mut h);
     detail.fix_versions.hash(&mut h);
-    detail.description_markdown.hash(&mut h);
-    detail.description_blocks.len().hash(&mut h);
+    if detail.description_blocks.is_empty() {
+        detail.description_markdown.hash(&mut h);
+    } else {
+        detail.description_blocks.hash(&mut h);
+    }
     for st in &detail.subtasks {
         st.key.hash(&mut h);
         st.summary.hash(&mut h);
@@ -963,8 +954,11 @@ fn issue_render_cache_key(
         c.id.hash(&mut h);
         c.author.display_name.hash(&mut h);
         c.created_at.hash(&mut h);
-        c.body_markdown.hash(&mut h);
-        c.blocks.len().hash(&mut h);
+        if c.blocks.is_empty() {
+            c.body_markdown.hash(&mut h);
+        } else {
+            c.blocks.hash(&mut h);
+        }
     }
     h.finish()
 }
@@ -1019,6 +1013,9 @@ fn register_issue_action_buttons(x: u16, row: u16, width: u16, compact: bool, hi
 
 type IssueLineHit = CachedLineHit;
 
+const PREFIX_TAG_ISSUE_DESC: u8 = 2;
+const PREFIX_TAG_ISSUE_COMMENT: u8 = 3;
+
 pub fn build_issue_inspector_lines(
     detail: &IssueDetail,
     width: u16,
@@ -1026,21 +1023,20 @@ pub fn build_issue_inspector_lines(
     ui: &UiState,
     compact: bool,
 ) -> Vec<Line<'static>> {
-    build_issue_inspector_lines_with_hits(detail, width, app, ui, compact).0
+    build_issue_inspector_doc(detail, width, app, ui, compact).to_vec()
 }
 
-fn build_issue_inspector_lines_with_hits(
+fn build_issue_inspector_doc(
     detail: &IssueDetail,
     width: u16,
     app: &AppState,
     ui: &UiState,
     compact: bool,
-) -> (Vec<Line<'static>>, usize, Vec<IssueLineHit>) {
+) -> CachedRenderedDoc {
     let theme = &ui.theme;
     let is_compact = compact || app.config.density == DensityMode::Compact;
     let w = (width as usize).max(20);
-    let mut lines = Vec::new();
-    let mut row_hits = Vec::new();
+    let mut doc = SegmentedDocBuilder::default();
     let s = &detail.summary;
 
     // 1. Breadcrumb
@@ -1050,7 +1046,7 @@ fn build_issue_inspector_lines_with_hits(
         .map(|p| format!("{p} / "))
         .unwrap_or_default();
     let (type_icon, type_color) = theme.issue_type_badge(&s.issue_type);
-    lines.extend(wrap_styled_spans(
+    doc.extend_lines(wrap_styled_spans(
         &[
             Span::styled(format!("{type_icon} "), Style::default().fg(type_color)),
             Span::styled(
@@ -1066,7 +1062,7 @@ fn build_issue_inspector_lines_with_hits(
     ));
 
     // 2. Bold Summary
-    lines.extend(wrap_styled_spans(
+    doc.extend_lines(wrap_styled_spans(
         &[Span::styled(
             s.summary.clone(),
             Style::default().add_modifier(Modifier::BOLD),
@@ -1079,7 +1075,7 @@ fn build_issue_inspector_lines_with_hits(
     ));
 
     // 3. Action hint bar
-    let action_row = lines.len();
+    let action_row = doc.len();
     let action_bar = format!(
         " {}",
         issue_action_buttons(compact)
@@ -1093,11 +1089,11 @@ fn build_issue_inspector_lines_with_hits(
     } else {
         Style::default().fg(theme.accent_soft)
     };
-    lines.push(Line::from(Span::styled(
+    doc.push_line(Line::from(Span::styled(
         truncate_width(&action_bar, w),
         action_style,
     )));
-    lines.push(Line::from(Span::styled(
+    doc.push_line(Line::from(Span::styled(
         "─".repeat(w.min(120)),
         theme.subtle_style(),
     )));
@@ -1135,13 +1131,13 @@ fn build_issue_inspector_lines_with_hits(
         .map(|p| format!("{p:.1}"))
         .unwrap_or_else(|| "-".to_string());
 
-    let push_wrapped_meta = |lines: &mut Vec<Line<'static>>,
+    let push_wrapped_meta = |doc: &mut SegmentedDocBuilder,
                              label: &str,
                              label_style: Style,
                              value_spans: Vec<Span<'static>>| {
         let first_pfx = [Span::styled(label.to_string(), label_style)];
         let cont_pfx = [Span::raw("  ")];
-        lines.extend(wrap_styled_spans(
+        doc.extend_lines(wrap_styled_spans(
             &value_spans,
             w,
             WrapPrefix {
@@ -1162,7 +1158,7 @@ fn build_issue_inspector_lines_with_hits(
         + "   Priority: ".width()
         + prio_span.content.width();
     if !stacked && status_prio_w <= w {
-        lines.push(Line::from(vec![
+        doc.push_line(Line::from(vec![
             Span::styled(" Status: ", theme.muted_style()),
             status_span,
             Span::raw("   "),
@@ -1171,13 +1167,13 @@ fn build_issue_inspector_lines_with_hits(
         ]));
     } else {
         push_wrapped_meta(
-            &mut lines,
+            &mut doc,
             " Status: ",
             theme.muted_style(),
             vec![status_span],
         );
         push_wrapped_meta(
-            &mut lines,
+            &mut doc,
             " Priority: ",
             theme.muted_style(),
             vec![prio_span],
@@ -1191,19 +1187,19 @@ fn build_issue_inspector_lines_with_hits(
             let left_full = format!(" {l_label}{l_val}");
             let right_full = format!("{r_label}{r_val}");
             if !stacked && left_full.width() < col1_w && right_full.width() <= col2_w {
-                lines.push(Line::from(vec![
+                doc.push_line(Line::from(vec![
                     Span::styled(pad_right_width(&left_full, col1_w), l_style),
                     Span::styled(right_full, r_style),
                 ]));
             } else {
                 push_wrapped_meta(
-                    &mut lines,
+                    &mut doc,
                     &format!(" {l_label}"),
                     theme.muted_style(),
                     vec![Span::styled(l_val.to_string(), l_style)],
                 );
                 push_wrapped_meta(
-                    &mut lines,
+                    &mut doc,
                     &format!(" {r_label}"),
                     theme.muted_style(),
                     vec![Span::styled(r_val.to_string(), r_style)],
@@ -1236,48 +1232,52 @@ fn build_issue_inspector_lines_with_hits(
         theme.muted_style(),
     );
     push_wrapped_meta(
-        &mut lines,
+        &mut doc,
         " Updated: ",
         theme.muted_style(),
         vec![Span::styled(s.updated_at.clone(), theme.muted_style())],
     );
     if !is_compact {
-        lines.push(Line::from(""));
+        doc.push_line(Line::from(""));
     }
 
-    // 5. Description
-    lines.push(Line::from(Span::styled(
+    // 5. Description (cached per-section as Arc<[Line<'static>]>)
+    doc.push_line(Line::from(Span::styled(
         " ▾ Description",
         theme.accent_style(),
     )));
-    let desc_blocks = blocks_or_markdown(
-        &detail.description_blocks,
-        (!detail.description_markdown.trim().is_empty())
-            .then_some(detail.description_markdown.as_str()),
-    );
-    if desc_blocks.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "  (no description)",
-            theme.muted_style(),
-        )));
+    let desc_md = (!detail.description_markdown.trim().is_empty())
+        .then_some(detail.description_markdown.as_str());
+    let desc_seg = if detail.description_blocks.is_empty() && desc_md.is_none() {
+        Arc::from([])
     } else {
-        lines.extend(render_blocks_with_prefix(
-            &desc_blocks,
+        render_blocks_or_markdown_cached(
+            &detail.description_blocks,
+            desc_md,
             w as u16,
             theme,
             Some(&app.image_cache),
             ui.inline_images,
             ui.show_hrefs,
             &[Span::raw("  ")],
-        ));
+            PREFIX_TAG_ISSUE_DESC,
+        )
+    };
+    if desc_seg.is_empty() && detail.description_blocks.is_empty() {
+        doc.push_line(Line::from(Span::styled(
+            "  (no description)",
+            theme.muted_style(),
+        )));
+    } else {
+        doc.push_segment(desc_seg);
     }
     if !is_compact {
-        lines.push(Line::from(""));
+        doc.push_line(Line::from(""));
     }
 
     // 6. Subtasks
     if !detail.subtasks.is_empty() {
-        lines.push(Line::from(Span::styled(
+        doc.push_line(Line::from(Span::styled(
             format!(" ▾ Subtasks ({})", detail.subtasks.len()),
             theme.accent_style(),
         )));
@@ -1291,7 +1291,7 @@ fn build_issue_inspector_lines_with_hits(
             } else {
                 theme.fg_muted
             };
-            let start_idx = lines.len();
+            let start_idx = doc.len();
             let wrapped = wrap_styled_spans(
                 &[
                     Span::styled(format!("{} ", st.key), theme.accent_style()),
@@ -1307,17 +1307,17 @@ fn build_issue_inspector_lines_with_hits(
                 },
             );
             for offset in 0..wrapped.len() {
-                row_hits.push(IssueLineHit {
+                doc.push_hit(IssueLineHit {
                     line_idx: start_idx + offset,
                     x_offset: 0,
                     width: None,
                     target: HitTarget::DetailSubtask(idx),
                 });
             }
-            lines.extend(wrapped);
+            doc.extend_lines(wrapped);
         }
         if !is_compact {
-            lines.push(Line::from(""));
+            doc.push_line(Line::from(""));
         }
     }
 
@@ -1330,7 +1330,7 @@ fn build_issue_inspector_lines_with_hits(
                 .fg(theme.confluence_teal)
                 .add_modifier(Modifier::BOLD)
         };
-        lines.extend(wrap_styled_spans(
+        doc.extend_lines(wrap_styled_spans(
             &[Span::styled(
                 "▾ Linked Issues & Confluence Pages ([g] to jump)",
                 link_hdr_style,
@@ -1342,7 +1342,7 @@ fn build_issue_inspector_lines_with_hits(
             },
         ));
         for (idx, lp) in detail.linked_pages.iter().enumerate() {
-            let start_idx = lines.len();
+            let start_idx = doc.len();
             let wrapped = wrap_styled_spans(
                 &[
                     Span::styled("[Confluence] ", link_hdr_style),
@@ -1355,17 +1355,17 @@ fn build_issue_inspector_lines_with_hits(
                 },
             );
             for offset in 0..wrapped.len() {
-                row_hits.push(IssueLineHit {
+                doc.push_hit(IssueLineHit {
                     line_idx: start_idx + offset,
                     x_offset: 0,
                     width: None,
                     target: HitTarget::DetailConfluenceLink(idx),
                 });
             }
-            lines.extend(wrapped);
+            doc.extend_lines(wrapped);
         }
         for (idx, li) in detail.linked_issues.iter().enumerate() {
-            let start_idx = lines.len();
+            let start_idx = doc.len();
             let wrapped = wrap_styled_spans(
                 &[
                     Span::styled(format!("↳ {} ", li.relation_label), theme.muted_style()),
@@ -1380,23 +1380,23 @@ fn build_issue_inspector_lines_with_hits(
                 },
             );
             for offset in 0..wrapped.len() {
-                row_hits.push(IssueLineHit {
+                doc.push_hit(IssueLineHit {
                     line_idx: start_idx + offset,
                     x_offset: 0,
                     width: None,
                     target: HitTarget::DetailIssueLink(idx),
                 });
             }
-            lines.extend(wrapped);
+            doc.extend_lines(wrapped);
         }
         if !is_compact {
-            lines.push(Line::from(""));
+            doc.push_line(Line::from(""));
         }
     }
 
     // 8. Attachments
     if !detail.attachments.is_empty() {
-        lines.extend(wrap_styled_spans(
+        doc.extend_lines(wrap_styled_spans(
             &[Span::styled(
                 format!(
                     "▾ Attachments ({}) — [d] Download · [v] Preview",
@@ -1417,7 +1417,7 @@ fn build_issue_inspector_lines_with_hits(
         };
         for (idx, att) in detail.attachments.iter().enumerate() {
             let kb = (att.size / 1024).max(1);
-            let start_idx = lines.len();
+            let start_idx = doc.len();
             let wrapped = wrap_styled_spans(
                 &[
                     Span::styled(att.filename.clone(), file_style),
@@ -1433,36 +1433,36 @@ fn build_issue_inspector_lines_with_hits(
                 },
             );
             for offset in 0..wrapped.len() {
-                row_hits.push(IssueLineHit {
+                doc.push_hit(IssueLineHit {
                     line_idx: start_idx + offset,
                     x_offset: 0,
                     width: None,
                     target: HitTarget::Attachment(idx),
                 });
             }
-            lines.extend(wrapped);
+            doc.extend_lines(wrapped);
         }
         if !is_compact {
-            lines.push(Line::from(""));
+            doc.push_line(Line::from(""));
         }
     }
 
-    // 9. Comments Thread
+    // 9. Comments Thread (each comment body cached independently as Arc<[Line<'static>]>)
     let comment_hdr_prefix = format!(" ▾ Comments ({}) — ", detail.comments.len());
     let comment_btn_lbl = "[c] Add Comment";
     if comment_hdr_prefix.width() + comment_btn_lbl.width() <= w {
-        row_hits.push(IssueLineHit {
-            line_idx: lines.len(),
+        doc.push_hit(IssueLineHit {
+            line_idx: doc.len(),
             x_offset: comment_hdr_prefix.width() as u16,
             width: Some(comment_btn_lbl.width() as u16),
             target: HitTarget::Button(ButtonId::Comment),
         });
-        lines.push(Line::from(Span::styled(
+        doc.push_line(Line::from(Span::styled(
             format!("{comment_hdr_prefix}{comment_btn_lbl}"),
             theme.accent_style(),
         )));
     } else {
-        lines.extend(wrap_styled_spans(
+        doc.extend_lines(wrap_styled_spans(
             &[Span::styled(
                 format!("▾ Comments ({})", detail.comments.len()),
                 theme.accent_style(),
@@ -1473,14 +1473,14 @@ fn build_issue_inspector_lines_with_hits(
                 cont: &[Span::raw("   ")],
             },
         ));
-        let btn_line_idx = lines.len();
-        row_hits.push(IssueLineHit {
+        let btn_line_idx = doc.len();
+        doc.push_hit(IssueLineHit {
             line_idx: btn_line_idx,
             x_offset: 3,
             width: Some(comment_btn_lbl.width() as u16),
             target: HitTarget::Button(ButtonId::Comment),
         });
-        lines.extend(wrap_styled_spans(
+        doc.extend_lines(wrap_styled_spans(
             &[Span::styled(comment_btn_lbl, theme.accent_style())],
             w,
             WrapPrefix {
@@ -1490,7 +1490,7 @@ fn build_issue_inspector_lines_with_hits(
         ));
     }
     if detail.comments.is_empty() {
-        lines.push(Line::from(Span::styled(
+        doc.push_line(Line::from(Span::styled(
             "  (no comments)",
             theme.muted_style(),
         )));
@@ -1503,27 +1503,29 @@ fn build_issue_inspector_lines_with_hits(
                     .fg(theme.author(&c.author.display_name))
                     .add_modifier(Modifier::BOLD)
             };
-            lines.push(Line::from(vec![
+            doc.push_line(Line::from(vec![
                 Span::styled(format!("  {} ", c.author.display_name), author_style),
                 Span::styled(c.created_at.clone(), theme.muted_style()),
             ]));
-            let c_blocks = blocks_or_markdown(&c.blocks, Some(&c.body_markdown));
-            lines.extend(render_blocks_with_prefix(
-                &c_blocks,
+            let c_seg = render_blocks_or_markdown_cached(
+                &c.blocks,
+                Some(&c.body_markdown),
                 w as u16,
                 theme,
                 None,
                 false,
                 ui.show_hrefs,
                 &[Span::raw("    ")],
-            ));
+                PREFIX_TAG_ISSUE_COMMENT,
+            );
+            doc.push_segment(c_seg);
             if !is_compact {
-                lines.push(Line::from(""));
+                doc.push_line(Line::from(""));
             }
         }
     }
 
-    (lines, action_row, row_hits)
+    doc.finish(action_row)
 }
 
 #[cfg(test)]
@@ -1754,5 +1756,95 @@ mod tests {
             filter_row.contains('▏'),
             "expected cursor `▏` in local filter row:\n{filter_row}"
         );
+    }
+
+    #[tokio::test]
+    async fn incremental_issue_cache_reuses_sections_on_scroll_hover_and_single_comment_append() {
+        use crate::models::IssueComment;
+        use crate::ui::doc_view::{
+            reset_section_render_cache_for_tests, section_render_misses_for_tests,
+        };
+
+        reset_section_render_cache_for_tests();
+        let (mut app, mut ui) = test_app_ui();
+
+        let make_comment = |id: &str, body: &str| IssueComment {
+            id: id.into(),
+            issue_key: "ATL-42".into(),
+            author: UserSummary {
+                id: "u1".into(),
+                display_name: "Alice".into(),
+                ..Default::default()
+            },
+            body_markdown: body.into(),
+            created_at: "2026-11-30T10:00:00Z".into(),
+            ..Default::default()
+        };
+
+        let issue_v1 = IssueDetail {
+            summary: IssueSummary {
+                key: "ATL-42".into(),
+                project_key: "ATL".into(),
+                summary: "Incremental render cache verification".into(),
+                status: IssueStatus {
+                    id: "1".into(),
+                    name: "In Progress".into(),
+                    category: StatusCategory::InProgress,
+                },
+                issue_type: IssueType {
+                    id: "1".into(),
+                    name: "Task".into(),
+                    ..Default::default()
+                },
+                updated_at: "2026-11-30T10:00:00Z".into(),
+                ..Default::default()
+            },
+            description_markdown: "# Heading\n\nDetailed description paragraph for cache testing."
+                .into(),
+            comments: vec![
+                make_comment("c1", "First existing comment body."),
+                make_comment("c2", "Second existing comment body."),
+            ],
+            ..Default::default()
+        };
+        app.active_issue = Some(issue_v1.clone());
+
+        let area = Rect::new(0, 0, 80, 14);
+        let mut terminal = Terminal::new(TestBackend::new(80, 14)).unwrap();
+
+        // Initial draw: 1 description + 2 comments = 3 section renders.
+        terminal
+            .draw(|f| draw_issue_inspector_pane(f, area, &app, &mut ui, true, 0, false))
+            .unwrap();
+        assert_eq!(section_render_misses_for_tests(), 3);
+        assert_eq!(ui.issue_render_cache.len(), 1);
+
+        // Scrolling and moving hover hit DocRenderCache with zero section re-renders.
+        let _ = ui.hover.set_coords(20, 5);
+        terminal
+            .draw(|f| draw_issue_inspector_pane(f, area, &app, &mut ui, true, 4, false))
+            .unwrap();
+        assert_eq!(section_render_misses_for_tests(), 3);
+        assert_eq!(ui.issue_render_cache.len(), 1);
+
+        // Appending 1 new comment re-renders ONLY the new comment (description + c1 + c2 hit cache).
+        app.active_issue
+            .as_mut()
+            .unwrap()
+            .comments
+            .push(make_comment("c3", "Brand-new third comment."));
+        terminal
+            .draw(|f| draw_issue_inspector_pane(f, area, &app, &mut ui, true, 4, false))
+            .unwrap();
+        assert_eq!(section_render_misses_for_tests(), 4);
+        assert_eq!(ui.issue_render_cache.len(), 2);
+
+        // Switching back to the previous issue hits bounded DocRenderCache with zero misses.
+        app.active_issue = Some(issue_v1);
+        terminal
+            .draw(|f| draw_issue_inspector_pane(f, area, &app, &mut ui, true, 0, false))
+            .unwrap();
+        assert_eq!(section_render_misses_for_tests(), 4);
+        assert_eq!(ui.issue_render_cache.len(), 2);
     }
 }

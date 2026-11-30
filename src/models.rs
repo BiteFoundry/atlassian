@@ -142,7 +142,7 @@ pub struct DownloadedFile {
 // Unified Rich Document AST (`DocBlock` — ADF JSON / Storage XHTML / Wiki Markup)
 // ============================================================================
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub struct InlineStyle {
     pub bold: bool,
     pub italic: bool,
@@ -152,7 +152,7 @@ pub struct InlineStyle {
     pub link_url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum InlineNode {
     Text {
@@ -181,7 +181,7 @@ pub enum InlineNode {
     HardBreak,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum PanelKind {
     #[default]
@@ -192,13 +192,13 @@ pub enum PanelKind {
     Error,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TaskItem {
     pub checked: bool,
     pub content: Vec<InlineNode>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "block", rename_all = "snake_case")]
 pub enum DocBlock {
     Paragraph {

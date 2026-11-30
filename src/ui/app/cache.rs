@@ -192,8 +192,8 @@ impl AppState {
             self.cli_theme_override.as_deref(),
             &crate::config::config_dir(),
         );
-        ui.wiki_render_cache = None;
-        ui.issue_render_cache = None;
+        ui.wiki_render_cache.clear();
+        ui.issue_render_cache.clear();
         ui.density = self.config.density;
         ui.show_nav_rail = self.config.show_nav_rail;
         ui.inline_images = self.config.inline_images;

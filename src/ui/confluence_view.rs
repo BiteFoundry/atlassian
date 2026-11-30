@@ -1,7 +1,6 @@
 //! Tab 3 (`Ctrl+4`): Minimal-chrome Confluence Space Selector, Page Tree, Wiki Reader & TOC Drawer.
 
 use std::{
-    collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
     sync::Arc,
 };
@@ -15,6 +14,7 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
     Frame,
 };
+use rustc_hash::FxHasher;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
@@ -22,11 +22,11 @@ use crate::{
     models::PageDetail,
     ui::{
         app::{
-            space_group_key, AppState, CachedLineHit, CachedRenderedDoc, PaneFocus, SpacePaneRow,
-            UiState,
+            space_group_key, AppState, CachedLineHit, CachedRenderedDoc, PaneFocus,
+            SegmentedDocBuilder, SpacePaneRow, UiState,
         },
         chrome::{draw_horizontal_hairline, fill_surface, visible_window},
-        doc_view::{blocks_or_markdown, render_blocks_with_prefix, truncate_width},
+        doc_view::{render_blocks_or_markdown_cached, theme_render_sig, truncate_width},
         hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
     },
 };
@@ -491,25 +491,14 @@ fn draw_wiki_reader(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSt
     };
 
     let cache_key = wiki_render_cache_key(page, inner.width, app, ui);
-    let cache_hit = ui
-        .wiki_render_cache
-        .as_ref()
-        .is_some_and(|c| c.key == cache_key);
-    if !cache_hit {
-        let (lines, action_row, row_hits) =
-            build_wiki_reader_lines_with_hits(page, inner.width, app, ui);
-        ui.wiki_render_cache = Some(CachedRenderedDoc {
-            key: cache_key,
-            lines: Arc::from(lines),
-            action_row,
-            hits: Arc::from(row_hits),
-        });
-    }
-    let cached = ui
-        .wiki_render_cache
-        .as_ref()
-        .expect("wiki render cache populated");
-    let total_lines = cached.lines.len();
+    let cached = if let Some(hit) = ui.wiki_render_cache.get(cache_key) {
+        hit
+    } else {
+        let built = build_wiki_reader_doc(page, inner.width, app, ui);
+        ui.wiki_render_cache.insert(cache_key, built.clone());
+        built
+    };
+    let total_lines = cached.total_lines();
     let max_scroll = total_lines.saturating_sub(inner.height as usize) as u16;
     let clamped_scroll = ui.confluence_ui.reader_scroll.min(max_scroll);
     let action_row_u16 = cached.action_row as u16;
@@ -517,8 +506,7 @@ fn draw_wiki_reader(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSt
     let vis_end = scroll_usize
         .saturating_add(inner.height as usize)
         .min(total_lines);
-    let visible_lines: Vec<Line<'static>> = cached.lines[scroll_usize..vis_end].to_vec();
-    let hits = Arc::clone(&cached.hits);
+    let visible_lines = cached.slice_lines(scroll_usize, vis_end);
 
     ui.confluence_ui.reader_max_scroll = max_scroll;
     ui.confluence_ui.reader_scroll = clamped_scroll;
@@ -531,19 +519,15 @@ fn draw_wiki_reader(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSt
         }
     }
 
-    // Register visible breadcrumb segments, attachment rows, and [c] Add Comment prompt.
-    for hit in hits.iter() {
-        if hit.line_idx >= scroll_usize {
-            let vis_row = hit.line_idx - scroll_usize;
-            if vis_row < inner.height as usize {
-                let y = inner.y + vis_row as u16;
-                let x = inner.x.saturating_add(hit.x_offset);
-                if x < inner.right() {
-                    let max_w = inner.right().saturating_sub(x);
-                    let w = hit.width.map_or(max_w, |w| w.min(max_w));
-                    ui.hitmap.add_line(x, y, w, hit.target);
-                }
-            }
+    // Register visible breadcrumb segments, attachment rows, and [c] Add Comment prompt in O(log H + visible).
+    for hit in cached.visible_hits(scroll_usize, vis_end) {
+        let vis_row = hit.line_idx - scroll_usize;
+        let y = inner.y + vis_row as u16;
+        let x = inner.x.saturating_add(hit.x_offset);
+        if x < inner.right() {
+            let max_w = inner.right().saturating_sub(x);
+            let w = hit.width.map_or(max_w, |w| w.min(max_w));
+            ui.hitmap.add_line(x, y, w, hit.target);
         }
     }
 
@@ -579,15 +563,16 @@ fn draw_wiki_reader(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiSt
 }
 
 fn wiki_render_cache_key(page: &PageDetail, width: u16, app: &AppState, ui: &UiState) -> u64 {
-    let mut h = DefaultHasher::new();
+    let mut h = FxHasher::default();
     width.hash(&mut h);
     (app.config.density == DensityMode::Compact).hash(&mut h);
-    ui.theme.no_color.hash(&mut h);
-    format!("{:?}", ui.theme.accent).hash(&mut h);
+    theme_render_sig(&ui.theme).hash(&mut h);
     ui.inline_images.hash(&mut h);
     ui.show_hrefs.hash(&mut h);
-    app.image_cache.len().hash(&mut h);
-    app.image_cache.total_bytes().hash(&mut h);
+    if ui.inline_images {
+        app.image_cache.len().hash(&mut h);
+        app.image_cache.total_bytes().hash(&mut h);
+    }
     page.summary.id.hash(&mut h);
     page.summary.space_key.hash(&mut h);
     page.summary.title.hash(&mut h);
@@ -595,8 +580,11 @@ fn wiki_render_cache_key(page: &PageDetail, width: u16, app: &AppState, ui: &UiS
     page.summary.updated_at.hash(&mut h);
     page.summary.author_name.hash(&mut h);
     page.labels.hash(&mut h);
-    page.body_markdown.hash(&mut h);
-    page.blocks.len().hash(&mut h);
+    if page.blocks.is_empty() {
+        page.body_markdown.hash(&mut h);
+    } else {
+        page.blocks.hash(&mut h);
+    }
     for anc in &page.ancestors {
         anc.id.hash(&mut h);
         anc.title.hash(&mut h);
@@ -611,8 +599,11 @@ fn wiki_render_cache_key(page: &PageDetail, width: u16, app: &AppState, ui: &UiS
         c.id.hash(&mut h);
         c.author_name.hash(&mut h);
         c.created_at.hash(&mut h);
-        c.body_markdown.hash(&mut h);
-        c.blocks.len().hash(&mut h);
+        if c.blocks.is_empty() {
+            c.body_markdown.hash(&mut h);
+        } else {
+            c.blocks.hash(&mut h);
+        }
     }
     h.finish()
 }
@@ -645,17 +636,19 @@ fn register_wiki_action_buttons(x: u16, row: u16, width: u16, hitmap: &mut HitMa
 
 type WikiLineHit = CachedLineHit;
 
-fn build_wiki_reader_lines_with_hits(
+const PREFIX_TAG_WIKI_BODY: u8 = 1;
+const PREFIX_TAG_WIKI_COMMENT: u8 = 3;
+
+fn build_wiki_reader_doc(
     page: &PageDetail,
     width: u16,
     app: &AppState,
     ui: &UiState,
-) -> (Vec<Line<'static>>, usize, Vec<WikiLineHit>) {
+) -> CachedRenderedDoc {
     let theme = &ui.theme;
     let is_compact = app.config.density == DensityMode::Compact;
     let w = (width as usize).max(20);
-    let mut lines = Vec::new();
-    let mut row_hits = Vec::new();
+    let mut doc = SegmentedDocBuilder::default();
     let s = &page.summary;
 
     let teal_style = if theme.no_color {
@@ -666,7 +659,7 @@ fn build_wiki_reader_lines_with_hits(
     let teal_bold = teal_style.add_modifier(Modifier::BOLD);
 
     // 1. Breadcrumb: SPACE > Ancestor > Title
-    let breadcrumb_line_idx = lines.len();
+    let breadcrumb_line_idx = doc.len();
     let mut crumb_parts = vec![s.space_key.clone()];
     let mut cx = 1usize + s.space_key.width() + 3; // leading " " + space_key + " > "
     for (idx, anc) in page.ancestors.iter().enumerate() {
@@ -674,7 +667,7 @@ fn build_wiki_reader_lines_with_hits(
         if cx < w && anc_w > 0 {
             let clipped_w = anc_w.min(w.saturating_sub(cx));
             if clipped_w > 0 {
-                row_hits.push(WikiLineHit {
+                doc.push_hit(WikiLineHit {
                     line_idx: breadcrumb_line_idx,
                     x_offset: cx as u16,
                     width: Some(clipped_w as u16),
@@ -686,13 +679,13 @@ fn build_wiki_reader_lines_with_hits(
         crumb_parts.push(anc.title.clone());
     }
     crumb_parts.push(s.title.clone());
-    lines.push(Line::from(Span::styled(
+    doc.push_line(Line::from(Span::styled(
         truncate_width(&format!(" {}", crumb_parts.join(" > ")), w),
         teal_style,
     )));
 
     // 2. Title
-    lines.extend(wrap_styled_spans(
+    doc.extend_lines(wrap_styled_spans(
         &[Span::styled(
             s.title.clone(),
             Style::default().add_modifier(Modifier::BOLD),
@@ -718,7 +711,7 @@ fn build_wiki_reader_lines_with_hits(
                 .join(" ")
         )
     };
-    lines.extend(wrap_styled_spans(
+    doc.extend_lines(wrap_styled_spans(
         &[Span::styled(
             format!(
                 "v{} · {author} · {}{labels}",
@@ -734,7 +727,7 @@ fn build_wiki_reader_lines_with_hits(
     ));
 
     // 4. Action bar
-    let action_row = lines.len();
+    let action_row = doc.len();
     let action_style = if theme.no_color {
         Style::default().add_modifier(Modifier::DIM)
     } else {
@@ -748,43 +741,47 @@ fn build_wiki_reader_lines_with_hits(
             .collect::<Vec<_>>()
             .join(" ")
     );
-    lines.push(Line::from(Span::styled(
+    doc.push_line(Line::from(Span::styled(
         truncate_width(&action_bar, w),
         action_style,
     )));
-    lines.push(Line::from(Span::styled(
+    doc.push_line(Line::from(Span::styled(
         "─".repeat(w.min(120)),
         theme.subtle_style(),
     )));
 
-    // 5. Wiki body
-    let body_blocks = blocks_or_markdown(
-        &page.blocks,
-        (!page.body_markdown.trim().is_empty()).then_some(page.body_markdown.as_str()),
-    );
-    if body_blocks.is_empty() {
-        lines.push(Line::from(Span::styled(
-            " (empty page body)",
-            theme.muted_style(),
-        )));
+    // 5. Wiki body (cached per-section as Arc<[Line<'static>]>)
+    let body_md = (!page.body_markdown.trim().is_empty()).then_some(page.body_markdown.as_str());
+    let body_seg = if page.blocks.is_empty() && body_md.is_none() {
+        Arc::from([])
     } else {
-        lines.extend(render_blocks_with_prefix(
-            &body_blocks,
+        render_blocks_or_markdown_cached(
+            &page.blocks,
+            body_md,
             w.saturating_sub(1) as u16,
             theme,
             Some(&app.image_cache),
             ui.inline_images,
             ui.show_hrefs,
             &[Span::raw(" ")],
-        ));
+            PREFIX_TAG_WIKI_BODY,
+        )
+    };
+    if body_seg.is_empty() && page.blocks.is_empty() {
+        doc.push_line(Line::from(Span::styled(
+            " (empty page body)",
+            theme.muted_style(),
+        )));
+    } else {
+        doc.push_segment(body_seg);
     }
     if !is_compact {
-        lines.push(Line::from(""));
+        doc.push_line(Line::from(""));
     }
 
     // 6. Attachments
     if !page.attachments.is_empty() {
-        lines.push(Line::from(Span::styled(
+        doc.push_line(Line::from(Span::styled(
             format!(
                 " ▾ Attachments ({}) — [d] Download · [v] Preview",
                 page.attachments.len()
@@ -798,7 +795,7 @@ fn build_wiki_reader_lines_with_hits(
         };
         for (idx, att) in page.attachments.iter().enumerate() {
             let kb = (att.size / 1024).max(1);
-            let start_idx = lines.len();
+            let start_idx = doc.len();
             let wrapped = wrap_styled_spans(
                 &[
                     Span::styled(att.filename.clone(), file_style),
@@ -814,17 +811,17 @@ fn build_wiki_reader_lines_with_hits(
                 },
             );
             for offset in 0..wrapped.len() {
-                row_hits.push(WikiLineHit {
+                doc.push_hit(WikiLineHit {
                     line_idx: start_idx + offset,
                     x_offset: 0,
                     width: None,
                     target: HitTarget::Attachment(idx),
                 });
             }
-            lines.extend(wrapped);
+            doc.extend_lines(wrapped);
         }
         if !is_compact {
-            lines.push(Line::from(""));
+            doc.push_line(Line::from(""));
         }
     }
 
@@ -832,18 +829,18 @@ fn build_wiki_reader_lines_with_hits(
     let comment_hdr_prefix = format!(" ▾ Page Comments ({}) — ", page.comments.len());
     let comment_btn_lbl = "[c] Add Comment";
     if comment_hdr_prefix.width() + comment_btn_lbl.width() <= w {
-        row_hits.push(WikiLineHit {
-            line_idx: lines.len(),
+        doc.push_hit(WikiLineHit {
+            line_idx: doc.len(),
             x_offset: comment_hdr_prefix.width() as u16,
             width: Some(comment_btn_lbl.width() as u16),
             target: HitTarget::Button(ButtonId::Comment),
         });
-        lines.push(Line::from(Span::styled(
+        doc.push_line(Line::from(Span::styled(
             format!("{comment_hdr_prefix}{comment_btn_lbl}"),
             teal_bold,
         )));
     } else {
-        lines.extend(wrap_styled_spans(
+        doc.extend_lines(wrap_styled_spans(
             &[Span::styled(
                 format!("▾ Page Comments ({})", page.comments.len()),
                 teal_bold,
@@ -854,14 +851,14 @@ fn build_wiki_reader_lines_with_hits(
                 cont: &[Span::raw("   ")],
             },
         ));
-        let btn_line_idx = lines.len();
-        row_hits.push(WikiLineHit {
+        let btn_line_idx = doc.len();
+        doc.push_hit(WikiLineHit {
             line_idx: btn_line_idx,
             x_offset: 3,
             width: Some(comment_btn_lbl.width() as u16),
             target: HitTarget::Button(ButtonId::Comment),
         });
-        lines.extend(wrap_styled_spans(
+        doc.extend_lines(wrap_styled_spans(
             &[Span::styled(comment_btn_lbl, teal_bold)],
             w,
             WrapPrefix {
@@ -871,7 +868,7 @@ fn build_wiki_reader_lines_with_hits(
         ));
     }
     if page.comments.is_empty() {
-        lines.push(Line::from(Span::styled(
+        doc.push_line(Line::from(Span::styled(
             "  (no comments)",
             theme.muted_style(),
         )));
@@ -884,27 +881,29 @@ fn build_wiki_reader_lines_with_hits(
                     .fg(theme.author(&c.author_name))
                     .add_modifier(Modifier::BOLD)
             };
-            lines.push(Line::from(vec![
+            doc.push_line(Line::from(vec![
                 Span::styled(format!("  {} ", c.author_name), author_style),
                 Span::styled(c.created_at.clone(), theme.muted_style()),
             ]));
-            let c_blocks = blocks_or_markdown(&c.blocks, Some(&c.body_markdown));
-            lines.extend(render_blocks_with_prefix(
-                &c_blocks,
+            let c_seg = render_blocks_or_markdown_cached(
+                &c.blocks,
+                Some(&c.body_markdown),
                 w as u16,
                 theme,
                 None,
                 false,
                 ui.show_hrefs,
                 &[Span::raw("    ")],
-            ));
+                PREFIX_TAG_WIKI_COMMENT,
+            );
+            doc.push_segment(c_seg);
             if !is_compact {
-                lines.push(Line::from(""));
+                doc.push_line(Line::from(""));
             }
         }
     }
 
-    (lines, action_row, row_hits)
+    doc.finish(action_row)
 }
 
 fn draw_toc_drawer(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState) {
@@ -1330,7 +1329,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let (lines, _, _) = build_wiki_reader_lines_with_hits(&page, 32, &app, &ui);
+        let lines = build_wiki_reader_doc(&page, 32, &app, &ui).to_vec();
         let compact: String = lines
             .iter()
             .map(|l| {
@@ -1373,5 +1372,79 @@ mod tests {
             full_text.contains("new page."),
             "expected wrapped empty-state prompt tail:\n{full_text}"
         );
+    }
+
+    #[tokio::test]
+    async fn incremental_wiki_cache_reuses_sections_on_scroll_hover_and_comment_append() {
+        use crate::models::{ConfluenceComment, PageSummary};
+        use crate::ui::doc_view::{
+            reset_section_render_cache_for_tests, section_render_misses_for_tests,
+        };
+
+        reset_section_render_cache_for_tests();
+        let (mut app, mut ui) = single_site();
+
+        let make_comment = |id: &str, body: &str| ConfluenceComment {
+            id: id.into(),
+            page_id: "page-7".into(),
+            author_name: "Bob".into(),
+            body_markdown: body.into(),
+            created_at: "2026-11-30T10:00:00Z".into(),
+            ..Default::default()
+        };
+
+        let page_v1 = PageDetail {
+            summary: PageSummary {
+                id: "page-7".into(),
+                space_key: "ENG".into(),
+                title: "Architecture Runbook".into(),
+                version_number: 3,
+                author_name: Some("Alice".into()),
+                updated_at: "2026-11-30T10:00:00Z".into(),
+                ..Default::default()
+            },
+            body_markdown: "## Overview\n\nWiki page body paragraph for incremental cache test."
+                .into(),
+            comments: vec![make_comment("wc1", "Initial wiki comment.")],
+            ..Default::default()
+        };
+        app.active_page = Some(page_v1.clone());
+
+        let area = Rect::new(0, 0, 80, 14);
+        let mut terminal = Terminal::new(TestBackend::new(80, 14)).unwrap();
+
+        // Initial draw: 1 body + 1 comment = 2 section renders.
+        terminal
+            .draw(|f| draw_wiki_reader(f, area, &app, &mut ui))
+            .unwrap();
+        assert_eq!(section_render_misses_for_tests(), 2);
+        assert_eq!(ui.wiki_render_cache.len(), 1);
+
+        // Scrolling and hover hit DocRenderCache with zero additional section renders.
+        ui.confluence_ui.reader_scroll = 3;
+        let _ = ui.hover.set_coords(15, 4);
+        terminal
+            .draw(|f| draw_wiki_reader(f, area, &app, &mut ui))
+            .unwrap();
+        assert_eq!(section_render_misses_for_tests(), 2);
+
+        // Appending 1 comment renders ONLY the new comment (body + wc1 hit SectionRenderCache).
+        app.active_page
+            .as_mut()
+            .unwrap()
+            .comments
+            .push(make_comment("wc2", "Second wiki comment."));
+        terminal
+            .draw(|f| draw_wiki_reader(f, area, &app, &mut ui))
+            .unwrap();
+        assert_eq!(section_render_misses_for_tests(), 3);
+        assert_eq!(ui.wiki_render_cache.len(), 2);
+
+        // Switching back to previous page hits bounded DocRenderCache with zero misses.
+        app.active_page = Some(page_v1);
+        terminal
+            .draw(|f| draw_wiki_reader(f, area, &app, &mut ui))
+            .unwrap();
+        assert_eq!(section_render_misses_for_tests(), 3);
     }
 }
