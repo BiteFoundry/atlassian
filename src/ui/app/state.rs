@@ -1,14 +1,17 @@
 //! UI state containers, workspace tabs, pane focus, and async UI message definitions.
 
-use std::{collections::HashSet, sync::Arc};
+use std::collections::HashSet;
 
 use bitefoundry_theme::ThemePickerLayout;
 use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
     ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
-use ratatui::{buffer::Buffer, layout::Rect, text::Line};
-use rustc_hash::FxHashMap;
+use ratatui::{buffer::Buffer, layout::Rect};
+
+pub(crate) use super::doc_cache::{
+    CachedLineHit, CachedRenderedDoc, DocRenderCache, SegmentedDocBuilder,
+};
 
 use crate::{
     config::{AppConfig, DensityMode, Persona, SiteProfile},
@@ -411,188 +414,6 @@ pub enum UiMsg {
         result: Result<Vec<AttachmentItem>, String>,
     },
     UpdateChecked(Result<UpdateCheckResult, String>),
-}
-
-const DOC_RENDER_CACHE_MAX: usize = 32;
-
-/// One clickable hit span cached alongside rendered document lines.
-#[derive(Debug, Clone)]
-pub(crate) struct CachedLineHit {
-    pub line_idx: usize,
-    pub x_offset: u16,
-    pub width: Option<u16>,
-    pub target: crate::ui::hitmap::HitTarget,
-}
-
-/// Segmented key-cached rendered lines & sorted hit targets for `confluence_view` / `issue_view`
-/// scroll frames. Body and comment sections are shared via `Arc<[Line<'static>]>` with cumulative
-/// `prefix_sums` so viewport slicing and hit-target lookup both run in O(log N + viewport).
-#[derive(Debug, Clone)]
-pub(crate) struct CachedRenderedDoc {
-    pub segments: Arc<[Arc<[Line<'static>]>]>,
-    pub prefix_sums: Arc<[usize]>,
-    pub action_row: usize,
-    pub hits: Arc<[CachedLineHit]>,
-}
-
-impl CachedRenderedDoc {
-    pub(crate) fn total_lines(&self) -> usize {
-        self.prefix_sums.last().copied().unwrap_or(0)
-    }
-
-    pub(crate) fn slice_lines(&self, start: usize, end: usize) -> Vec<Line<'static>> {
-        let total = self.total_lines();
-        let clamped_start = start.min(total);
-        let clamped_end = end.min(total);
-        if clamped_start >= clamped_end {
-            return Vec::new();
-        }
-        let mut out = Vec::with_capacity(clamped_end - clamped_start);
-        let mut seg_idx = self
-            .prefix_sums
-            .partition_point(|&cum| cum <= clamped_start);
-        let mut line_pos = clamped_start;
-        while line_pos < clamped_end && seg_idx < self.segments.len() {
-            let seg_end = self.prefix_sums[seg_idx];
-            let seg_start = if seg_idx == 0 {
-                0
-            } else {
-                self.prefix_sums[seg_idx - 1]
-            };
-            let local_start = line_pos.saturating_sub(seg_start);
-            let local_end = clamped_end.min(seg_end).saturating_sub(seg_start);
-            if local_start < local_end {
-                out.extend_from_slice(&self.segments[seg_idx][local_start..local_end]);
-                line_pos += local_end - local_start;
-            }
-            seg_idx += 1;
-        }
-        out
-    }
-
-    pub(crate) fn visible_hits(&self, start: usize, end: usize) -> &[CachedLineHit] {
-        if start >= end || self.hits.is_empty() {
-            return &[];
-        }
-        let lo = self.hits.partition_point(|h| h.line_idx < start);
-        let hi = lo + self.hits[lo..].partition_point(|h| h.line_idx < end);
-        &self.hits[lo..hi]
-    }
-
-    pub(crate) fn to_vec(&self) -> Vec<Line<'static>> {
-        self.slice_lines(0, self.total_lines())
-    }
-}
-
-/// Accumulates styled line segments (`Arc<[Line<'static>]>`) and sorted hit targets into a
-/// [`CachedRenderedDoc`] without cloning cached body/comment slices into a flat buffer.
-#[derive(Default)]
-pub(crate) struct SegmentedDocBuilder {
-    segments: Vec<Arc<[Line<'static>]>>,
-    prefix_sums: Vec<usize>,
-    pending: Vec<Line<'static>>,
-    total_lines: usize,
-    hits: Vec<CachedLineHit>,
-}
-
-impl SegmentedDocBuilder {
-    pub(crate) fn len(&self) -> usize {
-        self.total_lines
-    }
-
-    pub(crate) fn push_line(&mut self, line: Line<'static>) {
-        self.pending.push(line);
-        self.total_lines += 1;
-    }
-
-    pub(crate) fn extend_lines(&mut self, lines: impl IntoIterator<Item = Line<'static>>) {
-        let before = self.pending.len();
-        self.pending.extend(lines);
-        self.total_lines += self.pending.len() - before;
-    }
-
-    pub(crate) fn push_segment(&mut self, seg: Arc<[Line<'static>]>) {
-        if seg.is_empty() {
-            return;
-        }
-        self.flush_pending();
-        self.total_lines += seg.len();
-        self.segments.push(seg);
-        self.prefix_sums.push(self.total_lines);
-    }
-
-    pub(crate) fn push_hit(&mut self, hit: CachedLineHit) {
-        self.hits.push(hit);
-    }
-
-    fn flush_pending(&mut self) {
-        if self.pending.is_empty() {
-            return;
-        }
-        let chunk: Arc<[Line<'static>]> = Arc::from(std::mem::take(&mut self.pending));
-        let prev = self.prefix_sums.last().copied().unwrap_or(0);
-        let next = prev + chunk.len();
-        self.segments.push(chunk);
-        self.prefix_sums.push(next);
-    }
-
-    pub(crate) fn finish(mut self, action_row: usize) -> CachedRenderedDoc {
-        self.flush_pending();
-        debug_assert!(self.hits.windows(2).all(|w| w[0].line_idx <= w[1].line_idx));
-        CachedRenderedDoc {
-            segments: Arc::from(self.segments),
-            prefix_sums: Arc::from(self.prefix_sums),
-            action_row,
-            hits: Arc::from(self.hits),
-        }
-    }
-}
-
-/// Bounded `FxHashMap` LRU cache for assembled [`CachedRenderedDoc`]s with half-eviction.
-#[derive(Debug, Default)]
-pub(crate) struct DocRenderCache {
-    entries: FxHashMap<u64, (u64, CachedRenderedDoc)>,
-    access_seq: u64,
-}
-
-impl DocRenderCache {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    fn next_seq(&mut self) -> u64 {
-        self.access_seq = self.access_seq.wrapping_add(1);
-        self.access_seq
-    }
-
-    pub(crate) fn get(&mut self, key: u64) -> Option<CachedRenderedDoc> {
-        let seq = self.next_seq();
-        let entry = self.entries.get_mut(&key)?;
-        entry.0 = seq;
-        Some(entry.1.clone())
-    }
-
-    pub(crate) fn insert(&mut self, key: u64, doc: CachedRenderedDoc) {
-        let seq = self.next_seq();
-        self.entries.insert(key, (seq, doc));
-        if self.entries.len() > DOC_RENDER_CACHE_MAX {
-            let target_keep = DOC_RENDER_CACHE_MAX / 2;
-            let mut seqs: Vec<u64> = self.entries.values().map(|(s, _)| *s).collect();
-            let pivot_idx = seqs.len().saturating_sub(target_keep);
-            let (_, pivot, _) = seqs.select_nth_unstable(pivot_idx);
-            let cutoff = *pivot;
-            self.entries.retain(|_, (s, _)| *s >= cutoff);
-        }
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.entries.clear();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.entries.len()
-    }
 }
 
 pub struct UiState {

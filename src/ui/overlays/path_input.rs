@@ -24,16 +24,7 @@ use crate::ui::{
 
 pub fn expand_path_with_home(input: &str, home: &Path) -> PathBuf {
     let trimmed = input.trim().trim_matches('"');
-    if trimmed == "~" {
-        return home.to_path_buf();
-    }
-    if let Some(rest) = trimmed
-        .strip_prefix("~/")
-        .or_else(|| trimmed.strip_prefix("~\\"))
-    {
-        return home.join(rest);
-    }
-    PathBuf::from(trimmed)
+    bitefoundry_tui_chrome::expand_path_against(trimmed, home)
 }
 
 pub fn expand_path(input: &str) -> PathBuf {

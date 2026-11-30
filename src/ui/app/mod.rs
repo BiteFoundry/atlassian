@@ -1,6 +1,7 @@
 //! Application & UI state, Kanban grouping, Confluence page tree, cross-app history, and async tasks.
 
 mod cache;
+mod doc_cache;
 mod events;
 mod helpers;
 mod messages;

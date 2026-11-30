@@ -573,13 +573,9 @@ impl FilePickerOverlay {
 /// Parses newline-delimited output of `zoxide query -l` into unique `PathBuf`s.
 pub fn parse_zoxide_output(stdout: &str) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if !trimmed.is_empty() {
-            let p = PathBuf::from(trimmed);
-            if !dirs.contains(&p) {
-                dirs.push(p);
-            }
+    for p in bitefoundry_tui_chrome::parse_zoxide_output(stdout) {
+        if !dirs.contains(&p) {
+            dirs.push(p);
         }
     }
     dirs

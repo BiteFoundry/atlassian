@@ -1,15 +1,42 @@
-//! Transient toast notifications and background task status tracker.
+//! Transient toast notifications and background task status tracker,
+//! delegating to `bitefoundry_tui_chrome::toast` (`ToastQueue`, `TaskBoard` with 120s stale guard).
 
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
+use std::time::{Duration, Instant};
+
+use bitefoundry_tui_chrome::toast::{
+    TaskBoard as ChromeTaskBoard, TaskEntry as ChromeTaskEntry, Toast as ChromeToast,
+    ToastLevel as ChromeToastLevel, ToastQueue as ChromeToastQueue,
 };
+
+pub use bitefoundry_tui_chrome::toast::{TaskState, DEFAULT_TOAST_TTL, STALE_TASK_AFTER};
+
+pub type TaskStatus = ChromeTaskEntry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     Info,
     Success,
     Error,
+}
+
+impl From<ToastKind> for ChromeToastLevel {
+    fn from(kind: ToastKind) -> Self {
+        match kind {
+            ToastKind::Info => Self::Info,
+            ToastKind::Success => Self::Success,
+            ToastKind::Error => Self::Error,
+        }
+    }
+}
+
+impl From<ChromeToastLevel> for ToastKind {
+    fn from(level: ChromeToastLevel) -> Self {
+        match level {
+            ChromeToastLevel::Info | ChromeToastLevel::Warning => Self::Info,
+            ChromeToastLevel::Success => Self::Success,
+            ChromeToastLevel::Error => Self::Error,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -38,195 +65,122 @@ impl Toast {
             message: message.into(),
             kind,
             created: Instant::now(),
-            ttl: Duration::from_secs(4),
+            ttl: DEFAULT_TOAST_TTL,
         }
     }
 
     pub fn expired(&self, now: Instant) -> bool {
         now.saturating_duration_since(self.created) >= self.ttl
     }
+
+    fn into_chrome(self) -> ChromeToast {
+        ChromeToast {
+            message: self.message,
+            level: self.kind.into(),
+            created_at: self.created,
+            ttl: self.ttl,
+        }
+    }
+
+    fn from_chrome(toast: &ChromeToast) -> Self {
+        Self {
+            message: toast.message.clone(),
+            kind: toast.level.into(),
+            created: toast.created_at,
+            ttl: toast.ttl,
+        }
+    }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ToastQueue {
-    toasts: VecDeque<Toast>,
-    max: usize,
+    inner: ChromeToastQueue,
 }
 
 impl ToastQueue {
     pub fn new() -> Self {
         Self {
-            toasts: VecDeque::new(),
-            max: 4,
+            inner: ChromeToastQueue::new(),
         }
     }
 
     pub fn push(&mut self, toast: Toast) {
-        if self.max == 0 {
-            self.max = 4;
-        }
-        if let Some(existing) = self
-            .toasts
-            .iter_mut()
-            .find(|t| t.kind == toast.kind && t.message == toast.message)
-        {
-            existing.created = Instant::now();
-            return;
-        }
-        self.toasts.push_back(toast);
-        while self.toasts.len() > self.max {
-            self.toasts.pop_front();
-        }
+        self.inner.push(toast.into_chrome());
     }
 
     pub fn info(&mut self, message: impl Into<String>) {
-        self.push(Toast::info(message));
+        self.inner.info(message);
     }
 
     pub fn success(&mut self, message: impl Into<String>) {
-        self.push(Toast::success(message));
+        self.inner.success(message);
     }
 
     pub fn error(&mut self, message: impl Into<String>) {
-        self.push(Toast::error(message));
+        self.inner.error(message);
     }
 
-    pub fn current(&self) -> Option<&Toast> {
-        self.toasts.back()
+    pub fn current(&self) -> Option<Toast> {
+        self.inner.current().map(Toast::from_chrome)
     }
 
     pub fn len(&self) -> usize {
-        self.toasts.len()
+        self.inner.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.toasts.is_empty()
+        self.inner.is_empty()
     }
 
-    pub fn tick(&mut self, now: Instant) {
-        self.toasts.retain(|toast| !toast.expired(now));
+    pub fn tick(&mut self, now: Instant) -> bool {
+        self.inner.tick(now)
     }
 
     pub fn next_expiry(&self) -> Option<Instant> {
-        self.toasts
-            .iter()
-            .map(|toast| toast.created + toast.ttl)
-            .min()
+        self.inner.next_expiry()
     }
 
     pub fn clear(&mut self) {
-        self.toasts.clear();
+        self.inner.clear();
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TaskState {
-    Running,
-    Done,
-    Failed(String),
-}
-
-#[derive(Debug, Clone)]
-pub struct TaskStatus {
-    pub label: String,
-    pub state: TaskState,
-    pub started: Instant,
-}
-
-/// A running task older than this is treated as leaked: no request the TUI
-/// starts has a timeout above 30 s, so a task still "running" after two
-/// minutes lost its finishing message and must not keep the spinner alive.
-pub const STALE_TASK_AFTER: Duration = Duration::from_secs(120);
-
-impl TaskStatus {
-    pub fn display(&self) -> String {
-        match &self.state {
-            TaskState::Running => format!("{}…", self.label),
-            TaskState::Done => format!("{} done", self.label),
-            TaskState::Failed(err) => format!("{} failed: {err}", self.label),
-        }
-    }
-
-    pub fn running(&self) -> bool {
-        matches!(self.state, TaskState::Running)
-    }
-
-    fn is_stale_running(&self, now: Instant) -> bool {
-        self.running() && now.saturating_duration_since(self.started) >= STALE_TASK_AFTER
-    }
-}
-
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct TaskBoard {
-    tasks: Vec<TaskStatus>,
+    inner: ChromeTaskBoard,
 }
 
 impl TaskBoard {
     pub fn begin(&mut self, label: impl Into<String>) {
         let label = label.into();
-        let now = Instant::now();
-        self.purge_stale(now);
-        self.tasks.retain(|t| t.label != label);
-        self.tasks.push(TaskStatus {
-            label,
-            state: TaskState::Running,
-            started: now,
-        });
+        self.inner.start(label.clone(), label);
     }
 
     pub fn finish(&mut self, label: &str, error: Option<String>) {
-        let now = Instant::now();
-        self.purge_stale(now);
-        let started = self
-            .tasks
-            .iter()
-            .find(|t| t.label == label)
-            .map(|t| t.started)
-            .unwrap_or(now);
-        self.tasks.retain(|t| t.label != label);
-        self.tasks.push(TaskStatus {
-            label: label.to_string(),
-            state: match error {
-                Some(err) => TaskState::Failed(err),
-                None => TaskState::Done,
-            },
-            started,
-        });
-        let mut done = 0usize;
-        let mut keep = Vec::with_capacity(self.tasks.len());
-        for t in self.tasks.drain(..).rev() {
-            if t.running() {
-                keep.push(t);
-            } else if done < 3 {
-                done += 1;
-                keep.push(t);
-            }
+        match error {
+            Some(err) => self.inner.fail(label, err),
+            None => self.inner.finish(label),
         }
-        keep.reverse();
-        self.tasks = keep;
     }
 
     pub fn running(&self) -> impl Iterator<Item = &TaskStatus> {
         let now = Instant::now();
-        self.tasks
+        self.inner
+            .entries()
             .iter()
-            .filter(move |t| t.running() && !t.is_stale_running(now))
-    }
-
-    fn purge_stale(&mut self, now: Instant) {
-        self.tasks.retain(|t| !t.is_stale_running(now));
+            .filter(move |t| t.is_running() && !t.is_stale(now))
     }
 
     pub fn first_running(&self) -> Option<&TaskStatus> {
-        self.running().next()
+        self.inner.first_running()
     }
 
     pub fn last(&self) -> Option<&TaskStatus> {
-        self.tasks.last()
+        self.inner.last()
     }
 
     pub fn clear(&mut self) {
-        self.tasks.clear();
+        self.inner.clear();
     }
 }
 
@@ -301,27 +255,18 @@ mod tests {
         let old = Instant::now()
             .checked_sub(STALE_TASK_AFTER + Duration::from_secs(1))
             .expect("monotonic clock far enough from boot");
-        board.tasks.push(TaskStatus {
-            label: "Child pages: Leaked".into(),
-            state: TaskState::Running,
-            started: old,
-        });
-        // A leaked task no longer counts as running work.
+        board
+            .inner
+            .start_at("Child pages: Leaked", "Child pages: Leaked", old);
         assert!(board.first_running().is_none());
 
-        // Fresh work is still reported, and the next begin purges the leak.
         board.begin("Sync");
         assert_eq!(board.first_running().unwrap().label, "Sync");
-        assert_eq!(board.tasks.len(), 1);
+        assert_eq!(board.inner.entries().len(), 1);
 
-        // finish also purges, and a stale Done entry is kept (only running expires).
-        board.tasks.push(TaskStatus {
-            label: "Old leak".into(),
-            state: TaskState::Running,
-            started: old,
-        });
+        board.inner.start_at("Old leak", "Old leak", old);
         board.finish("Sync", None);
-        assert!(board.tasks.iter().all(|t| t.label != "Old leak"));
+        assert!(board.inner.entries().iter().all(|t| t.label != "Old leak"));
         assert_eq!(board.last().unwrap().display(), "Sync done");
     }
 }

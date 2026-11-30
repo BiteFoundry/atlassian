@@ -1,0 +1,266 @@
+//! Mouse click, multi-click, drag selection, divider/scrollbar drag, hover,
+//! right-click context menu, and hover-targeted wheel scrolling.
+
+mod click;
+mod scroll;
+
+use bitefoundry_tui_mouse::{encode_osc52_auto, extract_selection_text, ClickKind, ScrollbarGeom};
+use ratatui::layout::{Position, Rect};
+
+use crate::ui::{
+    app::{AppState, PaneFocus, UiState, WorkspaceTab},
+    hitmap::{DividerId, HitTarget, ScrollbarId},
+    keymap::Action,
+};
+
+use super::overlays::open_context_menu_at;
+
+pub(super) use click::handle_mouse_click;
+pub(super) use scroll::handle_mouse_scroll;
+
+/// Result of handling a mouse click; `ReDispatch(act)` asks `action::mod::dispatch` to run `act`
+/// without creating a cyclic dependency back to `action::mod`.
+pub(super) enum MouseStep {
+    Done,
+    Quit,
+    ReDispatch(Action),
+}
+
+pub(super) fn record_click(ui: &mut UiState, row: u16, col: u16) -> ClickKind {
+    ui.clicks.record(Position::new(col, row))
+}
+
+/// Applies an absolute scroll offset produced by scrollbar track click or thumb drag.
+pub(super) fn apply_scrollbar_offset(id: ScrollbarId, offset: usize, ui: &mut UiState) {
+    let off = u16::try_from(offset).unwrap_or(u16::MAX);
+    match id {
+        ScrollbarId::IssueDetail => {
+            ui.issue_ui.detail_scroll = off.min(ui.issue_ui.detail_max_scroll);
+        }
+        ScrollbarId::BoardDetail => {
+            ui.board_ui.detail_scroll = off.min(ui.board_ui.detail_max_scroll);
+        }
+        ScrollbarId::WikiReader => {
+            ui.confluence_ui.reader_scroll = off.min(ui.confluence_ui.reader_max_scroll);
+        }
+        ScrollbarId::HelpModal => {
+            ui.help_scroll = off.min(ui.help_max_scroll);
+        }
+    }
+}
+
+/// Handles `Down(Left)` on a registered scrollbar track/thumb via [`bitefoundry_tui_mouse::ScrollbarDrag::handle_click`].
+pub(super) fn handle_scrollbar_down(
+    id: ScrollbarId,
+    geom: ScrollbarGeom,
+    row: u16,
+    ui: &mut UiState,
+) {
+    ui.drag_selection.clear();
+    if let Some(next) = ui.scrollbar_drag.handle_click(id, geom, row) {
+        apply_scrollbar_offset(id, next, ui);
+    }
+}
+
+/// Resolves the inner readable content pane rect at `(row, col)` (excluding `│` dividers and modal borders).
+pub(super) fn pane_rect_for_selection(row: u16, col: u16, ui: &UiState) -> Option<Rect> {
+    if ui.has_overlay() {
+        if let Some(body) = ui.hitmap.region_of(HitTarget::OverlayBody) {
+            let inner = Rect::new(
+                body.x.saturating_add(1),
+                body.y.saturating_add(1),
+                body.width.saturating_sub(2),
+                body.height.saturating_sub(2),
+            );
+            if inner.contains(Position::new(col, row)) {
+                return Some(inner);
+            }
+        }
+        return None;
+    }
+
+    if let Some(sub_pane) = ui.hitmap.hit_rect_matching(row, col, |t| {
+        matches!(
+            t,
+            HitTarget::KanbanColumn(_)
+                | HitTarget::MyWorkIssuesPane
+                | HitTarget::MyWorkPagesPane
+                | HitTarget::TocPane
+                | HitTarget::SearchResultsPane
+                | HitTarget::DirectoryProjectsPane
+                | HitTarget::DirectorySpacesPane
+                | HitTarget::DirectorySitesPane
+        )
+    }) {
+        return Some(sub_pane);
+    }
+
+    let pos = Position::new(col, row);
+    ui.pane_rects.iter().find(|r| r.contains(pos)).copied()
+}
+
+/// Arms buffer drag text selection for a left-press inside a readable pane.
+pub(super) fn arm_drag_selection(row: u16, col: u16, ui: &mut UiState) {
+    if let Some(pane) = pane_rect_for_selection(row, col, ui) {
+        ui.drag_selection.on_down(pane, Position::new(col, row));
+    } else {
+        ui.drag_selection.clear();
+    }
+}
+
+/// Handles `Drag(Left)` in strict priority order: divider -> scrollbar -> text selection.
+pub(super) fn handle_mouse_drag(row: u16, col: u16, ui: &mut UiState) {
+    if let Some(div_id) = ui.divider_drag.active_id() {
+        match div_id {
+            DividerId::NavRail => {
+                let max_w = (ui.term_width / 2).max(16);
+                if let Some(new_w) = ui.divider_drag.update(col, 16, max_w) {
+                    ui.nav_width_override = Some(new_w);
+                }
+            }
+            DividerId::RightDrawer => {
+                let max_w = (ui.term_width * 60 / 100).max(24);
+                if let Some(new_w) = ui.divider_drag.update_reversed(col, 24, max_w) {
+                    ui.drawer_width_override = Some(new_w);
+                }
+            }
+        }
+        return;
+    }
+
+    if let Some(sb_id) = ui.scrollbar_drag.active_id() {
+        if let Some(offset) = ui.scrollbar_drag.update(row) {
+            apply_scrollbar_offset(sb_id, offset, ui);
+        }
+        return;
+    }
+
+    let _ = ui.drag_selection.on_drag(Position::new(col, row));
+}
+
+/// Handles `Up(Left)` in strict priority order: divider -> scrollbar -> text selection copy + OSC 52.
+pub(super) fn handle_mouse_up(row: u16, col: u16, ui: &mut UiState) {
+    if let Some(div_id) = ui.divider_drag.active_id() {
+        if let Some(final_w) = ui.divider_drag.end() {
+            match div_id {
+                DividerId::NavRail => ui.nav_width_override = Some(final_w),
+                DividerId::RightDrawer => ui.drawer_width_override = Some(final_w),
+            }
+        }
+        return;
+    }
+
+    if ui.scrollbar_drag.end().is_some() {
+        return;
+    }
+
+    if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(col, row)) {
+        if let Some(buf) = ui.last_frame_buf.as_ref() {
+            let text = extract_selection_text(buf, pane, anchor, cursor);
+            if !text.is_empty() {
+                if !cfg!(test) {
+                    let _ = crate::ui::overlays::copy_to_clipboard(&text);
+                }
+                ui.pending_osc52 = Some(encode_osc52_auto(&text));
+                let chars = text.chars().count();
+                ui.success(format!("Copied selection ({chars} chars)"));
+            }
+        }
+    }
+}
+
+/// Handles coalesced `Moved` hover coordinate updates outside the Theme Picker modal.
+pub(super) fn handle_mouse_move(row: u16, col: u16, ui: &mut UiState) {
+    let _ = ui.hover.set_coords(col, row);
+}
+
+pub(super) fn handle_mouse_right_click(
+    row: u16,
+    col: u16,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> bool {
+    if let Some(target) = ui.hitmap.hit(row, col) {
+        match target {
+            HitTarget::KanbanCard { col: c, row: r } => {
+                ui.focus = PaneFocus::Main;
+                ui.board_ui.selected_col = c;
+                ui.board_ui.selected_row = r;
+                let site_id = app.active_board_site_id(ui).map(str::to_string);
+                if let Some(issue) = app.selected_board_issue(ui) {
+                    app.request_issue_detail_for_site(ui, site_id.as_deref(), &issue.key);
+                }
+            }
+            HitTarget::BoardItem(idx) => {
+                ui.focus = PaneFocus::Nav;
+                ui.board_ui.nav_section = 0;
+                ui.board_ui.selected_board = idx;
+            }
+            HitTarget::SprintItem(idx) => {
+                ui.focus = PaneFocus::Nav;
+                ui.board_ui.nav_section = 1;
+                ui.board_ui.selected_sprint = idx;
+            }
+            HitTarget::FilterItem(idx) => {
+                ui.focus = PaneFocus::Nav;
+                ui.issue_ui.nav_section = 0;
+                ui.issue_ui.selected_filter = idx;
+            }
+            HitTarget::IssueRow(idx) => {
+                ui.focus = PaneFocus::Nav;
+                ui.issue_ui.nav_section = 1;
+                ui.issue_ui.selected_issue = idx;
+                let list = app.filtered_issues_with_sites(ui);
+                if let Some((sid, it)) = list.get(idx) {
+                    app.request_issue_detail_for_site(ui, Some(sid.as_str()), &it.key);
+                }
+            }
+            HitTarget::MyWorkIssue(idx) => {
+                ui.my_work_ui.active_column = 0;
+                ui.my_work_ui.selected_issue = idx;
+            }
+            HitTarget::MyWorkPage(idx) => {
+                ui.my_work_ui.active_column = 1;
+                ui.my_work_ui.selected_page = idx;
+            }
+            HitTarget::SpaceItem(idx) => {
+                ui.focus = PaneFocus::Nav;
+                ui.confluence_ui.nav_section = 0;
+                ui.confluence_ui.selected_space = idx;
+            }
+            HitTarget::TreeRow(idx) | HitTarget::TreeChevron(idx) => {
+                ui.focus = PaneFocus::Nav;
+                ui.confluence_ui.nav_section = 1;
+                ui.confluence_ui.selected_tree_row = idx;
+                let site_id = app.active_space_site_id(ui).map(str::to_string);
+                let tree = app.current_confluence_tree(ui);
+                if let Some(row_item) = tree.get(idx) {
+                    let page_id = row_item.page.id.clone();
+                    app.request_page_detail_for_site(ui, site_id.as_deref(), &page_id);
+                }
+            }
+            HitTarget::SearchHit(idx) => {
+                ui.focus = PaneFocus::Main;
+                ui.search_ui.selected_hit = idx;
+            }
+            HitTarget::DirectoryProject(idx) => {
+                ui.directory_ui.section = 0;
+                ui.directory_ui.selected_project = idx;
+            }
+            HitTarget::DirectorySpace(idx) => {
+                ui.directory_ui.section = 1;
+                ui.directory_ui.selected_space = idx;
+            }
+            HitTarget::DetailPane => {
+                ui.focus = if ui.active_tab == WorkspaceTab::Board {
+                    PaneFocus::Detail
+                } else {
+                    PaneFocus::Main
+                };
+            }
+            _ => {}
+        }
+    }
+    open_context_menu_at((col, row), app, ui);
+    false
+}
