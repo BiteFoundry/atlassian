@@ -20,7 +20,7 @@ pub use drafts::DraftStore;
 pub use paths::{
     cache_db_path, canonicalize_existing_ancestor, config_dir, config_file_path,
     credentials_fallback_path, data_dir, drafts_file_path, ensure_parent, normalize_base_url,
-    slugify_site_id, write_atomic, write_atomic_0600,
+    slugify_site_id,
 };
 pub(crate) use paths::{expand_tilde, normalize_url_for_match};
 pub use types::{DensityMode, DeploymentKind, Persona, SiteProfile, ThemePreset};

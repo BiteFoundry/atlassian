@@ -4,11 +4,12 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use bitefoundry_runtime::write_atomic_config;
 use serde::{Deserialize, Serialize};
 
 use super::{
     config_dir, config_file_path, default_true, expand_tilde, normalize_base_url, slugify_site_id,
-    write_atomic, DensityMode, DeploymentKind, ImageProtocolPreference, SiteProfile, ThemePreset,
+    DensityMode, DeploymentKind, ImageProtocolPreference, SiteProfile, ThemePreset,
     DEFAULT_GITHUB_REPO,
 };
 
@@ -228,7 +229,7 @@ impl AppConfig {
 
     pub fn save_to(&self, path: &Path) -> Result<()> {
         let body = toml::to_string_pretty(self).context("Failed to serialize config")?;
-        write_atomic(path, body.as_bytes())
+        write_atomic_config(path, body.as_bytes())
             .with_context(|| format!("Failed to save config file: {}", path.display()))
     }
 
