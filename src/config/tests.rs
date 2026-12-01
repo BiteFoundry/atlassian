@@ -577,6 +577,9 @@ fn env_dir_overrides_expand_tilde() {
 
 #[test]
 fn write_atomic_symlink_policy_for_config_and_secrets() {
+    use bitefoundry_auth::write_atomic_0600;
+    use bitefoundry_runtime::write_atomic_config;
+
     let dir = tempfile::tempdir().unwrap();
     let dotfiles = dir.path().join("dotfiles");
     let cfg_home = dir.path().join("config");
@@ -621,7 +624,7 @@ fn write_atomic_symlink_policy_for_config_and_secrets() {
     }
 
     // Non-secret config through valid symlink updates real target and preserves the symlink.
-    write_atomic(&linked_cfg, b"updated = true\n").unwrap();
+    write_atomic_config(&linked_cfg, b"updated = true\n").unwrap();
     assert!(fs::symlink_metadata(&linked_cfg)
         .unwrap()
         .file_type()
@@ -629,26 +632,43 @@ fn write_atomic_symlink_policy_for_config_and_secrets() {
     assert_eq!(fs::read_to_string(&real_cfg).unwrap(), "updated = true\n");
 
     // Dangling symlink is rejected cleanly for non-secret atomic writes.
-    let dangling_err = write_atomic(&dangling_cfg, b"nope = true\n").unwrap_err();
+    let dangling_err = write_atomic_config(&dangling_cfg, b"nope = true\n").unwrap_err();
     assert!(
-        format!("{dangling_err:#}").contains("dangling symlink"),
+        format!("{dangling_err:#}").contains("broken symlink"),
         "unexpected error: {dangling_err:#}"
     );
 
     // Secret files (0600) refuse writing through any symlink.
     let secret_err = write_atomic_0600(&linked_creds, b"{\"secret\":1}").unwrap_err();
     assert!(
-        format!("{secret_err:#}").contains("Refusing to write secret file through symlink"),
+        format!("{secret_err:#}").contains("Refusing to write sensitive file through symlink"),
         "unexpected error: {secret_err:#}"
     );
     assert_eq!(fs::read_to_string(&real_creds).unwrap(), "{}\n");
 
-    // `write_atomic` also classifies `credentials.json` as 0600 secret and refuses symlink.
-    let auto_secret_err = write_atomic(&linked_creds, b"{\"secret\":2}").unwrap_err();
+    // Credential persistence and DraftStore also refuse symlinks without touching the target.
+    let auth = crate::auth::AuthManager::new("default").with_fallback_path(&linked_creds);
+    let cred_err = auth
+        .save_credentials(&crate::auth::StoredCredentials::BearerPat {
+            token: "pat-secret".into(),
+            site_url: "https://jira.example.com".into(),
+            deployment: DeploymentKind::DataCenter,
+        })
+        .unwrap_err();
     assert!(
-        format!("{auto_secret_err:#}").contains("Refusing to write secret file through symlink"),
-        "unexpected error: {auto_secret_err:#}"
+        format!("{cred_err:#}").contains("Refusing to write sensitive file through symlink"),
+        "unexpected error: {cred_err:#}"
     );
+    assert_eq!(fs::read_to_string(&real_creds).unwrap(), "{}\n");
+
+    let mut drafts = DraftStore::default();
+    drafts.set("comment:ATL-1", "draft body");
+    let draft_err = drafts.save_to(&linked_creds).unwrap_err();
+    assert!(
+        format!("{draft_err:#}").contains("Refusing to write sensitive file through symlink"),
+        "unexpected error: {draft_err:#}"
+    );
+    assert_eq!(fs::read_to_string(&real_creds).unwrap(), "{}\n");
 }
 
 #[test]

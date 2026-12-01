@@ -1,9 +1,10 @@
 use std::{collections::HashMap, fs, path::Path};
 
 use anyhow::{Context, Result};
+use bitefoundry_auth::write_atomic_0600;
 use serde::{Deserialize, Serialize};
 
-use super::{drafts_file_path, write_atomic_0600};
+use super::drafts_file_path;
 
 /// Persistent draft store backed by `drafts.json` (`0600` permissions on Unix).
 /// Keys follow conventions like `"comment:PROJ-123"`, `"issue:PROJ"`, `"page:ENG:12345"`.
