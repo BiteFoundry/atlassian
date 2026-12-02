@@ -3,7 +3,7 @@
   "name": "io.github.BiteFoundry/atlassian",
   "title": "Atlassian (Jira & Confluence)",
   "description": "Jira & Confluence MCP server, CLI, and TUI in Rust with compact Markdown & selective field reads.",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "websiteUrl": "https://bitefoundry.dev/#app-atlassian",
   "repository": {
     "url": "https://github.com/BiteFoundry/atlassian",
