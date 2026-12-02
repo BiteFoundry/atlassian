@@ -5,9 +5,9 @@
 **Read and edit Jira issues and Confluence pages from the terminal. Connect agents through MCP, including a read-only mode.**
 
 [![npm version](https://img.shields.io/npm/v/%40bitefoundry%2Fatlassian?style=flat-square&color=0052CC)](https://www.npmjs.com/package/@bitefoundry/atlassian)
-[![platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-24292F?style=flat-square)](docs/NPM.md)
+[![platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-24292F?style=flat-square)](https://github.com/BiteFoundry/atlassian/blob/master/docs/NPM.md)
 [![Rust & Ratatui](https://img.shields.io/badge/built%20with-Rust%20%2B%20Ratatui-DEA584?style=flat-square&logo=rust)](https://github.com/BiteFoundry/atlassian/blob/master/Cargo.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-00875A?style=flat-square)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-00875A?style=flat-square)](https://github.com/BiteFoundry/atlassian/blob/master/LICENSE)
 [![BiteFoundry/atlassian MCP server](https://glama.ai/mcp/servers/BiteFoundry/atlassian/badges/score.svg)](https://glama.ai/mcp/servers/BiteFoundry/atlassian)
 
 [BiteFoundry](https://bitefoundry.dev/#app-atlassian) · [Watch 35s Launch Film](https://bitefoundry.dev/#app-atlassian) · [Latest release notes](https://github.com/BiteFoundry/atlassian/releases/latest)
@@ -107,6 +107,8 @@ With two or more sites configured, environment credentials no longer override ev
 
 **Diagnostics.** `atlassian doctor --probe` asks Jira and Confluence separately who the credential belongs to, and prints the TLS roots in use (with each extra CA bundle and its certificate count), the config directory and whether `ATLASSIAN_CONFIG_DIR` set it, and any separate Confluence credential account. With `--json` it reports `tls`, `config_dir_source`, `confluence_credential_account`, `env_credentials.applies_to_site` (the site the environment credentials are primary for), and `probe_confluence_me` / `probe_confluence_error` next to the Jira `probe_me` / `probe_error`. `atlassian whoami --json` adds `confluence_user` and `identity` (`ok`, `anonymous`, `unauthorized`, `not_found`, `error`, or `skipped` for each product).
 
+`doctor` also reports cache errors and detects supported network filesystems on Linux. On those filesystems SQLite uses DELETE journal mode to avoid WAL locking issues.
+
 ---
 
 ## Built for AI Agents (MCP & `--json` CLI)
@@ -143,7 +145,7 @@ Powered by a single `ATLASSIAN_ACTIONS` registry with live **`which-key`** leade
 | `u` / `v` / `H` / `A` / `Ctrl+F` / `d` | Link Extractor / Image Preview / HTML Preview / Attachments / File Picker / Download | Global |
 | `o` / `.` / `p` / `r` | Open in Browser / Context Menu / Pin or Unpin Project or Space / Sync All | Global |
 | `Ctrl+B` / `Ctrl+S` / `Ctrl+P / :` | Toggle left sidebar / Multi-Site Switcher (`All Sites`) / Command Palette | Global |
-| `Ctrl+T` / `T` / `Ctrl+,` / `U` / `?` / `q` | Live-Preview Theme Picker / Settings / Check Updates / Keyboard Shortcuts Help / Quit | Global |
+| `Ctrl+T T` / `Ctrl+, ,` / `U` / `?` / `q` | Live-Preview Theme Picker / Settings / Check Updates / Keyboard Shortcuts Help / Quit | Global |
 
 ### Themes & Customization
 
@@ -233,7 +235,7 @@ If you are upgrading from 0.3.x, change shell commands such as `jira view ENG-10
 
 If you are upgrading from 0.5.x, `atlassian view --json` and `conf view --json` now return compact JSON by default (with `omitted` counts and a `hint`). Pass `--full` (for example `atlassian view ENG-101 --json --full`) in scripts that expect the full structure. `projects --json`, `boards --json`, and MCP `list_projects` / `list_boards` default to 50 items with `has_more` and `next_cursor`; pass `--limit 1000` / `limit: 1000` and continue with `cursor` when needed. `has_children` on page summaries can now be `null` when unknown.
 
-For Jira, `fields.json` maps explicit field IDs to JSON values, such as `{"customfield_10100":3}`. The Data Center parent command sets a Jira Software epic on an eligible issue. Confluence Data Center page moves take `--prev-version` from the current page read and require a parent in the same space. [Operation details and supported APIs](docs/MCP.md#incremental-jira-and-confluence-operations)
+For Jira, `fields.json` maps explicit field IDs to JSON values, such as `{"customfield_10100":3}`. The Data Center parent command sets a Jira Software epic on an eligible issue. Confluence Data Center page moves take `--prev-version` from the current page read and require a parent in the same space. [Operation details and supported APIs](https://github.com/BiteFoundry/atlassian/blob/master/docs/MCP.md#incremental-jira-and-confluence-operations)
 
 ### Local HTTP JSON API (`atlassian serve`)
 
@@ -243,7 +245,7 @@ atlassian serve --bind 127.0.0.1 --port 8789 --token "$API_TOKEN"
 curl -H "Authorization: Bearer $API_TOKEN" "http://127.0.0.1:8789/search?q=gateway&scope=all"
 ```
 
-Full endpoint catalog and OpenAPI schema: **[docs/API.md](docs/API.md)** · **[docs/openapi.yaml](docs/openapi.yaml)**.
+See the [HTTP endpoint catalog](https://github.com/BiteFoundry/atlassian/blob/master/docs/API.md) and the [OpenAPI schema](https://github.com/BiteFoundry/atlassian/blob/master/docs/openapi.yaml).
 
 ### MCP Server (`atlassian mcp`)
 
@@ -272,9 +274,19 @@ claude mcp add atlassian-ro -- atlassian mcp --read-only
 
 Pass `["mcp", "--read-only"]` in `args` to restrict the session to the 15 read-only tools and reject write, sync, and download calls before execution.
 
+Set `--max-output-chars <CHARS>` to change the default 512,000-character tool response budget. Successful tool calls expose JSON through `structuredContent` alongside text when the JSON fits. For larger results, the server tries trimming a result array and reporting how many items it omitted. If the JSON still exceeds the budget, the response displays truncated text.
+
 Both CLI `--json` detail views (`atlassian view`, `atlassian wiki view`, `conf view`) and the two MCP detail tools (`get_jira_issue`, `get_confluence_page`) return compact responses with identifying fields, full Markdown, an `omitted` summary, and a `hint` by default. Pass `--json --full` in the CLI or `compact: false` in MCP for native body data and the full structure. In `omitted`, a `null` count means the collection could not be confirmed in full (failed or truncated subresource).
 
-Full tool catalog and argument schemas: **[docs/MCP.md](docs/MCP.md)** · engineering architecture & tradeoffs: **[docs/design.md](docs/design.md)** · npm packaging details: **[docs/NPM.md](docs/NPM.md)**.
+See the [MCP tool catalog and argument schemas](https://github.com/BiteFoundry/atlassian/blob/master/docs/MCP.md), [architecture and tradeoffs](https://github.com/BiteFoundry/atlassian/blob/master/docs/design.md), and [npm packaging details](https://github.com/BiteFoundry/atlassian/blob/master/docs/NPM.md).
+
+---
+
+## Security & Privacy
+
+- The CLI can read credentials from environment variables, the OS keyring, or the local `credentials.json` file. Login saves credentials to the local file for headless sessions. Keep that file and the profile's `cache.db` private. The cache contains downloaded Jira and Confluence content.
+- `atlassian serve` binds to loopback by default and generates a session bearer token if you omit `--token`. Use `--allow-keyless` only when all local callers can be trusted.
+- Use `atlassian mcp --read-only` for agents that only need to query Atlassian data. The MCP client receives the tool results, which can contain private workspace content.
 
 ---
 
@@ -287,6 +299,8 @@ Full tool catalog and argument schemas: **[docs/MCP.md](docs/MCP.md)** · engine
 | [`@bitefoundry/onenote`](https://github.com/BiteFoundry/onenote) | `onenote` | Microsoft OneNote (Notebooks, Sections & Pages) | TUI · CLI · HTTP · MCP |
 | [`@bitefoundry/sharepoint`](https://github.com/BiteFoundry/sharepoint) | `sharepoint`, `bitefoundry-onedrive` | Microsoft SharePoint & OneDrive (Sites, Libraries & Lists) | TUI · CLI · HTTP · MCP |
 | **`@bitefoundry/atlassian`** *(this repo)* | `atlassian`, `confluence`, `conf` | Atlassian Jira (Kanban, Sprints, JQL) & Confluence Wiki | TUI · CLI · HTTP · MCP |
+| [`@bitefoundry/gdocs`](https://github.com/BiteFoundry/google) | `gdocs` | Google Docs | TUI · CLI · HTTP · MCP |
+| [`@bitefoundry/linear`](https://github.com/BiteFoundry/linear) | `linear` | Linear (Issues, Cycles, Projects & Triage) | TUI · CLI · HTTP · MCP |
 | [`@bitefoundry/notion`](https://github.com/BiteFoundry/notion) | `notion` | Notion (Editorial Pages, Interactive Blocks & Databases) | TUI · CLI · HTTP · MCP |
 | [`@bitefoundry/obsidian`](https://github.com/BiteFoundry/obsidian) | `bitefoundry-obsidian` | Obsidian (Local Vaults, Backlinks & Interactive Knowledge Graph) | TUI · CLI · HTTP · MCP |
 

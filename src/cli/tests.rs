@@ -322,8 +322,10 @@ fn doctor_reports_config_dir_override() {
         config_path: missing,
         credentials_fallback_path: missing,
         db_path: missing,
+        db_on_network_fs: true,
         download_dir: missing,
         cache_counts: Value::Null,
+        cache_error: Some("Failed to open SQLite database"),
         probe: Some(&probe),
     };
     let report = doctor_report(&facts);
@@ -331,6 +333,8 @@ fn doctor_reports_config_dir_override() {
     assert_eq!(report["config_dir_source"], "env:ATLASSIAN_CONFIG_DIR");
     assert_eq!(report["data_dir"], "D:\\atl\\default");
     assert_eq!(report["config_exists"], false);
+    assert_eq!(report["db_on_network_fs"], true);
+    assert_eq!(report["cache_error"], "Failed to open SQLite database");
     assert_eq!(report["confluence_credential_account"], "corp-confluence");
     // Jira keeps probe_me / probe_error; Confluence gets its own pair.
     assert_eq!(report["probe_me"], Value::Null);
@@ -468,7 +472,10 @@ fn parses_jira_and_confluence_persona_clis() {
     let cli = Cli::try_parse_from(["jira", "mcp-server"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
-        Command::Shared(SharedCommand::Mcp { read_only: false })
+        Command::Shared(SharedCommand::Mcp {
+            read_only: false,
+            max_output_chars: crate::mcp::MAX_MCP_OUTPUT_CHARS,
+        })
     ));
 
     // Daemon subcommands for both Jira & Confluence personas
@@ -1447,13 +1454,19 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     let cli: Cli = try_parse_cli_from("atlassian", ["atlassian", "mcp", "--read-only"]).unwrap();
     assert!(matches!(
         cli.command.unwrap(),
-        Command::Shared(SharedCommand::Mcp { read_only: true })
+        Command::Shared(SharedCommand::Mcp {
+            read_only: true,
+            ..
+        })
     ));
     let conf: ConfluenceCli =
         try_parse_cli_from("confluence", ["confluence", "mcp", "--read-only"]).unwrap();
     assert!(matches!(
         conf.command.unwrap(),
-        ConfluenceCommand::Shared(SharedCommand::Mcp { read_only: true })
+        ConfluenceCommand::Shared(SharedCommand::Mcp {
+            read_only: true,
+            ..
+        })
     ));
 }
 

@@ -1698,16 +1698,15 @@ async fn regression_atlassian_05_collection_paging_and_controls() {
         )
         .await
         .unwrap();
-        assert!(
-            resp["result"].get("structuredContent").is_none(),
-            "MCP result must not add structuredContent"
-        );
         let is_error = resp["result"]["isError"].as_bool().unwrap_or(false);
         let text = resp["result"]["content"][0]["text"].as_str().unwrap();
         if is_error {
+            assert!(resp["result"].get("structuredContent").is_none());
             (true, Value::String(text.to_string()))
         } else {
-            (false, serde_json::from_str(text).unwrap())
+            let value: Value = serde_json::from_str(text).unwrap();
+            assert_eq!(resp["result"]["structuredContent"], value);
+            (false, value)
         }
     }
 

@@ -877,6 +877,43 @@ fn create_legacy_v1_db(path: &Path) {
 }
 
 #[test]
+fn cache_open_quarantines_a_corrupt_file_and_initializes_a_fresh_db() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("cache.db");
+    let corrupted = [0u8; 4096];
+    std::fs::write(&path, corrupted).unwrap();
+
+    let storage = Storage::open(&path).unwrap();
+    assert_eq!(storage.cache_counts().unwrap().issues, 0);
+    let backups: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("cache.db.corrupt-")
+        })
+        .collect();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(std::fs::read(backups[0].path()).unwrap(), corrupted);
+}
+
+#[test]
+fn cache_open_leaves_directory_in_place_on_non_corruption_error() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("cache.db");
+    std::fs::create_dir(&path).unwrap();
+
+    let Err(err) = Storage::open(&path) else {
+        panic!("opening a directory as a database should fail");
+    };
+    assert!(!bitefoundry_sqlite::is_corruption_error(&err));
+    assert!(path.is_dir());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[test]
 fn test_v1_to_v2_lossless_migration_on_file_db() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join("legacy_v1_cache.db");

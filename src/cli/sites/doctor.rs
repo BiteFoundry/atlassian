@@ -89,8 +89,10 @@ pub(in crate::cli) struct DoctorFacts<'a> {
     pub(in crate::cli) config_path: &'a Path,
     pub(in crate::cli) credentials_fallback_path: &'a Path,
     pub(in crate::cli) db_path: &'a Path,
+    pub(in crate::cli) db_on_network_fs: bool,
     pub(in crate::cli) download_dir: &'a Path,
     pub(in crate::cli) cache_counts: Value,
+    pub(in crate::cli) cache_error: Option<&'a str>,
     /// "None" when "--probe" was not requested.
     pub(in crate::cli) probe: Option<&'a IdentityProbe>,
 }
@@ -137,8 +139,10 @@ pub(in crate::cli) fn doctor_report(facts: &DoctorFacts<'_>) -> Value {
         "credentials_fallback_exists": facts.credentials_fallback_path.exists(),
         "db_path": facts.db_path,
         "db_exists": facts.db_path.exists(),
+        "db_on_network_fs": facts.db_on_network_fs,
         "download_dir": facts.download_dir,
         "cache_counts": facts.cache_counts,
+        "cache_error": facts.cache_error,
         "probe_me": probe_me,
         "probe_error": probe_error,
         "probe_confluence_me": probe_confluence_me,
@@ -163,10 +167,13 @@ pub(in crate::cli) async fn cmd_doctor(
     let effective_conf_url = client.confluence_root_url();
     let effective_deployment = client.deployment().as_str();
 
-    let cache_counts = if db_path.exists() {
-        Storage::open(&db_path).and_then(|s| s.cache_counts()).ok()
+    let (cache_counts, cache_error) = if db_path.exists() {
+        match Storage::open(&db_path).and_then(|s| s.cache_counts()) {
+            Ok(counts) => (Some(counts), None),
+            Err(err) => (None, Some(format!("{err:#}"))),
+        }
     } else {
-        None
+        (None, None)
     };
 
     let ca_sources = crate::atlassian::client::extra_ca_sources();
@@ -200,8 +207,10 @@ pub(in crate::cli) async fn cmd_doctor(
         config_path: &cfg_path,
         credentials_fallback_path: &cred_path,
         db_path: &db_path,
+        db_on_network_fs: bitefoundry_sqlite::is_network_filesystem(&db_path),
         download_dir: &dl_dir,
         cache_counts: json!(&cache_counts),
+        cache_error: cache_error.as_deref(),
         probe: identity.as_ref(),
     };
 
@@ -285,12 +294,19 @@ fn print_doctor_human(
             "missing"
         }
     );
+    println!("SQLite network filesystem: {}", facts.db_on_network_fs);
+    if facts.db_on_network_fs {
+        println!("SQLite uses DELETE journal mode on this filesystem to avoid WAL locking issues.");
+    }
     println!("Download dir: {}", facts.download_dir.display());
     if let Some(counts) = cache_counts {
         println!(
             "Cache: projects={}, boards={}, issues={}, spaces={}, pages={}",
             counts.projects, counts.boards, counts.issues, counts.spaces, counts.pages
         );
+    }
+    if let Some(err) = facts.cache_error {
+        println!("Cache error: {err}");
     }
     if let Some(identity) = facts.probe {
         match &identity.jira {

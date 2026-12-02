@@ -271,5 +271,8 @@ pub enum SharedCommand {
         /// Expose only read-only query tools and reject write, sync, and download calls
         #[arg(long = "read-only")]
         read_only: bool,
+        /// Maximum characters in a tool response before truncation
+        #[arg(long, value_name = "CHARS", default_value_t = crate::mcp::MAX_MCP_OUTPUT_CHARS)]
+        max_output_chars: usize,
     },
 }

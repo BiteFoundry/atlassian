@@ -15,6 +15,9 @@ use crate::{
 
 pub(super) const SERVER_NAME: &str = "atlassian";
 
+/// Default tool response budget, sized for large collections and full document bodies.
+pub(crate) const MAX_MCP_OUTPUT_CHARS: usize = 512_000;
+
 pub(super) const OFFLINE_JQL_ERROR: &str = "jql cannot be evaluated offline; pass query (a full-text search of the cache) and/or project, or leave offline unset";
 pub(super) const ASSIGNEE_REQUIRED: &str =
     "assignee_id is required: pass an account id / username, \"me\", or null to unassign";
@@ -41,14 +44,27 @@ pub const READ_ONLY_TOOLS: &[&str] = &[
     "search_all",
 ];
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct McpOptions {
     pub read_only: bool,
+    pub max_output_chars: usize,
+}
+
+impl Default for McpOptions {
+    fn default() -> Self {
+        Self::FULL
+    }
 }
 
 impl McpOptions {
-    pub const FULL: Self = Self { read_only: false };
-    pub const READ_ONLY: Self = Self { read_only: true };
+    pub const FULL: Self = Self {
+        read_only: false,
+        max_output_chars: MAX_MCP_OUTPUT_CHARS,
+    };
+    pub const READ_ONLY: Self = Self {
+        read_only: true,
+        ..Self::FULL
+    };
 
     pub fn allows_tool(self, name: &str) -> bool {
         !self.read_only || READ_ONLY_TOOLS.contains(&name)

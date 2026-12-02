@@ -44,7 +44,7 @@ pub(in crate::ui::action) fn handle_inline_text_action(
             Action::CursorRight => buf.move_right(),
             Action::CursorHome => buf.move_home(),
             Action::CursorEnd => buf.move_end(),
-            Action::Paste(s) => buf.insert_str(&s),
+            Action::Paste(s) => buf.insert_str(&overlays::sanitize_single_line(&s)),
             Action::Submit => {
                 ui.issue_ui.local_filter_active = false;
                 ui.focus = PaneFocus::Nav;
@@ -66,7 +66,7 @@ pub(in crate::ui::action) fn handle_inline_text_action(
                 Action::CursorRight => buf.move_right(),
                 Action::CursorHome => buf.move_home(),
                 Action::CursorEnd => buf.move_end(),
-                Action::Paste(s) => buf.insert_str(&s),
+                Action::Paste(s) => buf.insert_str(&overlays::sanitize_single_line(&s)),
                 Action::Submit => {
                     let jql = buf.text.trim().to_string();
                     if !jql.is_empty() {
@@ -106,7 +106,7 @@ pub(in crate::ui::action) fn handle_inline_text_action(
                 Action::CursorHome => buf.move_home(),
                 Action::CursorEnd => buf.move_end(),
                 Action::Paste(s) => {
-                    buf.insert_str(&s);
+                    buf.insert_str(&overlays::sanitize_single_line(&s));
                     ui.search_ui.is_remote = false;
                     let q = buf.text.clone();
                     app.refresh_local_search(&q);

@@ -6,7 +6,8 @@ use std::{collections::HashMap, path::Path};
 use anyhow::{Context, Result};
 use bitefoundry_sqlite::{
     build_contextual_snippet as bf_build_contextual_snippet, build_fts5_query, column_exists,
-    run_migrations, should_use_like_fallback, table_exists, user_version, FtsTokenizer, SqlitePool,
+    is_corruption_error, quarantine_corrupt_db, run_migrations, should_use_like_fallback,
+    table_exists, user_version, FtsTokenizer, SqlitePool,
 };
 use rusqlite::{params, Connection, Transaction};
 
@@ -22,6 +23,17 @@ pub const DEFAULT_SITE_ID: &str = "default";
 pub const SCHEMA_VERSION: i32 = 2;
 
 pub fn open_file(path: &Path) -> Result<Storage> {
+    match try_open_file(path) {
+        Err(err) if is_corruption_error(&err) && path.exists() => {
+            let backup = quarantine_corrupt_db(path).map_err(|_| err)?;
+            eprintln!("Quarantined corrupt SQLite cache at {}", backup.display());
+            try_open_file(path)
+        }
+        result => result,
+    }
+}
+
+fn try_open_file(path: &Path) -> Result<Storage> {
     let pool = SqlitePool::open(path)?;
     {
         let mut conn = pool.write_conn();

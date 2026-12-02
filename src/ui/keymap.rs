@@ -451,6 +451,10 @@ fn resolve_workspace_key(key: KeyEvent, tab: WorkspaceTab, focus: PaneFocus) -> 
         KeyCode::Delete => Some(Action::RequestDeleteItem),
         KeyCode::Char('/') => Some(Action::FocusFilter),
         KeyCode::Char('t') => Some(Action::ToggleDrawerOrToc),
+        KeyCode::Char('T') if key.modifiers.difference(KeyModifiers::SHIFT).is_empty() => {
+            Some(Action::OpenThemePicker)
+        }
+        KeyCode::Char(',') if key.modifiers.is_empty() => Some(Action::OpenSettings),
         KeyCode::Char('p') => Some(Action::TogglePin),
         KeyCode::Char('r') => Some(Action::SyncAll),
         KeyCode::Char('U') => Some(Action::CheckUpdate),
@@ -465,6 +469,27 @@ fn resolve_workspace_key(key: KeyEvent, tab: WorkspaceTab, focus: PaneFocus) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_settings_and_theme_keys_are_workspace_shortcuts() {
+        for (event, ch, shortcut) in [
+            (key(KeyCode::Char(',')), ',', Action::OpenSettings),
+            (
+                KeyEvent::new(KeyCode::Char('T'), KeyModifiers::SHIFT),
+                'T',
+                Action::OpenThemePicker,
+            ),
+        ] {
+            assert_eq!(
+                Keymap.resolve(event, WorkspaceTab::Issues, PaneFocus::Main, false, false),
+                Some(shortcut)
+            );
+            assert_eq!(
+                Keymap.resolve(event, WorkspaceTab::Issues, PaneFocus::JqlBar, false, true),
+                Some(Action::Input(ch))
+            );
+        }
+    }
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
