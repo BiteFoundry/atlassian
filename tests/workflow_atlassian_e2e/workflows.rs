@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::harness::{apply_body_preview, native_body, Harness};
 
@@ -973,6 +973,51 @@ async fn built_cli_handles_hyphen_text_payloads_and_rejects_missing_value_before
 
     // Exact write count: 3 Jira PUTs + 1 worklog POST + 1 Confluence PUT = 5.
     assert_eq!(mock.state.lock().unwrap().writes.len(), 5);
+}
+
+#[tokio::test]
+async fn doctor_reports_an_existing_cache_that_cannot_open() {
+    let mock = Harness::new(true).await;
+    let db_path = mock.profile.path().join("default").join("cache.db");
+    std::fs::create_dir_all(&db_path).unwrap();
+
+    let mut command = mock.process();
+    command.env("ATLASSIAN_DATA_DIR", mock.profile.path());
+    let output = command.args(["doctor", "--json"]).output().await.unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["db_exists"], true);
+    assert!(report["db_on_network_fs"].is_boolean());
+    assert!(report["cache_counts"].is_null());
+    assert!(report["cache_error"].as_str().unwrap().contains("cache.db"));
+    assert!(db_path.is_dir());
+}
+
+#[tokio::test]
+async fn mcp_max_output_chars_truncates_structured_tool_output() {
+    let mock = Harness::new(true).await;
+    let call = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_sites"}});
+    let (full, _) = mock.mcp_rpc("jira", &[], call.clone()).await;
+    let sites = full["result"]["structuredContent"]["sites"]
+        .as_array()
+        .unwrap();
+    assert!(!sites.is_empty());
+
+    let (limited, _) = mock
+        .mcp_rpc("jira", &["--max-output-chars", "200"], call)
+        .await;
+    let result = &limited["result"];
+    let text = result["content"][0]["text"].as_str().unwrap();
+    let structured = &result["structuredContent"];
+    assert_eq!(result["isError"], false);
+    assert!(text.chars().count() <= 200, "{text}");
+    assert_eq!(&serde_json::from_str::<Value>(text).unwrap(), structured);
+    assert_eq!(structured["sites"], json!([]));
+    assert_eq!(structured["truncated"]["omitted_items"], sites.len());
 }
 
 #[tokio::test]

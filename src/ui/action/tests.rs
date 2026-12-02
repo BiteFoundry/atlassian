@@ -110,6 +110,28 @@ fn test_app_and_ui() -> (AppState, UiState, tempfile::TempDir) {
 }
 
 #[tokio::test]
+async fn bracketed_paste_stays_on_one_line_in_inline_editors() {
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    let paste = Action::Paste("foo\r\nbar".into());
+
+    ui.active_tab = WorkspaceTab::Issues;
+    ui.issue_ui.local_filter_active = true;
+    dispatch(paste.clone(), &mut app, &mut ui);
+    assert_eq!(ui.issue_ui.local_filter.text, "foo bar");
+    ui.issue_ui.local_filter_active = false;
+
+    ui.focus = PaneFocus::JqlBar;
+    ui.issue_ui.jql.clear();
+    dispatch(paste.clone(), &mut app, &mut ui);
+    assert_eq!(ui.issue_ui.jql.text, "foo bar");
+
+    ui.active_tab = WorkspaceTab::Search;
+    ui.focus = PaneFocus::SearchBar;
+    dispatch(paste, &mut app, &mut ui);
+    assert_eq!(ui.search_ui.query.text, "foo bar");
+}
+
+#[tokio::test]
 async fn settings_overlay_mutates_live_ui_and_persists_config_toml() {
     let (mut app, mut ui, dir) = test_app_and_ui();
     dispatch(Action::OpenSettings, &mut app, &mut ui);

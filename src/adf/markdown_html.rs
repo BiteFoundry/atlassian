@@ -3,7 +3,7 @@ use scraper::{ElementRef, Html};
 use crate::models::{DocBlock, InlineNode, InlineStyle, PanelKind};
 
 use super::{
-    decode_xhtml::{collect_raw_text, parse_storage_xhtml},
+    decode_xhtml::{collect_raw_text, parse_storage_xhtml, preprocess_storage_xhtml},
     markdown::{parse_markdown, InlineTarget, MdAstBuilder, MdContainer},
     render::{blocks_to_plain_text, inlines_to_plain_text},
 };
@@ -103,10 +103,6 @@ impl MdAstBuilder {
         if trimmed.is_empty() {
             return;
         }
-        if trimmed.starts_with("<!--") && trimmed.ends_with("-->") {
-            return;
-        }
-
         let lower = trimmed.to_ascii_lowercase();
 
         // Case 1: Closing `</details>` for an open `MdContainer::Expand` frame
@@ -250,7 +246,7 @@ fn extract_details_summary(inner: &str) -> (String, &str) {
                     let close_start = content_start + rel_close;
                     if let Some(rel_close_gt) = inner[close_start..].find('>') {
                         let raw_title = &inner[content_start..close_start];
-                        let frag = Html::parse_fragment(raw_title);
+                        let frag = Html::parse_fragment(&preprocess_storage_xhtml(raw_title));
                         let title_text = collect_raw_text(frag.root_element()).trim().to_string();
                         let title = if title_text.is_empty() {
                             "Details".to_string()

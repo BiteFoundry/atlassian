@@ -11,9 +11,13 @@ use super::{
     refs::{extract_issue_key_from_url, extract_page_id_from_url, split_text_with_issue_refs},
 };
 
-fn cdata_regex() -> &'static Regex {
+fn cdata_or_comment_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?s)<!\[CDATA\[(.*?)\]\]>").expect("valid cdata regex"))
+    // A missing `-->` leaves the optional body unmatched, so only `<!--` is removed.
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)<!\[CDATA\[(.*?)\]\]>|<!--(?:.*?-->)?")
+            .expect("valid CDATA or comment regex")
+    })
 }
 
 fn self_closing_ac_ri_regex() -> &'static Regex {
@@ -25,15 +29,17 @@ fn self_closing_ac_ri_regex() -> &'static Regex {
 }
 
 pub(crate) fn preprocess_storage_xhtml(xhtml: &str) -> String {
-    let escaped_cdata = cdata_regex().replace_all(xhtml, |caps: &regex::Captures<'_>| {
-        let inner = &caps[1];
-        inner
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
+    let cleaned = cdata_or_comment_regex().replace_all(xhtml, |caps: &regex::Captures<'_>| {
+        caps.get(1).map_or_else(String::new, |inner| {
+            inner
+                .as_str()
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        })
     });
     self_closing_ac_ri_regex()
-        .replace_all(&escaped_cdata, "<$1$2></$1>")
+        .replace_all(&cleaned, "<$1$2></$1>")
         .into_owned()
 }
 

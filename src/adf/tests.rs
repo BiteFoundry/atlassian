@@ -178,6 +178,39 @@ fn test_jira_wiki_parse_and_compile() {
 }
 
 #[test]
+fn storage_xhtml_comments_preserve_visible_text_and_cdata() {
+    let blocks = parse_storage_xhtml(
+        "<!-- hidden A --> visible <!-- hidden B -->\n\
+         <p><![CDATA[example <!-- literal -->]]></p>\n\
+         <!-- unclosed <p>last paragraph</p>",
+    );
+    let plain = blocks_to_plain_text(&blocks);
+    for expected in [
+        "visible",
+        "example <!-- literal -->",
+        "unclosed",
+        "last paragraph",
+    ] {
+        assert!(plain.contains(expected), "{plain}");
+    }
+    assert!(!plain.contains("hidden"), "{plain}");
+}
+
+#[test]
+fn markdown_html_comments_preserve_visible_text() {
+    let blocks = parse_markdown(
+        "`<!-- literal -->`\n\n<!-- hidden A --> visible <!-- hidden B -->\n\n<!-- unclosed\n\n<p>After comment</p>",
+    );
+    let plain = blocks_to_plain_text(&blocks);
+    assert!(plain.contains("visible"), "{plain}");
+    assert!(plain.contains("unclosed"), "{plain}");
+    assert!(!plain.contains("hidden"), "{plain}");
+    assert!(!plain.contains("<!-- unclosed"), "{plain}");
+    assert!(plain.contains("<!-- literal -->"), "{plain}");
+    assert!(plain.contains("After comment"), "{plain}");
+}
+
+#[test]
 fn test_storage_xhtml_blocks_style_script_cdata_and_ac_parameter_leaks() {
     let xhtml = r#"
         <style>.secret-css-leak { color: #ff00ff; }</style>

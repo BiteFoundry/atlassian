@@ -353,7 +353,7 @@ pub const ATLASSIAN_ACTION_DESCRIPTORS: &[ActionDescriptor<
     ),
     desc!(
         OpenSettings,
-        &["Ctrl+,"],
+        &["Ctrl+,", ","],
         "Open Settings",
         GROUP_VIEW,
         &[],
@@ -377,7 +377,7 @@ pub const ATLASSIAN_ACTION_DESCRIPTORS: &[ActionDescriptor<
     ),
     desc!(
         OpenThemePicker,
-        &["Ctrl+T"],
+        &["Ctrl+T", "T"],
         "Theme: Switch Theme",
         GROUP_VIEW,
         &[],

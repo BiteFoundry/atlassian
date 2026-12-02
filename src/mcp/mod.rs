@@ -48,7 +48,7 @@ pub(crate) use args::validate_tool_args;
 use args::{Args, McpContext};
 use catalog::tool_defs;
 pub use catalog::{tool_catalog, tool_catalog_for};
-pub(crate) use context::normalize_abs_path;
+pub(crate) use context::{normalize_abs_path, MAX_MCP_OUTPUT_CHARS};
 use context::{resolve_mcp_site_id, SERVER_NAME};
 pub use context::{McpOptions, READ_ONLY_TOOLS};
 
@@ -76,11 +76,6 @@ const WRITE_TOOLS: &[&str] = &[
     "delete_confluence_page",
 ];
 
-/// Upper bound on serialized MCP tool response characters before UTF-8 safe truncation.
-/// Sized generously above `bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS` (32k) so valid JSON
-/// payloads for `limit: 1000` collections or `compact: false` documents are not clipped mid-JSON.
-const MAX_MCP_OUTPUT_CHARS: usize = 512_000;
-
 fn server_config(options: McpOptions) -> McpServerConfig {
     let instructions = if options.read_only {
         "Atlassian Jira & Confluence read-only tools supporting both Atlassian Cloud and Data Center. Use offline=true for local SQLite cache reads. Write, sync, and attachment download tools are disabled in --read-only mode."
@@ -91,7 +86,7 @@ fn server_config(options: McpOptions) -> McpServerConfig {
         .with_instructions(instructions)
         .with_read_only(options.read_only)
         .with_read_only_policy(ReadOnlyPolicy::HideFromListAndReject)
-        .with_max_output_chars(MAX_MCP_OUTPUT_CHARS)
+        .with_max_output_chars(options.max_output_chars)
 }
 
 enum StorageBackend {
@@ -437,7 +432,7 @@ async fn call_tool(
 
 fn to_tool_output(outcome: Result<Value, String>) -> ToolCallOutput {
     match outcome {
-        Ok(value) => ToolCallOutput::json_pretty(&value)
+        Ok(value) => ToolCallOutput::json_structured(&value)
             .unwrap_or_else(|_| ToolCallOutput::text(value.to_string())),
         Err(err) => {
             let is_structured_error = serde_json::from_str::<Value>(&err).ok().and_then(|v| {
