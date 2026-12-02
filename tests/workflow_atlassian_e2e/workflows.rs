@@ -998,6 +998,36 @@ async fn doctor_reports_an_existing_cache_that_cannot_open() {
 }
 
 #[tokio::test]
+async fn doctor_reports_a_corrupt_cache_without_quarantining_it() {
+    let mock = Harness::new(true).await;
+    let site_dir = mock.profile.path().join("default");
+    let db_path = site_dir.join("cache.db");
+    std::fs::create_dir_all(&site_dir).unwrap();
+    std::fs::write(&db_path, vec![0u8; 4096]).unwrap();
+
+    let mut command = mock.process();
+    command.env("ATLASSIAN_DATA_DIR", mock.profile.path());
+    let output = command.args(["doctor", "--json"]).output().await.unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(report["cache_counts"].is_null());
+    assert!(report["cache_error"]
+        .as_str()
+        .unwrap()
+        .contains("not a database"));
+    assert_eq!(std::fs::read(&db_path).unwrap(), vec![0u8; 4096]);
+    let quarantined = std::fs::read_dir(&site_dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .any(|entry| entry.file_name().to_string_lossy().contains(".corrupt-"));
+    assert!(!quarantined);
+}
+
+#[tokio::test]
 async fn mcp_max_output_chars_truncates_structured_tool_output() {
     let mock = Harness::new(true).await;
     let call = json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_sites"}});
