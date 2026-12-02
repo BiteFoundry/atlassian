@@ -26,9 +26,9 @@ pub use crate::ui::keymap::Action as UiAction;
 
 use self::{
     mouse::{
-        arm_drag_selection, handle_mouse_click, handle_mouse_drag, handle_mouse_move,
-        handle_mouse_right_click, handle_mouse_scroll, handle_mouse_up, handle_scrollbar_down,
-        record_click, MouseStep,
+        arm_drag_selection, copy_drag_selection, handle_mouse_click, handle_mouse_drag,
+        handle_mouse_move, handle_mouse_right_click, handle_mouse_scroll, handle_mouse_up,
+        handle_scrollbar_down, record_click, MouseStep,
     },
     navigation::{apply_scroll_clamped, handle_inline_text_action},
     overlays::{
@@ -64,6 +64,14 @@ pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> boo
         match action {
             Action::CancelDrag => {
                 ui.item_drag.cancel();
+                return false;
+            }
+            Action::CopySelection => {
+                copy_drag_selection(ui);
+                return false;
+            }
+            Action::ClearSelection => {
+                ui.drag_selection.clear();
                 return false;
             }
             Action::MouseDrag { row, col } => {

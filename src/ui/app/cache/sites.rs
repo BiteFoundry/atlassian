@@ -163,6 +163,7 @@ impl AppState {
     }
 
     fn reset_ui_for_site_switch(&self, ui: &mut UiState) {
+        ui.drag_selection.clear();
         ui.search_ui.is_remote = false;
         ui.search_ui.selected_hit = 0;
         ui.board_ui.selected_sprint = 0;

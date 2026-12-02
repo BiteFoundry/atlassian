@@ -178,6 +178,7 @@ pub(super) fn try_dispatch(
 pub(super) fn switch_tab(tab: WorkspaceTab, app: &mut AppState, ui: &mut UiState) {
     ui.active_tab = tab;
     ui.zoomed_pane = None;
+    ui.drag_selection.clear();
     ui.leader = None;
     ui.issue_ui.local_filter_active = false;
     ui.confluence_ui.space_filter_active = false;

@@ -379,6 +379,9 @@ impl AppState {
                 self.active_page_detail_version = None;
             }
             ui.confluence_ui.reader_scroll = 0;
+            if ui.drag_selection.has_selection() {
+                ui.drag_selection.clear();
+            }
         }
         self.active_page_site_id = Some(site_id.clone());
         self.active_page_target = Some((site_id.clone(), page_id.to_string()));

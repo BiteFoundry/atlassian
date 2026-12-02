@@ -5,7 +5,7 @@ mod click;
 mod drag_drop;
 mod scroll;
 
-use bitefoundry_tui_mouse::{encode_osc52_auto, extract_selection_text, ClickKind, ScrollbarGeom};
+use bitefoundry_tui_mouse::{encode_osc52_auto, ClickKind, ScrollbarGeom};
 use ratatui::layout::{Position, Rect};
 
 use crate::ui::{
@@ -102,13 +102,35 @@ pub(super) fn pane_rect_for_selection(row: u16, col: u16, ui: &UiState) -> Optio
     ui.pane_rects.iter().find(|r| r.contains(pos)).copied()
 }
 
-/// Arms buffer drag text selection for a left-press inside a readable pane.
+/// Arms buffer drag text selection for a left-press inside a readable pane (clears any committed selection).
 pub(super) fn arm_drag_selection(row: u16, col: u16, ui: &mut UiState) {
-    if let Some(pane) = pane_rect_for_selection(row, col, ui) {
-        ui.drag_selection.on_down(pane, Position::new(col, row));
-    } else {
+    let Some(mut pane) = pane_rect_for_selection(row, col, ui) else {
         ui.drag_selection.clear();
+        return;
+    };
+    let mut scroll = 0;
+    if let Some((_, track, offset)) = ui.pane_scroll(pane) {
+        // Clamp to the scrolling body (below sticky headers) so logical rows map 1:1 to document lines.
+        if (track.y..track.bottom()).contains(&row) {
+            pane = Rect::new(pane.x, track.y, pane.width, track.height);
+        }
+        scroll = offset;
     }
+    ui.drag_selection
+        .on_down_at(pane, Position::new(col, row), scroll);
+}
+
+/// Copies the committed drag selection to the clipboard and OSC 52 with a toast.
+pub(super) fn copy_drag_selection(ui: &mut UiState) {
+    let Some(text) = ui.drag_selection.selected_text() else {
+        return;
+    };
+    if !cfg!(test) {
+        let _ = crate::ui::overlays::copy_to_clipboard(&text);
+    }
+    ui.pending_osc52 = Some(encode_osc52_auto(&text));
+    let chars = text.chars().count();
+    ui.success(format!("Copied selection ({chars} chars)"));
 }
 
 /// Handles `Drag(Left)` in strict priority order: divider -> scrollbar -> item_drag -> text selection.
@@ -142,10 +164,17 @@ pub(super) fn handle_mouse_drag(row: u16, col: u16, app: &AppState, ui: &mut UiS
         return;
     }
 
-    let _ = ui.drag_selection.on_drag(Position::new(col, row));
+    let pos = Position::new(col, row);
+    let _ = ui.drag_selection.on_drag_at(pos, ui.selection_scroll());
+    let delta = ui.drag_selection.edge_scroll_delta(row);
+    let pane = ui.drag_selection.pane();
+    if let Some((id, _, offset)) = pane.and_then(|p| ui.pane_scroll(p)).filter(|_| delta != 0) {
+        apply_scrollbar_offset(id, offset.saturating_add_signed(delta), ui);
+        let _ = ui.drag_selection.on_drag_at(pos, ui.selection_scroll());
+    }
 }
 
-/// Handles `Up(Left)` in strict priority order: divider -> scrollbar -> item_drag -> text selection copy + OSC 52.
+/// Handles `Up(Left)` in strict priority order: divider -> scrollbar -> item_drag -> text selection commit (no auto-copy).
 pub(super) fn handle_mouse_up(row: u16, col: u16, app: &mut AppState, ui: &mut UiState) {
     if let Some(div_id) = ui.divider_drag.active_id() {
         if let Some(final_w) = ui.divider_drag.end() {
@@ -165,19 +194,9 @@ pub(super) fn handle_mouse_up(row: u16, col: u16, app: &mut AppState, ui: &mut U
         return;
     }
 
-    if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(col, row)) {
-        if let Some(buf) = ui.last_frame_buf.as_ref() {
-            let text = extract_selection_text(buf, pane, anchor, cursor);
-            if !text.is_empty() {
-                if !cfg!(test) {
-                    let _ = crate::ui::overlays::copy_to_clipboard(&text);
-                }
-                ui.pending_osc52 = Some(encode_osc52_auto(&text));
-                let chars = text.chars().count();
-                ui.success(format!("Copied selection ({chars} chars)"));
-            }
-        }
-    }
+    let _ = ui
+        .drag_selection
+        .on_up_at(Position::new(col, row), ui.selection_scroll());
 }
 
 /// Handles coalesced `Moved` hover coordinate updates outside the Theme Picker modal.

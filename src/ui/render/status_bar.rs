@@ -252,10 +252,13 @@ fn render_default_status_segments(
         segments.push((sep.to_string(), None));
     }
     if !ui.hover.capture_enabled {
-        segments.push(("[Alt+M] Mouse: OFF".to_string(), None));
+        segments.push((
+            "[Alt+M] Mouse: OFF".to_string(),
+            Some(ButtonId::ToggleMouseCapture),
+        ));
         segments.push((sep.to_string(), None));
     }
-    segments.push((format!("[Tab] Pane{sep}[1-6] Tabs{sep}"), None));
+    segments.push((format!("Tab Pane{sep}1-6 Tabs{sep}"), None));
     segments.push((
         "[Ctrl+P] Palette".to_string(),
         Some(ButtonId::CommandPalette),

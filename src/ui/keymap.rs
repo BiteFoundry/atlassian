@@ -44,6 +44,10 @@ pub enum Action {
     YankUrl,
     YankId,
     YankBody,
+    /// Copy the committed mouse drag selection (`Ctrl+C` / `y`).
+    CopySelection,
+    /// Clear the committed mouse drag selection (`Esc`).
+    ClearSelection,
     RequestDeleteItem,
     DeleteIssue {
         site_id: Option<String>,
