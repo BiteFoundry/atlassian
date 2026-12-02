@@ -73,6 +73,12 @@ impl Storage {
         db::open_file(path)
     }
 
+    pub fn open_readonly(path: &Path) -> Result<Self> {
+        Ok(Self {
+            pool: SqlitePool::open_readonly(path)?,
+        })
+    }
+
     pub fn open_in_memory() -> Result<Self> {
         db::open_memory()
     }

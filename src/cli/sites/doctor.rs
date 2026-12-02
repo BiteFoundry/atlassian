@@ -168,7 +168,7 @@ pub(in crate::cli) async fn cmd_doctor(
     let effective_deployment = client.deployment().as_str();
 
     let (cache_counts, cache_error) = if db_path.exists() {
-        match Storage::open(&db_path).and_then(|s| s.cache_counts()) {
+        match Storage::open_readonly(&db_path).and_then(|s| s.cache_counts()) {
             Ok(counts) => (Some(counts), None),
             Err(err) => (None, Some(format!("{err:#}"))),
         }
