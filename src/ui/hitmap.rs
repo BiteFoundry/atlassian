@@ -53,6 +53,7 @@ pub enum ButtonId {
     ToggleZoom,
     ToggleNavRail,
     ToggleDensity,
+    ToggleMouseCapture,
     CycleTheme,
     TogglePin,
     Quit,
@@ -236,6 +237,19 @@ impl HitMap {
             .rev()
             .find(|(area, target)| area.contains(pos) && pred(target))
             .map(|(area, _)| *area)
+    }
+
+    /// Returns the scrollbar whose track starts inside `pane`.
+    pub fn scrollbar_within(&self, pane: Rect) -> Option<(ScrollbarId, Rect)> {
+        self.inner
+            .entries()
+            .iter()
+            .find_map(|(area, target)| match *target {
+                HitTarget::Scrollbar { id, .. } if pane.contains(area.as_position()) => {
+                    Some((id, *area))
+                }
+                _ => None,
+            })
     }
 }
 

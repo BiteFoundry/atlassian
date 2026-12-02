@@ -7,7 +7,7 @@ use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
     ClickTracker, DragDropState, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
-use ratatui::{buffer::Buffer, layout::Rect};
+use ratatui::layout::Rect;
 
 pub(crate) use super::doc_cache::{
     CachedLineHit, CachedRenderedDoc, DocRenderCache, SegmentedDocBuilder,
@@ -539,8 +539,6 @@ pub struct UiState {
     pub last_drawer_width: u16,
     /// Per-frame content pane rects (excluding `│` dividers) for drag text selection.
     pub pane_rects: Vec<Rect>,
-    /// Snapshot of the last rendered Ratatui buffer for drag text extraction on `Up(Left)`.
-    pub last_frame_buf: Option<Buffer>,
     /// Pending OSC 52 escape sequence queued for stdout flush in `tui.rs`.
     pub pending_osc52: Option<String>,
     /// Bounded LRU cache of rendered Confluence wiki pages.
@@ -623,7 +621,6 @@ impl UiState {
             last_nav_width: 0,
             last_drawer_width: 0,
             pane_rects: Vec::new(),
-            last_frame_buf: None,
             pending_osc52: None,
             wiki_render_cache: DocRenderCache::new(),
             issue_render_cache: DocRenderCache::new(),
@@ -646,7 +643,29 @@ impl UiState {
 
     pub fn push_overlay(&mut self, overlay: Overlay) {
         self.item_drag.cancel();
+        self.drag_selection.clear();
         self.overlays.push(overlay);
+    }
+
+    /// Scrollbar, track and logical scroll offset of the scrollable body inside `pane`.
+    pub fn pane_scroll(&self, pane: Rect) -> Option<(crate::ui::hitmap::ScrollbarId, Rect, usize)> {
+        use crate::ui::hitmap::ScrollbarId;
+        let (id, track) = self.hitmap.scrollbar_within(pane)?;
+        let offset = match id {
+            ScrollbarId::IssueDetail => self.issue_ui.detail_scroll,
+            ScrollbarId::BoardDetail => self.board_ui.detail_scroll,
+            ScrollbarId::WikiReader => self.confluence_ui.reader_scroll,
+            ScrollbarId::HelpModal => self.help_scroll,
+        };
+        Some((id, track, usize::from(offset)))
+    }
+
+    /// Logical scroll offset of the pane holding the drag selection (`0` for static panes).
+    pub fn selection_scroll(&self) -> usize {
+        self.drag_selection
+            .pane()
+            .and_then(|pane| self.pane_scroll(pane))
+            .map_or(0, |(_, _, offset)| offset)
     }
 
     pub fn pop_overlay(&mut self) {

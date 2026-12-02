@@ -1668,8 +1668,33 @@ async fn theme_picker_mouse_hover_filter_preview_confirm_and_cancel_outside() {
     assert_eq!(ui.theme_picker_hover, None);
 }
 
+fn draw_test_frame(
+    terminal: &mut ratatui::Terminal<ratatui::backend::TestBackend>,
+    app: &AppState,
+    ui: &mut UiState,
+) {
+    terminal
+        .draw(|f| {
+            let _ = crate::ui::draw(f, app, ui);
+        })
+        .unwrap();
+}
+
+fn selection_key(
+    ui: &mut UiState,
+    code: ratatui::crossterm::event::KeyCode,
+    mods: ratatui::crossterm::event::KeyModifiers,
+) -> Option<Action> {
+    crate::ui::event::resolve_key_with_leader(
+        ratatui::crossterm::event::KeyEvent::new(code, mods),
+        ui,
+    )
+}
+
 #[tokio::test]
-async fn drag_selection_extracts_pane_text_highlights_and_queues_osc52() {
+async fn drag_selection_persists_after_mouse_up_and_copies_only_on_ctrl_c_or_y() {
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+
     let (mut app, mut ui, _dir) = test_app_and_ui();
     ui.active_tab = WorkspaceTab::Issues;
     if let Some(issue) = app.active_issue.as_mut() {
@@ -1678,12 +1703,7 @@ async fn drag_selection_extracts_pane_text_highlights_and_queues_osc52() {
 
     let backend = ratatui::backend::TestBackend::new(120, 36);
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
-    terminal
-        .draw(|f| {
-            let _ = crate::ui::draw(f, &app, &mut ui);
-        })
-        .unwrap();
-    ui.last_frame_buf = Some(terminal.backend().buffer().clone());
+    draw_test_frame(&mut terminal, &app, &mut ui);
 
     let detail_rect = ui
         .hitmap
@@ -1692,7 +1712,7 @@ async fn drag_selection_extracts_pane_text_highlights_and_queues_osc52() {
     let anchor_row = detail_rect.y + 3;
     let anchor_col = detail_rect.x + 2;
 
-    // 1-cell jitter stays Pending and does not copy.
+    // 1-cell jitter stays Pending and releases to Idle without copying.
     dispatch(
         Action::MouseClick {
             row: anchor_row,
@@ -1719,9 +1739,10 @@ async fn drag_selection_extracts_pane_text_highlights_and_queues_osc52() {
         &mut app,
         &mut ui,
     );
+    assert!(!ui.drag_selection.has_selection());
     assert!(ui.pending_osc52.is_none());
 
-    // Dragging >= 2 cells activates selection, renders REVERSED highlight, and copies on MouseUp.
+    // Dragging >= 2 cells activates selection and renders the REVERSED highlight.
     dispatch(
         Action::MouseClick {
             row: anchor_row,
@@ -1730,6 +1751,7 @@ async fn drag_selection_extracts_pane_text_highlights_and_queues_osc52() {
         &mut app,
         &mut ui,
     );
+    draw_test_frame(&mut terminal, &app, &mut ui);
     dispatch(
         Action::MouseDrag {
             row: anchor_row,
@@ -1739,18 +1761,12 @@ async fn drag_selection_extracts_pane_text_highlights_and_queues_osc52() {
         &mut ui,
     );
     assert!(ui.drag_selection.is_active());
-
-    // Redraw while active applies REVERSED highlight to selected cells.
-    terminal
-        .draw(|f| {
-            let _ = crate::ui::draw(f, &app, &mut ui);
-        })
-        .unwrap();
+    draw_test_frame(&mut terminal, &app, &mut ui);
     assert!(terminal.backend().buffer()[(anchor_col + 2, anchor_row)]
         .modifier
         .contains(ratatui::style::Modifier::REVERSED));
 
-    // Releasing left button extracts text, queues OSC 52, and shows toast.
+    // Mouse-up commits a persistent Selected highlight with NO auto-copy.
     dispatch(
         Action::MouseUp {
             row: anchor_row,
@@ -1759,16 +1775,224 @@ async fn drag_selection_extracts_pane_text_highlights_and_queues_osc52() {
         &mut app,
         &mut ui,
     );
-    assert!(!ui.drag_selection.is_active());
-    let osc = ui
-        .pending_osc52
-        .take()
-        .expect("OSC 52 sequence should be queued");
-    assert!(osc.contains("]52;c;"));
+    assert!(ui.drag_selection.has_selection());
+    assert!(ui.pending_osc52.is_none());
+    draw_test_frame(&mut terminal, &app, &mut ui);
+    assert!(terminal.backend().buffer()[(anchor_col + 2, anchor_row)]
+        .modifier
+        .contains(ratatui::style::Modifier::REVERSED));
+    let expected = ui.drag_selection.selected_text().expect("selected text");
+
+    // Ctrl+C copies (clipboard + OSC 52 + toast) instead of quitting and keeps the highlight.
+    let act = selection_key(&mut ui, KeyCode::Char('c'), KeyModifiers::CONTROL);
+    assert_eq!(act, Some(Action::CopySelection));
+    assert!(!dispatch(act.unwrap(), &mut app, &mut ui));
+    let osc = ui.pending_osc52.take().expect("OSC 52 queued by Ctrl+C");
+    assert_eq!(osc, bitefoundry_tui_mouse::encode_osc52_auto(&expected));
     assert!(ui
         .toasts
         .current()
         .is_some_and(|t| t.message.starts_with("Copied selection (")));
+    assert!(ui.drag_selection.has_selection());
+
+    // `y` copies in read mode, but stays text input inside the JQL bar.
+    let act = selection_key(&mut ui, KeyCode::Char('y'), KeyModifiers::NONE);
+    assert_eq!(act, Some(Action::CopySelection));
+    dispatch(act.unwrap(), &mut app, &mut ui);
+    assert!(ui.pending_osc52.take().is_some());
+    ui.focus = PaneFocus::JqlBar;
+    assert_eq!(
+        selection_key(&mut ui, KeyCode::Char('y'), KeyModifiers::NONE),
+        Some(Action::Input('y'))
+    );
+    ui.focus = PaneFocus::Main;
+
+    // Esc clears the selection and is consumed.
+    let act = selection_key(&mut ui, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(act, Some(Action::ClearSelection));
+    dispatch(act.unwrap(), &mut app, &mut ui);
+    assert!(!ui.drag_selection.has_selection());
+    assert_eq!(
+        selection_key(&mut ui, KeyCode::Char('c'), KeyModifiers::CONTROL),
+        Some(Action::Quit)
+    );
+
+    // A new click, tab switch or overlay open each drop a committed selection.
+    let select = |app: &mut AppState, ui: &mut UiState| {
+        for act in [
+            Action::MouseClick {
+                row: anchor_row,
+                col: anchor_col,
+            },
+            Action::MouseDrag {
+                row: anchor_row,
+                col: anchor_col + 8,
+            },
+            Action::MouseUp {
+                row: anchor_row,
+                col: anchor_col + 8,
+            },
+        ] {
+            dispatch(act, app, ui);
+        }
+        assert!(ui.drag_selection.has_selection());
+    };
+    select(&mut app, &mut ui);
+    for act in [
+        Action::MouseClick {
+            row: anchor_row,
+            col: anchor_col,
+        },
+        Action::MouseUp {
+            row: anchor_row,
+            col: anchor_col,
+        },
+    ] {
+        dispatch(act, &mut app, &mut ui);
+    }
+    assert_eq!(
+        ui.drag_selection,
+        bitefoundry_tui_mouse::DragSelectionState::Idle
+    );
+    assert!(ui.overlays.is_empty());
+    select(&mut app, &mut ui);
+    ui.push_overlay(Overlay::Help);
+    assert!(!ui.drag_selection.has_selection());
+    ui.pop_overlay();
+    select(&mut app, &mut ui);
+    switch_tab(WorkspaceTab::Board, &mut app, &mut ui);
+    assert!(!ui.drag_selection.has_selection());
+}
+
+#[tokio::test]
+async fn drag_selection_edge_scroll_copies_offscreen_lines() {
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
+
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    ui.active_tab = WorkspaceTab::Issues;
+    if let Some(issue) = app.active_issue.as_mut() {
+        issue.description_markdown = (0..80)
+            .map(|i| format!("Row{i:02} text"))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+    }
+    let backend = ratatui::backend::TestBackend::new(120, 36);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    draw_test_frame(&mut terminal, &app, &mut ui);
+    let detail = ui
+        .hitmap
+        .region_of(HitTarget::DetailPane)
+        .expect("DetailPane registered");
+    let (_, track) = ui
+        .hitmap
+        .scrollbar_within(detail)
+        .expect("long inspector registers a scrollbar");
+    let row_text = |terminal: &ratatui::Terminal<ratatui::backend::TestBackend>, y: u16| {
+        let buf = terminal.backend().buffer();
+        (detail.x..track.x)
+            .map(|x| buf[(x, y)].symbol())
+            .collect::<String>()
+    };
+
+    // Scroll until "Row00" is the first visible body line.
+    let mut start_col = None;
+    for scroll in 0..300u16 {
+        ui.issue_ui.detail_scroll = scroll;
+        draw_test_frame(&mut terminal, &app, &mut ui);
+        if let Some(idx) = row_text(&terminal, track.y).find("Row00") {
+            start_col = Some(detail.x + idx as u16);
+            break;
+        }
+    }
+    let start_col = start_col.expect("Row00 reachable by scrolling");
+    let start_scroll = ui.issue_ui.detail_scroll;
+
+    dispatch(
+        Action::MouseClick {
+            row: track.y,
+            col: start_col,
+        },
+        &mut app,
+        &mut ui,
+    );
+    draw_test_frame(&mut terminal, &app, &mut ui);
+    // Dragging below the body edge auto-scrolls one line per drag event.
+    let below = track.bottom();
+    for _ in 0..5 {
+        dispatch(
+            Action::MouseDrag {
+                row: below,
+                col: start_col + 4,
+            },
+            &mut app,
+            &mut ui,
+        );
+        draw_test_frame(&mut terminal, &app, &mut ui);
+    }
+    assert_eq!(ui.issue_ui.detail_scroll, start_scroll + 5);
+    assert!(!row_text(&terminal, track.y).contains("Row00"));
+    dispatch(
+        Action::MouseUp {
+            row: below,
+            col: start_col + 4,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.has_selection());
+    assert!(ui.pending_osc52.is_none());
+
+    let text = ui.drag_selection.selected_text().expect("offscreen text");
+    assert!(text.starts_with("Row00 text"), "{text}");
+    assert_eq!(text.lines().count(), usize::from(track.height) + 5);
+
+    // Scrolling back up re-projects the committed highlight onto the Row00 line.
+    ui.issue_ui.detail_scroll = start_scroll;
+    draw_test_frame(&mut terminal, &app, &mut ui);
+    assert!(terminal.backend().buffer()[(start_col, track.y)]
+        .modifier
+        .contains(ratatui::style::Modifier::REVERSED));
+
+    let act = selection_key(&mut ui, KeyCode::Char('c'), KeyModifiers::CONTROL).unwrap();
+    assert!(!dispatch(act, &mut app, &mut ui));
+    assert_eq!(
+        ui.pending_osc52.take(),
+        Some(bitefoundry_tui_mouse::encode_osc52_auto(&text))
+    );
+}
+
+#[tokio::test]
+async fn status_bar_mouse_off_pill_toggles_capture_and_tab_hint_is_unbracketed() {
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    assert!(!ui.hover.toggle_capture());
+
+    let backend = ratatui::backend::TestBackend::new(160, 36);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    draw_test_frame(&mut terminal, &app, &mut ui);
+    let status: String = (0..160)
+        .map(|x| terminal.backend().buffer()[(x, 35)].symbol())
+        .collect();
+    assert!(status.contains("[Alt+M] Mouse: OFF"), "{status}");
+    assert!(status.contains("Tab Pane"), "{status}");
+    assert!(
+        !status.contains("[Tab]") && !status.contains("[1-6]"),
+        "{status}"
+    );
+
+    let pill = ui
+        .hitmap
+        .region_of(HitTarget::Button(ButtonId::ToggleMouseCapture))
+        .expect("Mouse: OFF pill is clickable");
+    dispatch(
+        Action::MouseClick {
+            row: pill.y,
+            col: pill.x + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.hover.capture_enabled);
+    assert_eq!(ui.pending_mouse_capture.take(), Some(true));
 }
 
 #[tokio::test]
@@ -3013,7 +3237,6 @@ async fn wiki_and_issue_detail_text_selection_remains_intact_with_item_drag() {
                 let _ = crate::ui::draw(f, &app, &mut ui);
             })
             .unwrap();
-        ui.last_frame_buf = Some(terminal.backend().buffer().clone());
 
         let detail = ui
             .hitmap
@@ -3046,6 +3269,7 @@ async fn wiki_and_issue_detail_text_selection_remains_intact_with_item_drag() {
             &mut ui,
         );
         assert!(ui.drag_selection.is_active());
+        draw_test_frame(&mut terminal, &app, &mut ui);
         dispatch(
             Action::MouseUp {
                 row: start_row,
@@ -3054,9 +3278,15 @@ async fn wiki_and_issue_detail_text_selection_remains_intact_with_item_drag() {
             &mut app,
             &mut ui,
         );
+        assert!(ui.drag_selection.has_selection());
+        assert!(
+            ui.pending_osc52.is_none(),
+            "{tab:?} mouse-up must not auto-copy"
+        );
+        dispatch(Action::CopySelection, &mut app, &mut ui);
         assert!(
             ui.pending_osc52.is_some(),
-            "{tab:?} detail drag selection must produce OSC 52 clipboard output"
+            "{tab:?} detail drag selection must produce OSC 52 clipboard output on copy"
         );
     }
 }

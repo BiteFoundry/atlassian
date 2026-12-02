@@ -249,6 +249,9 @@ impl AppState {
             }
             ui.issue_ui.detail_scroll = 0;
             ui.board_ui.detail_scroll = 0;
+            if ui.drag_selection.has_selection() {
+                ui.drag_selection.clear();
+            }
         }
         self.active_issue_site_id = Some(site_id.clone());
         self.active_issue_target = Some((site_id.clone(), key.to_string()));

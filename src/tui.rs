@@ -149,13 +149,7 @@ fn draw_frame(
                 if plan.erase_and_redraw {
                     mark_always_update_rects(terminal.current_buffer_mut(), &plan.erase_rects);
                 }
-                let completed = terminal.apply_buffer_with_cursor(apply_cursor)?;
-                if ui.drag_selection.is_pending()
-                    || ui.drag_selection.is_active()
-                    || ui.last_frame_buf.is_none()
-                {
-                    ui.last_frame_buf = Some(completed.buffer.clone());
-                }
+                terminal.apply_buffer_with_cursor(apply_cursor)?;
                 terminal.backend_mut().flush()
             },
             |idx, graphic| {

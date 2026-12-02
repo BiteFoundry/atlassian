@@ -21,6 +21,22 @@ pub fn resolve_key_with_leader(key: KeyEvent, ui: &mut UiState) -> Option<Action
         return None;
     }
 
+    // A committed drag selection owns Ctrl+C / y (copy) and Esc (clear) before quit, leader and unzoom.
+    if ui.drag_selection.has_selection() {
+        let norm = bitefoundry_tui_chrome::normalize_ime_key(key);
+        let read_mode = ui.leader.is_none() && !ui.has_overlay() && !ui.accepts_text_input();
+        match norm.code {
+            KeyCode::Char('c' | 'C') if norm.modifiers.contains(KeyModifiers::CONTROL) => {
+                return Some(Action::CopySelection);
+            }
+            KeyCode::Char('y') if norm.modifiers.is_empty() && read_mode => {
+                return Some(Action::CopySelection);
+            }
+            KeyCode::Esc => return Some(Action::ClearSelection),
+            _ => {}
+        }
+    }
+
     let now = Instant::now();
     if let Some(leader) = ui.leader {
         if leader.is_expired(now, WHICH_KEY_TIMEOUT) || ui.has_overlay() || ui.accepts_text_input()
@@ -168,6 +184,7 @@ pub fn button_to_action(btn: ButtonId) -> Action {
         ButtonId::ToggleZoom => Action::ToggleZoom,
         ButtonId::ToggleNavRail => Action::ToggleNavRail,
         ButtonId::ToggleDensity => Action::ToggleDensity,
+        ButtonId::ToggleMouseCapture => Action::ToggleMouseCapture,
         ButtonId::CycleTheme => Action::CycleTheme,
         ButtonId::TogglePin => Action::TogglePin,
         ButtonId::Quit => Action::Quit,
