@@ -153,7 +153,15 @@ pub fn apply_settings_command(cmd: SettingsCommand, app: &mut AppState, ui: &mut
         }
         SettingsCommand::CycleImageProtocol => {
             app.config.image_protocol = app.config.image_protocol.next();
-            app.sync_ui_from_config(ui);
+            ui.graphics_caps.protocol =
+                crate::img_preview::detect_graphics_caps(app.config.image_protocol).protocol;
+            for overlay in &mut ui.overlays {
+                if let Overlay::ImagePreview(ov) = overlay {
+                    ov.protocol_overridden = false;
+                    ov.apply_graphics_caps(ui.graphics_caps);
+                }
+            }
+            app.request_load_preview_image(ui);
             mutated = true;
             let detail = match app.config.image_protocol {
                 ConfigImageProtocol::Auto => {
@@ -379,9 +387,7 @@ fn open_in_browser(app: &AppState, ui: &mut UiState) {
         app.active_issue.as_ref().map(|i| i.summary.web_url.clone())
     };
     if let Some(u) = url.filter(|s| !s.trim().is_empty()) {
-        if let Err(err) = open::that(&u) {
-            ui.error(format!("Failed to open browser: {err}"));
-        }
+        crate::ui::action::open_url(&u, ui);
     } else {
         ui.info("No web URL available to open");
     }

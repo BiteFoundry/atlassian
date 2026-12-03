@@ -318,9 +318,10 @@ impl Overlay {
             Overlay::Attachments(o) => o.handle(scroll_as_move.as_ref().unwrap_or(action)),
             Overlay::Confirm(o) => o.handle(action),
             Overlay::Help => match action {
-                Action::CloseOverlay | Action::OpenHelp | Action::Input('q') | Action::Activate => {
-                    OverlayOutcome::Close
-                }
+                Action::CloseOverlay
+                | Action::OpenHelp
+                | Action::Input('q' | '?')
+                | Action::Activate => OverlayOutcome::Close,
                 _ => OverlayOutcome::Handled,
             },
         }

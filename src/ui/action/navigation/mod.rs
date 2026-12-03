@@ -31,8 +31,8 @@ pub(super) fn try_dispatch(
                 ui.info("No previous navigation history");
             }
         }
-        Action::FocusNextPane => cycle_focus(ui, true),
-        Action::FocusPrevPane => cycle_focus(ui, false),
+        Action::NextField | Action::FocusNextPane => cycle_focus(ui, true),
+        Action::PrevField | Action::FocusPrevPane => cycle_focus(ui, false),
         Action::ToggleZoom => toggle_zoom(ui),
         Action::Unzoom => {
             ui.zoomed_pane = None;
@@ -265,6 +265,8 @@ fn scroll_preview_pane(ui: &mut UiState, delta: i32) {
 }
 
 fn cycle_focus(ui: &mut UiState, forward: bool) {
+    ui.issue_ui.local_filter_active = false;
+    ui.confluence_ui.space_filter_active = false;
     let order = match ui.active_tab {
         WorkspaceTab::Board => vec![PaneFocus::Nav, PaneFocus::Main, PaneFocus::Detail],
         WorkspaceTab::Issues => vec![PaneFocus::JqlBar, PaneFocus::Nav, PaneFocus::Main],

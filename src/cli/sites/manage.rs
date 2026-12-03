@@ -235,7 +235,7 @@ async fn cmd_sites_discover(
     client_secret: Option<String>,
     json: bool,
 ) -> Result<()> {
-    let http = reqwest::Client::new();
+    let http = crate::atlassian::client::build_http_client(|builder| builder)?;
     let candidate_account = account
         .as_deref()
         .map(str::trim)

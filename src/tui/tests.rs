@@ -77,6 +77,53 @@ fn make_stub_rendered_image(
 }
 
 #[tokio::test]
+async fn preview_protocol_click_and_settings_survive_resize() {
+    use crate::ui::{
+        hitmap::{ButtonId, HitTarget},
+        overlays::settings::SettingsCommand,
+    };
+
+    let (mut app, mut ui) = make_test_app_and_ui();
+    let dir = tempfile::tempdir().unwrap();
+    app.config_path_override = Some(dir.path().join("config.toml"));
+    app.config.image_protocol = ImageProtocolPreference::Auto;
+    let att = AttachmentItem {
+        filename: "image.png".into(),
+        mime_type: "image/png".into(),
+        ..Default::default()
+    };
+    let mut ov = ImagePreviewOverlay::from_attachments("ATL-9", &[att], None).unwrap();
+    ov.cycle_protocol();
+    ui.push_overlay(Overlay::ImagePreview(ov));
+    ui.hitmap.add(
+        Rect::new(2, 2, 1, 1),
+        HitTarget::Button(ButtonId::OverlayImageProtocol),
+    );
+    action::dispatch(Action::MouseClick { row: 2, col: 2 }, &mut app, &mut ui);
+    assert_eq!(ui.graphics_caps.protocol, TerminalImageProtocol::Kitty);
+    assert!(
+        matches!(ui.overlays.last(), Some(Overlay::ImagePreview(ov)) if ov.protocol == TerminalImageProtocol::Kitty)
+    );
+
+    action::dispatch(Action::OpenSettings, &mut app, &mut ui);
+    action::apply_settings_command(SettingsCommand::CycleImageProtocol, &mut app, &mut ui);
+    action::dispatch(Action::CloseOverlay, &mut app, &mut ui);
+    let mut rt = PixelPreviewRuntime::new();
+    handle_terminal_event(
+        CrosstermEvent::Resize(120, 40),
+        &mut app,
+        &mut ui,
+        &mut rt,
+        &mut false,
+    );
+    rt.sync_overlay_state(&mut app, &mut ui);
+    assert_eq!(ui.graphics_caps.protocol, TerminalImageProtocol::ITerm2);
+    assert!(
+        matches!(ui.overlays.last(), Some(Overlay::ImagePreview(ov)) if ov.graphics_caps() == ui.graphics_caps)
+    );
+}
+
+#[tokio::test]
 async fn pixel_runtime_tracks_pending_overlay_and_syncs_eviction() {
     let (mut app, mut ui) = make_test_app_and_ui();
     let caps = TerminalGraphicsCaps {
@@ -84,7 +131,8 @@ async fn pixel_runtime_tracks_pending_overlay_and_syncs_eviction() {
         cell_px: (8, 16),
         cell_px_exact: true,
     };
-    let mut rt = PixelPreviewRuntime::new(caps);
+    ui.graphics_caps = caps;
+    let mut rt = PixelPreviewRuntime::new();
     let att = AttachmentItem {
         id: "att-9".into(),
         filename: "diagram.png".into(),
@@ -459,7 +507,7 @@ async fn item_drag_sets_dirty_on_mouse_drag_and_mouse_up() {
     ui.hitmap
         .add(Rect::new(28, 4, 24, 10), HitTarget::KanbanColumn(1));
 
-    let mut pixel_rt = PixelPreviewRuntime::new(TerminalGraphicsCaps::default());
+    let mut pixel_rt = PixelPreviewRuntime::new();
     let mut dirty = false;
 
     let down = CrosstermEvent::Mouse(MouseEvent {

@@ -30,13 +30,23 @@ use self::{
         handle_mouse_move, handle_mouse_right_click, handle_mouse_scroll, handle_mouse_up,
         handle_scrollbar_down, record_click, MouseStep,
     },
-    navigation::{apply_scroll_clamped, handle_inline_text_action},
+    navigation::handle_inline_text_action,
     overlays::{
         apply_html_preview_commands, close_top_overlay_and_save_draft, dispatch_active_overlay,
         handle_overlay_item_click, handle_theme_picker_mouse_click, handle_theme_picker_mouse_move,
         try_paste_clipboard_image, OverlayStep,
     },
 };
+
+fn open_url(url: &str, ui: &mut UiState) {
+    if !bitefoundry_runtime::is_openable_url(url) {
+        ui.error("Cannot open this URL in the browser");
+    } else if cfg!(test) {
+        ui.info(format!("Open URL: {url}"));
+    } else if let Err(err) = open::that(url.trim()) {
+        ui.error(format!("Failed to open browser: {err}"));
+    }
+}
 
 /// Dispatches an `Action`; returns `true` when the application should exit.
 pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
@@ -93,8 +103,33 @@ pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> boo
             _ => {}
         }
 
-        if action == Action::Quit && !ui.has_overlay() && !ui.accepts_text_input() {
-            return true;
+        match action {
+            Action::Quit => {
+                if ui.has_overlay() {
+                    close_top_overlay_and_save_draft(app, ui);
+                    return false;
+                }
+                return true;
+            }
+            Action::OpenCommandPalette
+                if matches!(ui.overlays.last(), Some(Overlay::CommandPalette(_))) =>
+            {
+                return false
+            }
+            Action::SwitchTab(_) | Action::OpenCommandPalette => {
+                while ui.has_overlay() {
+                    close_top_overlay_and_save_draft(app, ui);
+                }
+            }
+            Action::OpenSettings if ui.has_overlay() => {
+                if !matches!(ui.overlays.last(), Some(Overlay::Settings(_))) {
+                    ui.push_overlay(Overlay::Settings(
+                        ui_overlays::settings::SettingsOverlay::from_config(app, ui),
+                    ));
+                }
+                return false;
+            }
+            _ => {}
         }
 
         // Handle active overlay first (except mouse clicks outside/on items).
@@ -135,19 +170,28 @@ pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> boo
         }
 
         // Inline text bar input (JQL / Local Filter / Unified Search).
-        // Allow mouse wheel / scroll actions to pass through so results still scroll while typing.
         if ui.accepts_text_input()
-            && !matches!(
+            && matches!(
                 action,
-                Action::MouseScroll { .. } | Action::ScrollUp | Action::ScrollDown
+                Action::Input(_)
+                    | Action::Paste(_)
+                    | Action::PasteClipboard
+                    | Action::CloseOverlay
+                    | Action::Submit
+                    | Action::Backspace
+                    | Action::Delete
+                    | Action::CursorLeft
+                    | Action::CursorRight
+                    | Action::CursorUp
+                    | Action::CursorDown
+                    | Action::CursorHome
+                    | Action::CursorEnd
+                    | Action::RemoteSearch
             )
         {
             return handle_inline_text_action(action, app, ui);
         }
 
-        if action == Action::Quit {
-            return true;
-        }
         if let Action::MouseScroll { delta, row, col } = action {
             handle_mouse_scroll(delta, row, col, app, ui);
             return false;
@@ -235,9 +279,6 @@ fn dispatch_when_overlay_active(
                     }
                     if btn == ButtonId::OverlayImageProtocol {
                         apply_settings_command(SettingsCommand::CycleImageProtocol, app, ui);
-                        if matches!(ui.overlays.last(), Some(Overlay::ImagePreview(_))) {
-                            app.request_load_preview_image(ui);
-                        }
                         return OverlayStep::Done;
                     }
                     return dispatch_active_overlay(
@@ -271,27 +312,31 @@ fn dispatch_when_overlay_active(
             }
             OverlayStep::Done
         }
-        Action::MouseScroll { delta, .. } if matches!(ui.overlays.last(), Some(Overlay::Help)) => {
-            let max =
-                ui_overlays::help_max_scroll_for(Rect::new(0, 0, ui.term_width, ui.term_height));
-            ui.help_max_scroll = max;
-            ui.help_scroll = apply_scroll_clamped(ui.help_scroll, delta, max);
-            OverlayStep::Done
-        }
-        Action::ScrollUp | Action::PageUp if matches!(ui.overlays.last(), Some(Overlay::Help)) => {
-            let max =
-                ui_overlays::help_max_scroll_for(Rect::new(0, 0, ui.term_width, ui.term_height));
-            ui.help_max_scroll = max;
-            ui.help_scroll = apply_scroll_clamped(ui.help_scroll, -4, max);
-            OverlayStep::Done
-        }
-        Action::ScrollDown | Action::PageDown
+        Action::MouseScroll { .. }
+        | Action::ScrollUp
+        | Action::ScrollDown
+        | Action::PageUp
+        | Action::PageDown
+        | Action::GoTop
+        | Action::GoBottom
+        | Action::MoveUp
+        | Action::MoveDown
             if matches!(ui.overlays.last(), Some(Overlay::Help)) =>
         {
             let max =
                 ui_overlays::help_max_scroll_for(Rect::new(0, 0, ui.term_width, ui.term_height));
             ui.help_max_scroll = max;
-            ui.help_scroll = apply_scroll_clamped(ui.help_scroll, 4, max);
+            let delta = match action {
+                Action::MouseScroll { delta, .. } => delta,
+                Action::ScrollUp | Action::PageUp => -4,
+                Action::ScrollDown | Action::PageDown => 4,
+                Action::GoTop => -i32::from(u16::MAX),
+                Action::GoBottom => i32::from(max),
+                Action::MoveUp => -1,
+                _ => 1,
+            };
+            ui.help_scroll =
+                (i32::from(ui.help_scroll).saturating_add(delta)).clamp(0, i32::from(max)) as u16;
             OverlayStep::Done
         }
         Action::PasteClipboard => {

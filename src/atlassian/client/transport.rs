@@ -43,7 +43,8 @@ impl AtlassianClient {
         url: &str,
         body: &B,
     ) -> Result<T> {
-        self.post_json_with_retry(url, body, true).await
+        self.post_json_with_retry(url, body, RetryStatuses::RateLimit)
+            .await
     }
 
     pub(crate) async fn post_json_once<B: Serialize, T: DeserializeOwned>(
@@ -51,14 +52,24 @@ impl AtlassianClient {
         url: &str,
         body: &B,
     ) -> Result<T> {
-        self.post_json_with_retry(url, body, false).await
+        self.post_json_with_retry(url, body, RetryStatuses::None)
+            .await
+    }
+
+    pub(crate) async fn post_query_json<B: Serialize, T: DeserializeOwned>(
+        &self,
+        url: &str,
+        body: &B,
+    ) -> Result<T> {
+        self.post_json_with_retry(url, body, RetryStatuses::Transient)
+            .await
     }
 
     async fn post_json_with_retry<B: Serialize, T: DeserializeOwned>(
         &self,
         url: &str,
         body: &B,
-        retry_statuses: bool,
+        retry_statuses: RetryStatuses,
     ) -> Result<T> {
         let target_url = self.resolve_api_url(url);
         let resp = self
@@ -81,14 +92,18 @@ impl AtlassianClient {
     pub(crate) async fn post_json_empty<B: Serialize>(&self, url: &str, body: &B) -> Result<()> {
         let target_url = self.resolve_api_url(url);
         let _ = self
-            .send_with_retry(&target_url, |auth_header| {
-                Ok(self
-                    .http
-                    .post(&target_url)
-                    .header(AUTHORIZATION, auth_header)
-                    .header(ACCEPT, "application/json")
-                    .json(body))
-            })
+            .send_with_retry_policy(
+                &target_url,
+                |auth_header| {
+                    Ok(self
+                        .http
+                        .post(&target_url)
+                        .header(AUTHORIZATION, auth_header)
+                        .header(ACCEPT, "application/json")
+                        .json(body))
+                },
+                RetryStatuses::RateLimit,
+            )
             .await?;
         Ok(())
     }
@@ -165,25 +180,29 @@ impl AtlassianClient {
     ) -> Result<Value> {
         let target_url = self.resolve_api_url(url);
         let resp = self
-            .send_with_retry(&target_url, |auth_header| {
-                let part = Part::bytes(bytes.clone())
-                    .file_name(file_name.to_string())
-                    .mime_str(mime_type)
-                    .unwrap_or_else(|_| {
-                        Part::bytes(bytes.clone()).file_name(file_name.to_string())
-                    });
-                let mut form = Form::new().part(field_name.to_string(), part);
-                if let Some((name, value)) = extra_text {
-                    form = form.text(name.to_owned(), value.to_owned());
-                }
-                Ok(self
-                    .http
-                    .post(&target_url)
-                    .header(AUTHORIZATION, auth_header)
-                    .header(ACCEPT, "application/json")
-                    .header("X-Atlassian-Token", "no-check")
-                    .multipart(form))
-            })
+            .send_with_retry_policy(
+                &target_url,
+                |auth_header| {
+                    let part = Part::bytes(bytes.clone())
+                        .file_name(file_name.to_string())
+                        .mime_str(mime_type)
+                        .unwrap_or_else(|_| {
+                            Part::bytes(bytes.clone()).file_name(file_name.to_string())
+                        });
+                    let mut form = Form::new().part(field_name.to_string(), part);
+                    if let Some((name, value)) = extra_text {
+                        form = form.text(name.to_owned(), value.to_owned());
+                    }
+                    Ok(self
+                        .http
+                        .post(&target_url)
+                        .header(AUTHORIZATION, auth_header)
+                        .header(ACCEPT, "application/json")
+                        .header("X-Atlassian-Token", "no-check")
+                        .multipart(form))
+                },
+                RetryStatuses::RateLimit,
+            )
             .await?;
         decode_json_response(resp, &target_url).await
     }
@@ -312,7 +331,7 @@ impl AtlassianClient {
     where
         F: FnMut(&str) -> Result<reqwest::RequestBuilder>,
     {
-        self.send_with_retry_policy(target_url, build_req, true)
+        self.send_with_retry_policy(target_url, build_req, RetryStatuses::Transient)
             .await
     }
 
@@ -322,7 +341,7 @@ impl AtlassianClient {
         &self,
         target_url: &str,
         mut build_req: F,
-        retry_statuses: bool,
+        retry_statuses: RetryStatuses,
     ) -> Result<reqwest::Response>
     where
         F: FnMut(&str) -> Result<reqwest::RequestBuilder>,
@@ -355,7 +374,7 @@ impl AtlassianClient {
                     break Err(None);
                 }
 
-                if retry_statuses && is_retryable_status(status) && attempt < MAX_RETRY_ATTEMPTS {
+                if retry_statuses.allows(status) && attempt < MAX_RETRY_ATTEMPTS {
                     let delay = retry_delay(resp.headers().get(RETRY_AFTER), attempt);
                     if !delay.is_zero() {
                         tokio::time::sleep(delay).await;
@@ -431,6 +450,23 @@ where
     }
 
     unreachable!("retry loop always returns on final attempt")
+}
+
+#[derive(Clone, Copy)]
+enum RetryStatuses {
+    None,
+    RateLimit,
+    Transient,
+}
+
+impl RetryStatuses {
+    fn allows(self, status: StatusCode) -> bool {
+        match self {
+            Self::None => false,
+            Self::RateLimit => status == StatusCode::TOO_MANY_REQUESTS,
+            Self::Transient => is_retryable_status(status),
+        }
+    }
 }
 
 fn is_retryable_status(status: StatusCode) -> bool {

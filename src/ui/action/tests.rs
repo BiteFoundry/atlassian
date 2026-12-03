@@ -22,6 +22,7 @@ use crate::{
         },
     },
 };
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio::sync::mpsc;
 
 fn test_app_and_ui() -> (AppState, UiState, tempfile::TempDir) {
@@ -107,6 +108,81 @@ fn test_app_and_ui() -> (AppState, UiState, tempfile::TempDir) {
 
     let ui = UiState::from_config_with_persona(&cfg, Persona::Jira);
     (app, ui, dir)
+}
+
+fn press(app: &mut AppState, ui: &mut UiState, code: KeyCode, mods: KeyModifiers) -> bool {
+    let action = crate::ui::event::resolve_key_with_leader(KeyEvent::new(code, mods), ui)
+        .expect("key should resolve");
+    dispatch(action, app, ui)
+}
+
+#[tokio::test]
+async fn search_bar_and_modals_dispatch_global_keys() {
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    let ctrl = KeyModifiers::CONTROL;
+    for modal in [false, true] {
+        for (index, digit) in ('1'..='6').enumerate() {
+            switch_tab(WorkspaceTab::Search, &mut app, &mut ui);
+            if modal {
+                dispatch(Action::OpenHelp, &mut app, &mut ui);
+            }
+            assert!(!press(&mut app, &mut ui, KeyCode::Char(digit), ctrl));
+            assert_eq!(ui.active_tab, WorkspaceTab::from_index(index));
+            assert!(!ui.has_overlay());
+        }
+        switch_tab(WorkspaceTab::Search, &mut app, &mut ui);
+        if modal {
+            dispatch(Action::OpenSettings, &mut app, &mut ui);
+        }
+        press(&mut app, &mut ui, KeyCode::Char('p'), ctrl);
+        press(&mut app, &mut ui, KeyCode::Tab, KeyModifiers::NONE);
+        assert!(matches!(ui.overlays.last(), Some(Overlay::CommandPalette(p)) if p.selected == 1));
+        assert!(!press(&mut app, &mut ui, KeyCode::Char('c'), ctrl));
+        assert!(!ui.has_overlay());
+    }
+    assert_eq!(ui.focus, PaneFocus::SearchBar);
+    assert!(press(&mut app, &mut ui, KeyCode::Char('c'), ctrl));
+    press(&mut app, &mut ui, KeyCode::Tab, KeyModifiers::NONE);
+    assert_eq!(ui.focus, PaneFocus::Main);
+
+    for action in [
+        Action::OpenHelp,
+        Action::OpenSettings,
+        Action::OpenThemePicker,
+    ] {
+        dispatch(action, &mut app, &mut ui);
+        assert!(ui.has_overlay());
+        assert!(!press(&mut app, &mut ui, KeyCode::Char('c'), ctrl));
+        assert!(!ui.has_overlay());
+    }
+    ui.push_overlay(Overlay::Confirm(
+        crate::ui::overlays::confirm::ConfirmDialog::new("Continue?", None),
+    ));
+    assert!(!press(&mut app, &mut ui, KeyCode::Char('c'), ctrl));
+    assert!(!ui.has_overlay());
+}
+
+#[tokio::test]
+async fn help_scrolls_and_closes_from_advertised_keys() {
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    ui.term_height = 18;
+    dispatch(Action::OpenHelp, &mut app, &mut ui);
+    for (key, offset) in [
+        (KeyCode::Down, 1),
+        (KeyCode::Char('j'), 2),
+        (KeyCode::Up, 1),
+        (KeyCode::Char('k'), 0),
+    ] {
+        press(&mut app, &mut ui, key, KeyModifiers::NONE);
+        assert_eq!(ui.help_scroll, offset);
+    }
+    press(&mut app, &mut ui, KeyCode::End, KeyModifiers::NONE);
+    assert!(ui.help_scroll > 0);
+    assert_eq!(ui.help_scroll, ui.help_max_scroll);
+    press(&mut app, &mut ui, KeyCode::Home, KeyModifiers::NONE);
+    assert_eq!(ui.help_scroll, 0);
+    press(&mut app, &mut ui, KeyCode::Char('?'), KeyModifiers::NONE);
+    assert!(!ui.has_overlay());
 }
 
 #[tokio::test]

@@ -287,14 +287,30 @@ fn test_build_oauth_authorize_url_params_and_defaults() {
         .query_pairs()
         .into_owned()
         .collect();
-    assert!(default_params
-        .get("scope")
-        .unwrap()
-        .contains("read:jira-work"));
-    assert!(default_params
-        .get("scope")
-        .unwrap()
-        .contains("search:confluence"));
+    let scopes: Vec<_> = default_params["scope"].split_whitespace().collect();
+    for required in [
+        "read:jira-work",
+        "search:confluence",
+        "write:sprint:jira-software",
+        "read:space:confluence",
+        "read:page:confluence",
+        "write:page:confluence",
+        "delete:page:confluence",
+        "read:comment:confluence",
+        "write:comment:confluence",
+        "read:label:confluence",
+        "write:label:confluence",
+        "read:attachment:confluence",
+        "write:attachment:confluence",
+        "read:content-details:confluence",
+        "read:content.metadata:confluence",
+        "read:folder:confluence",
+        "read:whiteboard:confluence",
+        "read:database:confluence",
+        "read:embed:confluence",
+    ] {
+        assert!(scopes.contains(&required), "missing {required}");
+    }
 }
 
 #[tokio::test]

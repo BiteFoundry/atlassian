@@ -310,6 +310,90 @@ async fn test_get_myself_cloud_and_datacenter_caching() {
 }
 
 #[tokio::test]
+async fn gateway_errors_do_not_replay_post_mutations() {
+    use crate::models::{OutgoingIssue, OutgoingPage};
+
+    for status in [
+        StatusCode::BAD_GATEWAY,
+        StatusCode::SERVICE_UNAVAILABLE,
+        StatusCode::GATEWAY_TIMEOUT,
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let handler = post(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            async move { status }
+        });
+        let router = Router::new()
+            .route("/rest/api/3/issue", handler.clone())
+            .route("/rest/api/3/issue/ATL-1/comment", handler.clone())
+            .route("/wiki/api/v2/pages", handler.clone())
+            .route("/wiki/api/v2/footer-comments", handler.clone())
+            .route("/rest/agile/1.0/sprint/1/issue", handler.clone())
+            .route("/upload", handler);
+        let base = spawn_router(router).await;
+        let auth = AuthManager::with_credentials(
+            "test",
+            StoredCredentials::BearerPat {
+                site_url: base.clone(),
+                token: "tok".into(),
+                deployment: DeploymentKind::Cloud,
+            },
+        );
+        let client = AtlassianClient::with_base_urls(
+            &base,
+            format!("{base}/wiki"),
+            DeploymentKind::Cloud,
+            auth,
+        )
+        .unwrap();
+        let issue = OutgoingIssue {
+            summary: "Example".into(),
+            ..Default::default()
+        };
+        let page = OutgoingPage {
+            title: "Example".into(),
+            space_id_or_key: "42".into(),
+            ..Default::default()
+        };
+        for err in [
+            client.create_issue(&issue).await.unwrap_err(),
+            client
+                .add_issue_comment("ATL-1", "example")
+                .await
+                .unwrap_err(),
+            client.create_page(&page).await.unwrap_err(),
+            client.add_page_comment("1", "example").await.unwrap_err(),
+            client
+                .post_json_empty(
+                    &format!("{base}/rest/agile/1.0/sprint/1/issue"),
+                    &json!({"issues": ["ATL-1"]}),
+                )
+                .await
+                .unwrap_err(),
+            client
+                .post_multipart(
+                    &format!("{base}/upload"),
+                    "file",
+                    "a.txt",
+                    "text/plain",
+                    vec![42],
+                    None,
+                )
+                .await
+                .unwrap_err(),
+        ] {
+            assert_eq!(http_status_code(&err), Some(status), "{err:#}");
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            6,
+            "replayed POST after {status}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn test_retry_on_429_with_retry_after_and_error_extraction() {
     let attempts = Arc::new(AtomicUsize::new(0));
     let attempts_clone = attempts.clone();

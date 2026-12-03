@@ -464,9 +464,7 @@ fn handle_detail_and_chrome_click(target: HitTarget, app: &mut AppState, ui: &mu
                         },
                     );
                 } else if !link.web_url.trim().is_empty() {
-                    if let Err(err) = open::that(&link.web_url) {
-                        ui.error(format!("Failed to open browser: {err}"));
-                    }
+                    crate::ui::action::open_url(&link.web_url, ui);
                 }
             }
         }

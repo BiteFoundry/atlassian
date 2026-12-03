@@ -506,11 +506,10 @@ impl TuiRuntime {
     fn handle_resize_probe(&mut self) {
         let reader_opt = cfg!(windows).then_some(&self.event_reader);
         refresh_cell_px_paused(reader_opt, &self.guard, || {
-            let _ = img_preview::refresh_cell_pixel_size(&mut self.pixel_rt.graphics_caps);
+            let _ = img_preview::refresh_cell_pixel_size(&mut self.ui.graphics_caps);
         });
-        self.ui.graphics_caps = self.pixel_rt.graphics_caps;
         if let Some(Overlay::ImagePreview(ov)) = self.ui.overlays.last_mut() {
-            ov.apply_graphics_caps(self.pixel_rt.graphics_caps);
+            ov.apply_graphics_caps(self.ui.graphics_caps);
             let _ = action::dispatch(Action::LoadPreviewImage, &mut self.app, &mut self.ui);
             self.pixel_rt
                 .sync_overlay_state(&mut self.app, &mut self.ui);
@@ -586,7 +585,7 @@ pub async fn run_with_persona_and_options(
         app,
         ui,
         pixel_tracker: PixelLayerTracker::new(),
-        pixel_rt: PixelPreviewRuntime::new(graphics_caps),
+        pixel_rt: PixelPreviewRuntime::new(),
         event_reader,
         core_rx,
         ui_rx,
