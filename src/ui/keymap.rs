@@ -237,7 +237,7 @@ fn resolve_global_shortcut(
     }
 
     // Global workspace tab switching (Ctrl+1..6 / Alt+1..6).
-    if (ctrl_only || alt_only) && !has_overlay {
+    if ctrl_only || (alt_only && !has_overlay) {
         if let KeyCode::Char(c @ '1'..='6') = shortcut_key.code {
             return Some(Action::SwitchTab((c as usize) - ('1' as usize)));
         }

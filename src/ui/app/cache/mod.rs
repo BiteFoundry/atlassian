@@ -9,7 +9,6 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{
     atlassian::{AtlassianClient, SiteClientPool},
-    img_preview,
     models::{ProjectSummary, SiteScope},
     sync,
     ui::{notification, theme::Theme},
@@ -178,13 +177,6 @@ impl AppState {
         ui.show_nav_rail = self.config.show_nav_rail;
         ui.inline_images = self.config.inline_images;
         ui.notify = self.config.notify;
-        let prev_cell_px = ui.graphics_caps.cell_px;
-        let prev_cell_px_exact = ui.graphics_caps.cell_px_exact;
-        ui.graphics_caps = img_preview::detect_graphics_caps(self.config.image_protocol);
-        if prev_cell_px_exact && !ui.graphics_caps.cell_px_exact {
-            ui.graphics_caps.cell_px = prev_cell_px;
-            ui.graphics_caps.cell_px_exact = true;
-        }
     }
 
     pub(super) fn notify_desktop(&self, summary: &str, body: &str) {

@@ -186,7 +186,7 @@ impl AtlassianClient {
                     payload["nextPageToken"] = Value::String(token.to_string());
                 }
 
-                let val: Value = self.post_json(&url, &payload).await?;
+                let val: Value = self.post_query_json(&url, &payload).await?;
                 let issues = val
                     .get("issues")
                     .and_then(|v| v.as_array())
@@ -224,7 +224,7 @@ impl AtlassianClient {
                     "fields": SEARCH_FIELDS,
                 });
 
-                let val: Value = self.post_json(&url, &payload).await?;
+                let val: Value = self.post_query_json(&url, &payload).await?;
                 let issues: Vec<IssueSummary> = val
                     .get("issues")
                     .and_then(|v| v.as_array())

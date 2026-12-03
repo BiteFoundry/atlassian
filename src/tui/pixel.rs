@@ -17,8 +17,8 @@ use tokio::sync::mpsc;
 
 use crate::{
     img_preview::{
-        self, ActivePixelGraphic, RenderedTerminalImage, TerminalGraphicsCaps,
-        TerminalImageProtocol, DEFAULT_MAX_IMAGE_CACHE_ENTRIES, MAX_IMAGE_CACHE_BYTES,
+        self, ActivePixelGraphic, RenderedTerminalImage, TerminalImageProtocol,
+        DEFAULT_MAX_IMAGE_CACHE_ENTRIES, MAX_IMAGE_CACHE_BYTES,
     },
     ui::{
         self,
@@ -154,11 +154,10 @@ pub(super) fn build_desired_pixels(
     (desired, inline_payloads)
 }
 
-/// Manages startup-probed terminal graphics capabilities, the 8 MiB decoded image cache
+/// Manages the 8 MiB decoded image cache
 /// (stored once in `AppState::pixel_image_cache`), raw attachment byte reuse across
 /// protocol/zoom toggles, and synchronized pixel placement state.
 pub(super) struct PixelPreviewRuntime {
-    pub(super) graphics_caps: TerminalGraphicsCaps,
     decoded_order: VecDeque<(String, usize)>,
     decoded_bytes: usize,
     pub(super) raw_cache: HashMap<String, Arc<[u8]>>,
@@ -171,10 +170,9 @@ pub(super) struct PixelPreviewRuntime {
 }
 
 impl PixelPreviewRuntime {
-    pub(super) fn new(graphics_caps: TerminalGraphicsCaps) -> Self {
+    pub(super) fn new() -> Self {
         let (pixel_tx, pixel_rx) = mpsc::unbounded_channel();
         Self {
-            graphics_caps,
             decoded_order: VecDeque::new(),
             decoded_bytes: 0,
             raw_cache: HashMap::new(),
@@ -216,7 +214,7 @@ impl PixelPreviewRuntime {
         let Some(Overlay::ImagePreview(ov)) = ui.overlays.last_mut() else {
             return;
         };
-        ov.apply_graphics_caps(self.graphics_caps);
+        ov.apply_graphics_caps(ui.graphics_caps);
         ov.active_pixel_graphic = self.active_pixel_graphic.clone();
 
         let Some(att) = ov.current().cloned() else {

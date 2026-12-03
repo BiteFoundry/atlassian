@@ -64,7 +64,7 @@ pub(super) async fn cmd_login_oauth(
         .map(str::to_string)
         .unwrap_or_else(|| "cloud-oauth".to_string());
 
-    let http = reqwest::Client::new();
+    let http = crate::atlassian::client::build_http_client(|builder| builder)?;
     let opts = OAuthLoopbackOptions {
         client_id,
         client_secret,

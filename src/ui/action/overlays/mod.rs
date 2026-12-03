@@ -3,25 +3,22 @@
 
 mod theme_picker;
 
-use crate::{
-    config::ImageProtocolPreference as ConfigImageProtocol,
-    ui::{
-        app::{AppState, UiState, WorkspaceTab},
-        keymap::Action,
-        overlays::{
-            self,
-            attachments::AttachmentCommand,
-            context_menu::ContextMenuAction,
-            cross_link::CrossLinkOverlay,
-            file_picker::FilePickerOverlay,
-            html_preview::{self, HtmlPreviewCommand, HtmlPreviewOverlay},
-            image_preview::ImagePreviewOverlay,
-            links::{LinkCommand, LinksOverlay},
-            path_input::UploadTarget,
-            settings::{SettingsCommand, SettingsOverlay},
-            site_switcher::SiteSwitcherOverlay,
-            Overlay, OverlayOutcome,
-        },
+use crate::ui::{
+    app::{AppState, UiState, WorkspaceTab},
+    keymap::Action,
+    overlays::{
+        self,
+        attachments::AttachmentCommand,
+        context_menu::ContextMenuAction,
+        cross_link::CrossLinkOverlay,
+        file_picker::FilePickerOverlay,
+        html_preview::{self, HtmlPreviewCommand, HtmlPreviewOverlay},
+        image_preview::ImagePreviewOverlay,
+        links::{LinkCommand, LinksOverlay},
+        path_input::UploadTarget,
+        settings::{SettingsCommand, SettingsOverlay},
+        site_switcher::SiteSwitcherOverlay,
+        Overlay, OverlayOutcome,
     },
 };
 
@@ -134,9 +131,7 @@ pub(super) fn dispatch_active_overlay(
             }
             match cmd {
                 LinkCommand::Open(url) => {
-                    if let Err(err) = open::that(&url) {
-                        ui.error(format!("Failed to open browser: {err}"));
-                    }
+                    crate::ui::action::open_url(&url, ui);
                 }
                 LinkCommand::Copy(url) => match overlays::copy_to_clipboard(&url) {
                     Ok(()) => ui.success(format!("Copied URL: {url}")),
@@ -178,9 +173,7 @@ pub(super) fn dispatch_active_overlay(
                     app.request_attachments_refresh(ui);
                 }
                 AttachmentCommand::OpenUrl(url) => {
-                    if let Err(err) = open::that(&url) {
-                        ui.error(format!("Failed to open browser: {err}"));
-                    }
+                    crate::ui::action::open_url(&url, ui);
                 }
             }
             return OverlayStep::Done;
@@ -249,6 +242,7 @@ pub(super) fn close_top_overlay_and_save_draft(app: &mut AppState, ui: &mut UiSt
                 let _ = app.save_drafts();
             }
         }
+        Overlay::Settings(_) => app.request_load_preview_image(ui),
         Overlay::ThemePicker(picker) => {
             ui.theme_picker_hover = None;
             ui.theme_picker_layout = bitefoundry_theme::ThemePickerLayout::default();
@@ -291,11 +285,9 @@ fn handle_overlay_dispatch(action: Action, app: &mut AppState, ui: &mut UiState)
         }
         Action::OpenInBrowser => {
             if let Some(Overlay::ImagePreview(ov)) = ui.overlays.last() {
-                if let Some(att) = ov.current() {
+                if let Some(att) = ov.current().cloned() {
                     if !att.content_url.is_empty() {
-                        if let Err(err) = open::that(&att.content_url) {
-                            ui.error(format!("Failed to open browser: {err}"));
-                        }
+                        crate::ui::action::open_url(&att.content_url, ui);
                     }
                 }
             }
@@ -499,10 +491,6 @@ fn open_image_preview_with(
     {
         ov.site_id = app.current_attachments_site(ui);
         ov.apply_graphics_caps(ui.graphics_caps);
-        if app.config.image_protocol != ConfigImageProtocol::Auto {
-            ov.protocol = ui.graphics_caps.protocol;
-            ov.protocol_overridden = true;
-        }
         ui.push_overlay(Overlay::ImagePreview(ov));
         app.request_load_preview_image(ui);
     } else if let Some(markup_att) = atts
@@ -584,11 +572,7 @@ pub(super) fn apply_html_preview_commands(
                 app.request_serve_html_in_browser(ui, title, html);
             }
             HtmlPreviewCommand::OpenUrl(url) => {
-                if cfg!(test) {
-                    ui.info(format!("Open URL: {url}"));
-                } else if let Err(err) = open::that(&url) {
-                    ui.error(format!("Failed to open browser: {err}"));
-                }
+                crate::ui::action::open_url(&url, ui);
             }
             HtmlPreviewCommand::Toast(msg) => {
                 ui.info(msg);
