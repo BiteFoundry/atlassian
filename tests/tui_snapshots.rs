@@ -87,12 +87,13 @@ fn render_snapshot(app: &AppState, ui: &mut UiState, width: u16, height: u16) ->
     buffer_to_snapshot_string(terminal.backend().buffer())
 }
 
-/// Scrubs the OS-dependent `Config file path` value rendered inside `SettingsOverlay`
-/// with a fixed POSIX virtual path while preserving exact right-border alignment.
+/// Scrubs the OS-dependent `Config file path` value rendered inside the borderless
+/// `SettingsOverlay` with a fixed POSIX virtual path while preserving column alignment.
 fn scrub_settings_config_path(rendered: &str) -> String {
     const LABEL: &str = "Config file path";
     const VIRTUAL_PATH: &str = "/config/atlassian-cli/config.toml";
     const LABEL_COL_W: usize = 24;
+    const VALUE_SLOT_WIDTH: usize = 48;
 
     rendered
         .lines()
@@ -106,19 +107,31 @@ fn scrub_settings_config_path(rendered: &str) -> String {
                 return line.to_string();
             }
             let rest = &line[val_start..];
-            let Some(border_rel) = rest.find('│') else {
-                return line.to_string();
-            };
-            let cell_span = rest[..border_rel].chars().count();
-            let replacement = if VIRTUAL_PATH.len() >= cell_span {
-                VIRTUAL_PATH.chars().take(cell_span).collect::<String>()
+            let mut consumed = 0usize;
+            let mut suffix_byte = rest.len();
+            for (byte_idx, ch) in rest.char_indices() {
+                if consumed >= VALUE_SLOT_WIDTH {
+                    suffix_byte = byte_idx;
+                    break;
+                }
+                consumed += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(1);
+            }
+            let suffix = &rest[suffix_byte..];
+            let repl_width = unicode_width::UnicodeWidthStr::width(VIRTUAL_PATH);
+            let replacement = if repl_width >= VALUE_SLOT_WIDTH {
+                VIRTUAL_PATH
+                    .chars()
+                    .take(VALUE_SLOT_WIDTH)
+                    .collect::<String>()
             } else {
                 format!(
                     "{VIRTUAL_PATH}{}",
-                    " ".repeat(cell_span - VIRTUAL_PATH.len())
+                    " ".repeat(VALUE_SLOT_WIDTH - repl_width)
                 )
             };
-            format!("{}{replacement}{}", &line[..val_start], &rest[border_rel..])
+            format!("{}{replacement}{suffix}", &line[..val_start])
+                .trim_end_matches(' ')
+                .to_string()
         })
         .collect::<Vec<_>>()
         .join("\n")
