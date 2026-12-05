@@ -288,6 +288,21 @@ See the [MCP tool catalog and argument schemas](https://github.com/BiteFoundry/a
 - `atlassian serve` binds to loopback by default and generates a session bearer token if you omit `--token`. Use `--allow-keyless` only when all local callers can be trusted.
 - Use `atlassian mcp --read-only` for agents that only need to query Atlassian data. The MCP client receives the tool results, which can contain private workspace content.
 
+### Verifying Release Binaries
+
+Download the asset and its matching `SHA256SUMS.txt` from the same GitHub Release. Current releases provide GitHub build-provenance attestations for the archives (`.tar.gz` and `.zip`), the standalone Windows x64 executable `atlassian.exe`, and `SHA256SUMS.txt`. npm packages publish with `--provenance`.
+
+```sh
+# For an archive, replace atlassian.exe with the downloaded archive filename.
+gh attestation verify atlassian.exe --repo BiteFoundry/atlassian
+gh attestation verify SHA256SUMS.txt --repo BiteFoundry/atlassian
+
+# Run in the download directory and confirm the asset filename prints OK.
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+The Windows executable ships without an Authenticode signature. Verify it before running.
+
 ---
 
 ## `@bitefoundry` Enterprise Terminal Suite
