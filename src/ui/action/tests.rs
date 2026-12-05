@@ -2559,7 +2559,12 @@ async fn wave_s2_which_key_leaders_g_and_y_with_korean_ime_and_popup_render() {
         popup_text.contains("Go to Confluence Wiki"),
         "popup:\n{popup_text}"
     );
-    assert!(popup_text.contains("[Esc] Cancel"), "popup:\n{popup_text}");
+    let esc_hint = if ui.theme.supports_tonal_surfaces() {
+        "Esc Cancel"
+    } else {
+        "[Esc] Cancel"
+    };
+    assert!(popup_text.contains(esc_hint), "popup:\n{popup_text}");
 
     // `gc` -> Confluence tab
     let act_c = crate::ui::event::resolve_key_with_leader(
