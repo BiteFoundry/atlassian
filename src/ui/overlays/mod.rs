@@ -26,7 +26,7 @@ pub use chrome::{
     anchored_rect, centered_rect, copy_to_clipboard, encode_rgba_to_temp_png,
     handle_theme_picker_action, modal_block, modal_pill_muted, modal_pill_primary,
     modal_pill_secondary, read_clipboard_image_to_temp, read_clipboard_text, register_modal_chrome,
-    render_button_bar, sanitize_single_line, wrap_text_with_cursor_line,
+    render_button_bar, render_modal_card, sanitize_single_line, wrap_text_with_cursor_line,
 };
 pub use help::{build_help_lines, draw_help_overlay, help_max_scroll_for};
 

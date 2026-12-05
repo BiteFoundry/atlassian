@@ -27,7 +27,8 @@ const WORKSPACE_TAB_LABELS: [&str; 6] = [
 
 pub(super) fn draw_persona_header(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState) {
     let theme = &ui.theme;
-    let bar_style = theme.surface_style(theme.bg_header);
+    let bar_bg = theme.bar_surface_bg();
+    let bar_style = theme.surface_style(bar_bg);
     let mut spans = Vec::new();
     let mut x = area.x;
 
@@ -83,7 +84,7 @@ pub(super) fn draw_persona_header(frame: &mut Frame, area: Rect, app: &AppState,
         } else if theme.no_color {
             Style::default()
         } else {
-            Style::default().bg(theme.bg_header).fg(theme.fg_secondary)
+            Style::default().bg(bar_bg).fg(theme.fg_secondary)
         };
         if x + w <= area.x + area.width {
             ui.hitmap.add_line(x, area.y, w, HitTarget::Tab(idx));
@@ -177,7 +178,7 @@ fn push_header_right_status(
             if theme.no_color {
                 Style::default()
             } else {
-                Style::default().bg(theme.bg_header).fg(status_fg)
+                Style::default().bg(theme.bar_surface_bg()).fg(status_fg)
             },
         ));
     } else if remaining > 0 {

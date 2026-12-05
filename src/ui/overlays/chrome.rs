@@ -28,9 +28,27 @@ pub fn modal_block<'a>(title: impl Into<String>, theme: &Theme, focused: bool) -
     Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .style(Style::default().bg(theme.card_bg).fg(theme.fg))
+        .style(
+            Style::default()
+                .bg(theme.elevated_surface_bg())
+                .fg(theme.fg),
+        )
         .title(Line::from(Span::styled(title.into(), theme.title(focused))))
         .border_style(theme.border_style(focused))
+}
+
+/// Renders a borderless tonal elevated modal card (falling back to rounded/ASCII border
+/// on terminal-inherit, ANSI16, NO_COLOR, or `--no-nerd-fonts`).
+pub fn render_modal_card(
+    frame: &mut Frame,
+    rect: Rect,
+    title: &str,
+    theme: &Theme,
+    ascii: bool,
+) -> Rect {
+    let mut fs = bitefoundry_tui_chrome::FrameStyles::from_semantic(&theme.styles);
+    fs.ascii = ascii;
+    bitefoundry_tui_chrome::draw_elevated_card(frame.buffer_mut(), rect, title, None, &fs)
 }
 
 /// Registers `HitTarget::OverlayBody` on `popup` and optionally renders a clickable
@@ -49,7 +67,8 @@ pub fn register_modal_chrome(
     if !show_close_pill || popup.width < 16 || popup.height == 0 {
         return;
     }
-    let close_label = "[✕ Esc]";
+    let tonal = theme.supports_tonal_surfaces();
+    let close_label = if tonal { " ✕ Esc " } else { "[✕ Esc]" };
     let close_w = close_label.width() as u16;
     if popup.width <= close_w + 2 {
         return;
@@ -57,8 +76,12 @@ pub fn register_modal_chrome(
     let close_x = popup.right().saturating_sub(close_w + 1);
     let close_style = if theme.no_color {
         Style::default().add_modifier(Modifier::BOLD)
+    } else if tonal {
+        theme.surface_pill_label_style(false)
     } else {
-        Style::default().bg(theme.card_bg).fg(theme.fg)
+        Style::default()
+            .bg(theme.elevated_surface_bg())
+            .fg(theme.fg)
     };
     frame.render_widget(
         Paragraph::new(Span::styled(close_label, close_style)),

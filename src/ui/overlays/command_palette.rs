@@ -15,7 +15,7 @@ use crate::ui::{
     hitmap::{HitMap, HitTarget},
     keymap::Action,
     overlays::{
-        centered_rect, modal_block, read_clipboard_text, register_modal_chrome,
+        centered_rect, read_clipboard_text, register_modal_chrome, render_modal_card,
         sanitize_single_line, OverlayOutcome,
     },
     text_edit::TextBuffer,
@@ -166,9 +166,13 @@ impl CommandPalette {
         );
         bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
-        let block = modal_block(" Command Palette (Ctrl+P / :) ", theme, true);
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
+        let inner = render_modal_card(
+            frame,
+            rect,
+            "Command Palette (Ctrl+P / :)",
+            theme,
+            ui.icons.is_ascii(),
+        );
         register_modal_chrome(rect, frame, theme, hitmap, true);
         if inner.width == 0 || inner.height < 4 {
             return;

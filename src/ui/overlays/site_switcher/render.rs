@@ -14,7 +14,8 @@ use crate::ui::{
     doc_view::truncate_width,
     hitmap::{ButtonId, HitMap, HitTarget},
     overlays::{
-        centered_rect, modal_block, modal_pill_secondary, register_modal_chrome, render_button_bar,
+        centered_rect, modal_pill_secondary, register_modal_chrome, render_button_bar,
+        render_modal_card,
     },
     theme::Theme,
 };
@@ -48,9 +49,13 @@ impl SiteSwitcherOverlay {
         let rect = centered_rect(area, desired_w, desired_h);
         bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
-        let block = modal_block(" Switch Site (Ctrl+S) ", theme, true);
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
+        let inner = render_modal_card(
+            frame,
+            rect,
+            "Switch Site (Ctrl+S)",
+            theme,
+            ui.icons.is_ascii(),
+        );
         register_modal_chrome(rect, frame, theme, hitmap, true);
         if inner.width == 0 || inner.height < 4 {
             return;

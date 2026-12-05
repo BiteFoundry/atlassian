@@ -261,7 +261,9 @@ pub(super) fn draw_pane_dividers(
     panes: &PaneRects,
     ui: &mut UiState,
 ) {
-    // 1px vertical hairline dividers between adjacent panes
+    // 1px vertical hairline dividers between adjacent panes.
+    // On tonal surfaces, hide static unfocused hairlines and reveal on hover/drag.
+    let tonal = ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
     if let Some(nav_r) = panes.nav {
         if panes.main.width > 0 {
             let sep_x = nav_r.right();
@@ -269,15 +271,17 @@ pub(super) fn draw_pane_dividers(
                 let hit = bitefoundry_tui_mouse::divider_hit_rect(sep_x, nav_r.y, nav_r.height, 1);
                 ui.hitmap
                     .add(hit, HitTarget::PaneDivider(DividerId::NavRail));
-                let sep_focused = matches!(ui.focus, PaneFocus::Nav | PaneFocus::Main);
                 let sep_active = ui.divider_drag.active_id() == Some(DividerId::NavRail)
                     || ui.hover.is_hovered(hit);
-                let sep_style = if sep_focused || sep_active {
-                    ui.theme.accent_style()
-                } else {
-                    ui.theme.subtle_style()
-                };
-                draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style);
+                if !tonal || sep_active {
+                    let sep_focused = matches!(ui.focus, PaneFocus::Nav | PaneFocus::Main);
+                    let sep_style = if sep_focused || sep_active {
+                        ui.theme.accent_style()
+                    } else {
+                        ui.theme.subtle_style()
+                    };
+                    draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style);
+                }
             }
         }
     }
@@ -290,15 +294,17 @@ pub(super) fn draw_pane_dividers(
                     bitefoundry_tui_mouse::divider_hit_rect(sep_x, drawer_r.y, drawer_r.height, 1);
                 ui.hitmap
                     .add(hit, HitTarget::PaneDivider(DividerId::RightDrawer));
-                let sep_focused = matches!(ui.focus, PaneFocus::Main | PaneFocus::Detail);
                 let sep_active = ui.divider_drag.active_id() == Some(DividerId::RightDrawer)
                     || ui.hover.is_hovered(hit);
-                let sep_style = if sep_focused || sep_active {
-                    ui.theme.accent_style()
-                } else {
-                    ui.theme.subtle_style()
-                };
-                draw_vertical_hairline(frame, sep_x, drawer_r.y, drawer_r.height, sep_style);
+                if !tonal || sep_active {
+                    let sep_focused = matches!(ui.focus, PaneFocus::Main | PaneFocus::Detail);
+                    let sep_style = if sep_focused || sep_active {
+                        ui.theme.accent_style()
+                    } else {
+                        ui.theme.subtle_style()
+                    };
+                    draw_vertical_hairline(frame, sep_x, drawer_r.y, drawer_r.height, sep_style);
+                }
             }
         }
     }

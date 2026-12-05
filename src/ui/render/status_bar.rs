@@ -26,12 +26,9 @@ struct StatusBarLayout {
 
 pub(super) fn draw_status_bar(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState) {
     let theme = &ui.theme;
-    let bar_style = theme.surface_style(theme.bg_header);
-    let bg = if theme.no_color {
-        Color::Reset
-    } else {
-        theme.bg_header
-    };
+    let bar_bg = theme.bar_surface_bg();
+    let bar_style = theme.surface_style(bar_bg);
+    let bg = if theme.no_color { Color::Reset } else { bar_bg };
 
     let right_meta = format!(" {} ", app.config.density.label());
     let right_w = right_meta.width();
@@ -219,15 +216,24 @@ fn render_default_status_segments(
     ui: &mut UiState,
     left_spans: &mut Vec<Span<'static>>,
 ) -> usize {
-    let focus_badge = match ui.focus {
-        PaneFocus::Nav => "[NAV]",
-        PaneFocus::Main => "[MAIN]",
-        PaneFocus::Detail => "[DETAIL]",
-        PaneFocus::JqlBar => "[JQL]",
-        PaneFocus::SearchBar => "[SEARCH]",
+    let tonal = ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
+    let focus_badge = match (ui.focus, tonal) {
+        (PaneFocus::Nav, true) => " NAV ",
+        (PaneFocus::Main, true) => " MAIN ",
+        (PaneFocus::Detail, true) => " DETAIL ",
+        (PaneFocus::JqlBar, true) => " JQL ",
+        (PaneFocus::SearchBar, true) => " SEARCH ",
+        (PaneFocus::Nav, false) => " [NAV] ",
+        (PaneFocus::Main, false) => " [MAIN] ",
+        (PaneFocus::Detail, false) => " [DETAIL] ",
+        (PaneFocus::JqlBar, false) => " [JQL] ",
+        (PaneFocus::SearchBar, false) => " [SEARCH] ",
     };
     let sep = if ui.icons.is_ascii() { " | " } else { " · " };
-    let mut segments: Vec<(String, Option<ButtonId>)> = vec![(format!(" {focus_badge} "), None)];
+    let mut segments: Vec<(String, Option<ButtonId>)> = vec![(focus_badge.to_string(), None)];
+    if tonal {
+        segments.push((" ".to_string(), None));
+    }
     if ui.zoomed_pane.is_some() {
         segments.push((
             format!("{} ZOOM", ui.icons.zoom),
@@ -269,8 +275,18 @@ fn render_default_status_segments(
     segments.push(("[q] Quit".to_string(), Some(ButtonId::Quit)));
     segments.push((" ".to_string(), None));
 
+    let badge_style = if tonal {
+        ui.theme.surface_keycap_style(false)
+    } else {
+        layout.muted_style
+    };
     let mut left_used_w = 0usize;
-    for (seg, btn) in segments {
+    for (seg_idx, (seg, btn)) in segments.into_iter().enumerate() {
+        let seg_style = if seg_idx == 0 {
+            badge_style
+        } else {
+            layout.muted_style
+        };
         let rem = layout.left_budget.saturating_sub(left_used_w);
         if rem == 0 {
             break;
@@ -286,7 +302,7 @@ fn render_default_status_segments(
                 );
             }
             left_used_w += seg_w;
-            left_spans.push(Span::styled(seg, layout.muted_style));
+            left_spans.push(Span::styled(seg, seg_style));
         } else {
             let fitted = truncate_width(&seg, rem);
             let fw = fitted.width();
@@ -301,7 +317,7 @@ fn render_default_status_segments(
                 }
             }
             left_used_w += fw;
-            left_spans.push(Span::styled(fitted, layout.muted_style));
+            left_spans.push(Span::styled(fitted, seg_style));
             break;
         }
     }

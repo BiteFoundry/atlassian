@@ -3,38 +3,38 @@ source: tests/tui_snapshots.rs
 expression: rendered
 ---
  JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
-  Filters & Issues          │ JQL> ORDER BY updated DESC                             [J] Edit · [Enter] Run · [/] Filter
-────────────────────────────│───────────────────────────────────────────────────────────────────────────────────────────
- SAVED FILTERS              │▸ ENG-101 — Issue Detail
-▸ My Open Issues            │───────────────────────────────────────────────────────────────────────────────────────────
-  Reported by Me            │ ◆ ENG / ENG-90 / ENG-101
-  Recently Updated          │ Blue/green EU gateway cutover
-  All Open Issues         ╭ Command Palette (Ctrl+P / :) ─────────────────────────────[✕ Esc]╮ [H: HTML] [Ctrl+F]Attach…
- ISSUES (8)               │ > ▏                                                              │──────────────────────────
- ▾ Acme Cloud (6)         │──────────────────────────────────────────────────────────────────│
-  ▸ ◆ ENG-101 In Progress │  Switch to Kanban Board                                        1 │a
-      Blue/green EU gatewa│  Switch to Issues & JQL Explorer                               2 │
-    ◆ ENG-102 To Do       │▸ Switch to My Work                                             3 │0
-      Token-bucket GraphQL│  Switch to Confluence Wiki & Tree                              4 │
-    🐞  ENG-103 To Do      │  Switch to Unified Search                                      5 │
-      Fix FTS5 WAL burst s│  Switch to Directory & Sync                                    6 │
-    ☑ ENG-104 In Progress │  Go to Jira Issues                                           g j │
-      Cloud OAuth + DC hea│  Go to Kanban Board                                          g b │g canary ramp. See
-    ◆ ENG-105 In Review   │  Go to Confluence Wiki                                       g c │
-      OTel spans for webho│  Go to Sidebar / List                                        g s │
-    ◆ ENG-107 Done        │  Go to Detail / Doc                                          g d │
-      Markdown export for │  Jump to Cross-Linked Jira / Confluence                      g x │
- ▾ Acme DC (2)            │  Jump to Top                                                 g g │
-    ☑ ENG-106 In Review   │  Jump to Bottom                                                G │
-      Rotate SAML certs on│  Cycle Pane Focus                                            Tab │
-    ☑ ENG-108 Done        │  Navigate Back in History                              Backspace │
-      Trim npm binary cold│ ↑/↓ select · Enter confirm · Esc cancel                          │
-                          ╰──────────────────────────────────────────────────────────────────╯
-                            │  ☑ ENG-109 Verify synthetic health checks on eu-central-1b
-                            │  ☐ ENG-110 Automate DNS weight rollback on 5xx spike
-                            │
-                            │ ▾ Linked Issues & Confluence Pages ([g] to jump)
-                            │  [Confluence] Zero-Downtime Migration Runbook
-                            │
-                            │ ▾ Attachments (2) — [d] Download · [v] Preview
- [MAIN] [Ctrl+B] Nav · Tab Pane · 1-6 Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                                Cozy
+  Filters & Issues            JQL> ORDER BY updated DESC                             [J] Edit · [Enter] Run · [/] Filter
+──────────────────────────── ───────────────────────────────────────────────────────────────────────────────────────────
+ SAVED FILTERS               ▸ ENG-101 — Issue Detail
+▸ My Open Issues             ───────────────────────────────────────────────────────────────────────────────────────────
+  Reported by Me              ◆ ENG / ENG-90 / ENG-101
+  Recently Updated            Blue/green EU gateway cutover
+  All Open Issues         ▎ Command Palette (Ctrl+P / :)                               ✕ Esc   [H: HTML] [Ctrl+F]Attach…
+ ISSUES (8)                 > ▏                                                               ──────────────────────────
+ ▾ Acme Cloud (6)          ──────────────────────────────────────────────────────────────────
+  ▸ ◆ ENG-101 In Progress    Switch to Kanban Board                                        1  a
+      Blue/green EU gatewa   Switch to Issues & JQL Explorer                               2
+    ◆ ENG-102 To Do        ▸ Switch to My Work                                             3  0
+      Token-bucket GraphQL   Switch to Confluence Wiki & Tree                              4
+    🐞  ENG-103 To Do         Switch to Unified Search                                      5
+      Fix FTS5 WAL burst s   Switch to Directory & Sync                                    6
+    ☑ ENG-104 In Progress    Go to Jira Issues                                           g j
+      Cloud OAuth + DC hea   Go to Kanban Board                                          g b  g canary ramp. See
+    ◆ ENG-105 In Review      Go to Confluence Wiki                                       g c
+      OTel spans for webho   Go to Sidebar / List                                        g s
+    ◆ ENG-107 Done           Go to Detail / Doc                                          g d
+      Markdown export for    Jump to Cross-Linked Jira / Confluence                      g x
+ ▾ Acme DC (2)               Jump to Top                                                 g g
+    ☑ ENG-106 In Review      Jump to Bottom                                                G
+      Rotate SAML certs on   Cycle Pane Focus                                            Tab
+    ☑ ENG-108 Done           Navigate Back in History                              Backspace
+      Trim npm binary cold  ↑/↓ select · Enter confirm · Esc cancel
+
+                               ☑ ENG-109 Verify synthetic health checks on eu-central-1b
+                               ☐ ENG-110 Automate DNS weight rollback on 5xx spike
+
+                              ▾ Linked Issues & Confluence Pages ([g] to jump)
+                               [Confluence] Zero-Downtime Migration Runbook
+
+                              ▾ Attachments (2) — [d] Download · [v] Preview
+ MAIN  [Ctrl+B] Nav · Tab Pane · 1-6 Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                                 Cozy
