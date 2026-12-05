@@ -12,12 +12,10 @@ use crate::{
 
 use super::super::{
     args::McpContext,
-    context::{format_error, refresh_mcp_issue_cache, resolve_mcp_client, ASSIGNEE_REQUIRED},
+    context::{format_error, refresh_mcp_issue_cache, ASSIGNEE_REQUIRED},
 };
 
 pub(in crate::mcp) async fn create_jira_issue(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
@@ -35,7 +33,7 @@ pub(in crate::mcp) async fn create_jira_issue(ctx: &McpContext<'_>) -> Result<Va
     let parent_key = args.optional_str("parent_key")?;
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let (assignee_id, raw_for_fallback) = match raw_assignee.as_deref() {
         Some(v) if v.eq_ignore_ascii_case("me") => {
             let me = target_client
@@ -102,8 +100,6 @@ pub(in crate::mcp) async fn create_jira_issue(ctx: &McpContext<'_>) -> Result<Va
 }
 
 pub(in crate::mcp) async fn update_jira_issue(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
@@ -122,7 +118,7 @@ pub(in crate::mcp) async fn update_jira_issue(ctx: &McpContext<'_>) -> Result<Va
     let labels = args.optional_str_array_opt("labels")?;
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let (assignee_id, raw_for_fallback) = match raw_assignee {
         Some(Some(v)) if v.eq_ignore_ascii_case("me") => {
             let me = target_client
@@ -195,12 +191,10 @@ pub(in crate::mcp) async fn update_jira_issue(ctx: &McpContext<'_>) -> Result<Va
 }
 
 pub(in crate::mcp) async fn list_jira_transitions(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let key = args.required_str("key")?;
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let transitions = target_client
         .list_transitions(&key)
         .await
@@ -209,15 +203,13 @@ pub(in crate::mcp) async fn list_jira_transitions(ctx: &McpContext<'_>) -> Resul
 }
 
 pub(in crate::mcp) async fn transition_jira_issue(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let key = args.required_str("key")?;
     let transition = args.required_str("transition")?;
     let comment = args.optional_text("comment_markdown")?;
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let executed = target_client
         .transition_issue(&key, &transition, comment.as_deref())
         .await
@@ -241,8 +233,6 @@ pub(in crate::mcp) async fn transition_jira_issue(ctx: &McpContext<'_>) -> Resul
 }
 
 pub(in crate::mcp) async fn assign_jira_issue(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
@@ -251,7 +241,7 @@ pub(in crate::mcp) async fn assign_jira_issue(ctx: &McpContext<'_>) -> Result<Va
     let raw_assignee = args
         .optional_nullable_str("assignee_id")?
         .ok_or_else(|| ASSIGNEE_REQUIRED.to_string())?;
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let (mut resolved, raw_for_fallback) = match raw_assignee.as_deref() {
         None => (None, None),
         Some(v) if v.eq_ignore_ascii_case("me") => {
@@ -306,14 +296,12 @@ pub(in crate::mcp) async fn assign_jira_issue(ctx: &McpContext<'_>) -> Result<Va
 }
 
 pub(in crate::mcp) async fn add_jira_comment(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let key = args.required_str("key")?;
     let body_markdown = args.required_text("body_markdown")?;
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let comment = target_client
         .add_issue_comment(&key, &body_markdown)
         .await
@@ -332,14 +320,12 @@ pub(in crate::mcp) async fn add_jira_comment(ctx: &McpContext<'_>) -> Result<Val
 }
 
 pub(in crate::mcp) async fn upload_jira_attachment(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let key = args.required_str("key")?;
     let path = args.required_str("path")?;
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let uploaded = target_client
         .upload_issue_attachment(&key, Path::new(&path))
         .await
@@ -349,13 +335,11 @@ pub(in crate::mcp) async fn upload_jira_attachment(ctx: &McpContext<'_>) -> Resu
 }
 
 pub(in crate::mcp) async fn delete_jira_issue(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let key = args.required_str("key")?;
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     target_client
         .delete_issue(&key)
         .await

@@ -86,6 +86,50 @@ fn mcp_bootstrap_runs_for_site_without_legacy_site_url() {
     );
 }
 
+/// `download_attachment` without an issue or page resolves the site client, then fails offline.
+async fn download_without_target(cfg: &AppConfig, pool: &SharedSitePool, site: &str) -> String {
+    let client = crate::atlassian::SiteClientPool::from_config(cfg)
+        .unwrap()
+        .client_for("acme")
+        .unwrap();
+    let storage = Storage::open_in_memory().unwrap();
+    let args = json!({ "site": site });
+    Box::pin(call_tool(
+        cfg,
+        &client,
+        &storage,
+        pool,
+        "download_attachment",
+        &args,
+    ))
+    .await
+    .unwrap_err()
+}
+
+#[tokio::test]
+async fn mcp_site_pool_is_built_once_per_session() {
+    let offline = "either issue_key or page_id is required";
+    let cfg = site_scope_config();
+    let pool = SharedSitePool::default();
+    assert_eq!(download_without_target(&cfg, &pool, "acme").await, offline);
+    assert!(pool.0.get().is_none(), "the serving site needs no pool");
+    assert_eq!(download_without_target(&cfg, &pool, "beta").await, offline);
+    let built = pool.0.get().expect("built for another site");
+    assert_eq!(download_without_target(&cfg, &pool, "beta").await, offline);
+    assert!(std::ptr::eq(built, pool.0.get().unwrap()), "reused");
+
+    // Another session with another config resolves its own sites, not the first pool's.
+    let mut other = site_scope_config();
+    other.sites[1].id = "gamma".into();
+    other.sites[1].name = "gamma".into();
+    let other_pool = SharedSitePool::default();
+    assert_eq!(
+        download_without_target(&other, &other_pool, "gamma").await,
+        offline
+    );
+    assert!(pool.0.get().unwrap().client_for("gamma").is_err());
+}
+
 #[tokio::test]
 async fn assign_requires_explicit_assignee_id() {
     let (cfg, client, storage) = test_ctx();
@@ -122,6 +166,7 @@ async fn assign_requires_explicit_assignee_id() {
         &cfg,
         &client,
         &storage,
+        &SharedSitePool::default(),
         "assign_jira_issue",
         &missing,
     ))
@@ -284,7 +329,8 @@ async fn every_tool_schema_declares_every_argument_its_validator_reads() {
         // call would be rejected as unknown.
         ARGS_READ.with(|read| *read.borrow_mut() = Some(BTreeSet::new()));
         let validated = validate_tool_args(name, &base);
-        let _ = Box::pin(call_tool(&cfg, &client, &storage, name, &base)).await;
+        let pool = SharedSitePool::default();
+        let _ = Box::pin(call_tool(&cfg, &client, &storage, &pool, name, &base)).await;
         let read = ARGS_READ.with(|read| read.borrow_mut().take()).unwrap();
         assert_eq!(validated, Ok(()), "{name}: {base}");
         let undeclared: Vec<&String> = read.difference(&declared).collect();
