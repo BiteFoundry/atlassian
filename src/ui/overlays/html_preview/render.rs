@@ -264,6 +264,7 @@ impl HtmlPreviewOverlay {
         let proto = caps.protocol;
         let bg_rgb = img_preview::color_to_rgb(theme.card_bg, img_preview::DEFAULT_PREVIEW_BG_RGB);
         let mut pixel_skip_rects = Vec::new();
+        let mut prev_crops = std::mem::take(&mut self.crop_memo);
 
         for g in graphics {
             let g_start = g.line_start;
@@ -314,9 +315,17 @@ impl HtmlPreviewOverlay {
                 let crop_scroll_y = vis_start.saturating_sub(g_start) as u16;
                 let vis_rows = vis_end.saturating_sub(vis_start) as u16;
                 if vis_rows > 0 && crop_scroll_y < rendered_img.rows {
-                    if let Some((payload, draw_cols, draw_rows)) =
+                    let crop_key = (cache_key, crop_scroll_y, vis_rows);
+                    let memo = prev_crops
+                        .iter()
+                        .position(|(k, _)| *k == crop_key)
+                        .filter(|_| cache_hit)
+                        .map(|idx| prev_crops.swap_remove(idx).1);
+                    if let Some((payload, draw_cols, draw_rows)) = memo.or_else(|| {
                         rendered_img.viewport_pixel_payload(0, crop_scroll_y, avail_w, vis_rows)
-                    {
+                    }) {
+                        self.crop_memo
+                            .push((crop_key, (Arc::clone(&payload), draw_cols, draw_rows)));
                         let screen_y = self
                             .last_content_rect
                             .y

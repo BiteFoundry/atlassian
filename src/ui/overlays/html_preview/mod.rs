@@ -57,10 +57,14 @@ pub struct HtmlPreviewOverlay {
     /// Decoded/encoded inline graphic cache keyed by `(node_id, width_cols, protocol)`.
     /// Also tracks source `Arc<[u8]>` identity so dynamic JS canvas/SVG updates invalidate cleanly.
     pub(super) graphic_cache: HashMap<GraphicCacheKey, GraphicCacheEntry>,
+    /// Pixel payloads of the last frame keyed by `(graphic, crop_y, rows)`: while the same crop of
+    /// the same decode stays on screen it is reused instead of re-cropped and re-encoded.
+    pub(super) crop_memo: Vec<CropMemoEntry>,
 }
 
 type GraphicCacheKey = (usize, u16, TerminalImageProtocol);
 type GraphicCacheEntry = (Arc<[u8]>, RenderedTerminalImage);
+type CropMemoEntry = ((GraphicCacheKey, u16, u16), (Arc<str>, u16, u16));
 
 impl Drop for HtmlPreviewOverlay {
     fn drop(&mut self) {
@@ -112,6 +116,7 @@ impl HtmlPreviewOverlay {
             last_mode_pill_rect: Rect::default(),
             last_browser_pill_rect: Rect::default(),
             graphic_cache: HashMap::new(),
+            crop_memo: Vec::new(),
         };
         overlay.apply_effects(init_effects);
         overlay
@@ -144,6 +149,7 @@ impl HtmlPreviewOverlay {
             last_mode_pill_rect: Rect::default(),
             last_browser_pill_rect: Rect::default(),
             graphic_cache: HashMap::new(),
+            crop_memo: Vec::new(),
         }
     }
 
@@ -167,6 +173,7 @@ impl HtmlPreviewOverlay {
             last_mode_pill_rect: Rect::default(),
             last_browser_pill_rect: Rect::default(),
             graphic_cache: HashMap::new(),
+            crop_memo: Vec::new(),
         }
     }
 
