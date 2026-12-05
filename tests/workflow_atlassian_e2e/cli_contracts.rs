@@ -874,3 +874,29 @@ async fn unauthenticated_non_tty_cli_and_tui_fail_fast_with_not_authenticated() 
         "expected not-authenticated message on stderr, got: {stderr}"
     );
 }
+
+#[tokio::test]
+async fn help_prints_usage_with_a_malformed_config_file() {
+    let profile = TempDir::new().unwrap();
+    std::fs::write(
+        profile.path().join("config.toml"),
+        "site_url = [\"unclosed\n",
+    )
+    .unwrap();
+    for persona in ["atlassian", "confluence"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_atlassian"))
+            .arg("--help")
+            .env("ATLASSIAN_CONFIG_DIR", profile.path())
+            .env("ATLASSIAN_PERSONA", persona)
+            .env_remove("ATLASSIAN_COMMAND_NAME")
+            .output()
+            .await
+            .expect("spawn --help");
+        assert!(
+            out.status.success(),
+            "{persona} --help failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&out.stdout).contains(&format!("Usage: {persona}")));
+    }
+}

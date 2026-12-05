@@ -96,6 +96,13 @@ impl DaemonBackend<SyncCommand, (), WireCoreEvent> for AtlassianDaemonBackend {
         Vec::new()
     }
 
+    fn on_client_detached(&self, _client_id: u64, remaining_clients: usize) {
+        if remaining_clients == 0 {
+            let storage = self.storage.clone();
+            tokio::task::spawn_blocking(move || storage.shrink_memory());
+        }
+    }
+
     fn on_subscriber_lagged(&self, _skipped: u64) -> Vec<WireCoreEvent> {
         build_lag_recovery_events(&self.storage)
     }

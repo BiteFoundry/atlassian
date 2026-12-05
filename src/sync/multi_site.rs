@@ -302,6 +302,12 @@ impl MultiSiteEngineWorker {
         emit_multi_site_sync_events(&self.core_tx, outcome, false);
     }
 
+    /// Returns SQLite page cache grown by a full sync to the OS (never on periodic ticks).
+    fn spawn_shrink_memory(&self) {
+        let storage = self.storage.clone();
+        tokio::task::spawn_blocking(move || storage.shrink_memory());
+    }
+
     async fn handle_command(&mut self, cmd: SyncCommand) -> bool {
         match cmd {
             SyncCommand::Shutdown => return false,
@@ -315,8 +321,14 @@ impl MultiSiteEngineWorker {
                 }
             }
             SyncCommand::WatchOpenItem { .. } | SyncCommand::CheckOpenItemNow { .. } => {}
-            SyncCommand::RefreshAll => self.handle_refresh_all().await,
-            SyncCommand::RefreshSite { site_id } => self.handle_refresh_site(site_id).await,
+            SyncCommand::RefreshAll => {
+                self.handle_refresh_all().await;
+                self.spawn_shrink_memory();
+            }
+            SyncCommand::RefreshSite { site_id } => {
+                self.handle_refresh_site(site_id).await;
+                self.spawn_shrink_memory();
+            }
             SyncCommand::RefreshBoard {
                 board_id,
                 sprint_id,

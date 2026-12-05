@@ -318,8 +318,7 @@ impl TuiRuntime {
             self.ui.toasts.next_expiry(),
             self.ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
             self.dirty
-                .then(|| self.pacer.next_render_deadline(now))
-                .flatten(),
+                .then(|| self.pacer.next_render_deadline(now).unwrap_or(now)),
             self.next_spinner_at,
             now,
         );

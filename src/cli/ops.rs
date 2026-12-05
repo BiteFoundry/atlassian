@@ -162,10 +162,9 @@ pub(super) async fn dispatch_shared_command(
             max_output_chars,
         } => {
             let scoped = apply_site_override(cfg, site_override.as_deref())?;
-            let (_auth, client) = open_client(&scoped, false)?;
             Box::pin(crate::mcp::run_deferred(
                 scoped,
-                client,
+                |cfg| Ok(open_client(cfg, false)?.1),
                 crate::mcp::McpOptions {
                     read_only,
                     max_output_chars,
