@@ -10,7 +10,7 @@ use crate::{
 
 use super::super::{
     args::McpContext,
-    context::{format_error, resolve_mcp_client, resolve_mcp_single_site_id, OFFLINE_JQL_ERROR},
+    context::{format_error, resolve_mcp_single_site_id, OFFLINE_JQL_ERROR},
 };
 
 pub(in crate::mcp) async fn list_projects(ctx: &McpContext<'_>) -> Result<Value, String> {
@@ -30,8 +30,7 @@ pub(in crate::mcp) async fn list_projects(ctx: &McpContext<'_>) -> Result<Value,
         if !refresh && config.site_url.trim().is_empty() && config.sites.is_empty() {
             cached
         } else {
-            let (target_site, target_client) =
-                resolve_mcp_client(config, client, site_arg.as_deref())?;
+            let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
             let fetched = target_client.list_projects().await.map_err(format_error)?;
             let _ = storage.upsert_projects_for_site(&target_site, &fetched);
             let stored = storage
@@ -74,8 +73,7 @@ pub(in crate::mcp) async fn list_boards(ctx: &McpContext<'_>) -> Result<Value, S
         if !refresh && config.site_url.trim().is_empty() && config.sites.is_empty() {
             cached
         } else {
-            let (target_site, target_client) =
-                resolve_mcp_client(config, client, site_arg.as_deref())?;
+            let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
             let fetched = target_client
                 .list_boards(project.as_deref())
                 .await
@@ -120,7 +118,7 @@ pub(in crate::mcp) async fn list_sprints(ctx: &McpContext<'_>) -> Result<Value, 
             .map_err(format_error)?;
         slice_page(rows, offset, limit)
     } else {
-        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
         let fetched = target_client
             .list_board_sprints_page(board_id, limit, offset)
             .await
@@ -163,7 +161,7 @@ pub(in crate::mcp) async fn get_board_issues(ctx: &McpContext<'_>) -> Result<Val
             .map_err(format_error)?;
         slice_page(rows, offset, limit)
     } else {
-        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
         let fetched = target_client
             .list_board_issues_page(board_id, sprint_id, limit, offset)
             .await
@@ -256,7 +254,7 @@ pub(in crate::mcp) async fn search_jira_issues(ctx: &McpContext<'_>) -> Result<V
         }));
     }
 
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let effective_jql = if let Some(raw_jql) = jql {
         raw_jql
     } else if let Some(q) = query {
@@ -331,7 +329,7 @@ pub(in crate::mcp) async fn get_jira_issue(ctx: &McpContext<'_>) -> Result<Value
             "issue": format_issue(&detail),
         }));
     }
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let (mut fetched, meta) = match target_client.get_issue_with_meta(&key).await {
         Ok(res) => res,
         Err(err) => {

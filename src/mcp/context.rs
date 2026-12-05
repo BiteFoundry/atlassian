@@ -3,7 +3,7 @@
 //! Kept free of `super::*` imports so `catalog`, `args`, `jira`, `confluence`, `workspace`, and
 //! `mod` form a strict DAG with zero reverse edges.
 
-use std::path::Path;
+use std::{path::Path, sync::OnceLock};
 
 use serde_json::json;
 
@@ -71,6 +71,22 @@ impl McpOptions {
     }
 }
 
+/// The [`SiteClientPool`] of one MCP session: built from its config on the first call that
+/// targets another site, then reused (one TLS root store and `reqwest::Client`). A failed build
+/// is not cached, so the next call retries as before.
+#[derive(Default)]
+pub(super) struct SharedSitePool(pub(super) OnceLock<SiteClientPool>);
+
+impl SharedSitePool {
+    pub(super) fn get(&self, config: &AppConfig) -> Option<&SiteClientPool> {
+        if let Some(pool) = self.0.get() {
+            return Some(pool);
+        }
+        let pool = SiteClientPool::from_config(config).ok()?;
+        Some(self.0.get_or_init(|| pool))
+    }
+}
+
 /// Site scope of a tool call: Ok(None) means every site. See [AppConfig::resolve_site_scope].
 pub(super) fn resolve_mcp_site_id(
     config: &AppConfig,
@@ -103,6 +119,7 @@ pub(super) fn resolve_mcp_single_site_id(
 pub(super) fn resolve_mcp_client(
     config: &AppConfig,
     fallback_client: &AtlassianClient,
+    site_pool: &SharedSitePool,
     raw_site: Option<&str>,
 ) -> Result<(String, AtlassianClient), String> {
     let Some(trimmed) = raw_site.map(str::trim).filter(|s| !s.is_empty()) else {
@@ -127,7 +144,7 @@ pub(super) fn resolve_mcp_client(
             fallback_client.clone(),
         ));
     }
-    if let Ok(pool) = SiteClientPool::from_config(config) {
+    if let Some(pool) = site_pool.get(config) {
         if let Ok(c) = pool.client_for(&canonical) {
             return Ok((c.site_id().to_string(), c));
         }

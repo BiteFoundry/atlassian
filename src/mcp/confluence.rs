@@ -12,9 +12,7 @@ use crate::{
 
 use super::{
     args::McpContext,
-    context::{
-        format_error, refresh_mcp_page_cache, resolve_mcp_client, resolve_mcp_single_site_id,
-    },
+    context::{format_error, refresh_mcp_page_cache, resolve_mcp_single_site_id},
 };
 
 pub(super) async fn list_confluence_spaces(ctx: &McpContext<'_>) -> Result<Value, String> {
@@ -34,8 +32,7 @@ pub(super) async fn list_confluence_spaces(ctx: &McpContext<'_>) -> Result<Value
         if !refresh && config.site_url.trim().is_empty() && config.sites.is_empty() {
             cached
         } else {
-            let (target_site, target_client) =
-                resolve_mcp_client(config, client, site_arg.as_deref())?;
+            let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
             let fetched = target_client
                 .list_all_spaces()
                 .await
@@ -81,7 +78,7 @@ pub(super) async fn list_space_pages(ctx: &McpContext<'_>) -> Result<Value, Stri
             .map_err(format_error)?;
         slice_page(rows, offset, limit)
     } else {
-        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
         let mut fetched = target_client
             .list_space_root_pages_page(&space_key, limit, cursor.as_deref())
             .await
@@ -123,7 +120,7 @@ pub(super) async fn list_child_pages(ctx: &McpContext<'_>) -> Result<Value, Stri
             .map_err(format_error)?;
         slice_page(rows, offset, limit)
     } else {
-        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
         let mut fetched = target_client
             .list_child_pages_page(&page_id, limit, cursor.as_deref())
             .await
@@ -175,7 +172,7 @@ pub(super) async fn get_confluence_page(ctx: &McpContext<'_>) -> Result<Value, S
             },
         }));
     }
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let (mut fetched, meta) =
         match Box::pin(target_client.get_page_with_meta_in_cache(&page_id, &target_site, storage))
             .await
@@ -201,8 +198,6 @@ pub(super) async fn get_confluence_page(ctx: &McpContext<'_>) -> Result<Value, S
 }
 
 pub(super) async fn create_confluence_page(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
@@ -212,7 +207,7 @@ pub(super) async fn create_confluence_page(ctx: &McpContext<'_>) -> Result<Value
     let body_markdown = args.optional_text("body_markdown")?.unwrap_or_default();
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let req = OutgoingPage {
         space_id_or_key,
         parent_id,
@@ -231,8 +226,6 @@ pub(super) async fn create_confluence_page(ctx: &McpContext<'_>) -> Result<Value
 }
 
 pub(super) async fn update_confluence_page(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
@@ -251,7 +244,7 @@ pub(super) async fn update_confluence_page(ctx: &McpContext<'_>) -> Result<Value
     let version_message = args.optional_str("version_message")?;
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     if args.optional_bool("dry_run")?.unwrap_or(false) {
         let preview = Box::pin(target_client.preview_page_edit(
             &page_id,
@@ -279,14 +272,12 @@ pub(super) async fn update_confluence_page(ctx: &McpContext<'_>) -> Result<Value
 }
 
 pub(super) async fn add_confluence_comment(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let page_id = args.required_str("page_id")?;
     let body_markdown = args.required_text("body_markdown")?;
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let comment = target_client
         .add_page_comment(&page_id, &body_markdown)
         .await
@@ -306,7 +297,6 @@ pub(super) async fn add_confluence_comment(ctx: &McpContext<'_>) -> Result<Value
 
 pub(super) async fn search_confluence_pages(ctx: &McpContext<'_>) -> Result<Value, String> {
     let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
@@ -317,7 +307,7 @@ pub(super) async fn search_confluence_pages(ctx: &McpContext<'_>) -> Result<Valu
     let limit = clamp_limit(args.optional_usize("limit")?.unwrap_or(30));
 
     if remote || cql.is_some() {
-        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
         let effective_cql = match cql {
             Some(raw) => raw,
             None => {
@@ -363,14 +353,12 @@ pub(super) async fn search_confluence_pages(ctx: &McpContext<'_>) -> Result<Valu
 }
 
 pub(super) async fn upload_confluence_attachment(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let page_id = args.required_str("page_id")?;
     let path = args.required_str("path")?;
-    let (site, client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (site, client) = ctx.resolve_client(site_arg.as_deref())?;
     let attachments = client
         .upload_page_attachment(&page_id, Path::new(&path))
         .await
@@ -390,15 +378,13 @@ pub(super) async fn upload_confluence_attachment(ctx: &McpContext<'_>) -> Result
 }
 
 pub(super) async fn move_confluence_page(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let page_id = args.required_str("page_id")?;
     let parent_id = args.required_str("parent_id")?;
     let version = args.page_version()?;
-    let (site, client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (site, client) = ctx.resolve_client(site_arg.as_deref())?;
     let page = client
         .move_page(&page_id, &parent_id, version)
         .await
@@ -408,14 +394,12 @@ pub(super) async fn move_confluence_page(ctx: &McpContext<'_>) -> Result<Value, 
 }
 
 pub(super) async fn add_confluence_labels(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let page_id = args.required_str("page_id")?;
     let labels = args.required_str_array("labels")?;
-    let (site, client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (site, client) = ctx.resolve_client(site_arg.as_deref())?;
     let added = client
         .add_page_labels(&page_id, &labels)
         .await
@@ -425,14 +409,12 @@ pub(super) async fn add_confluence_labels(ctx: &McpContext<'_>) -> Result<Value,
 }
 
 pub(super) async fn remove_confluence_label(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let page_id = args.required_str("page_id")?;
     let label = args.required_str("label")?;
-    let (site, client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (site, client) = ctx.resolve_client(site_arg.as_deref())?;
     client
         .remove_page_label(&page_id, &label)
         .await
@@ -442,13 +424,11 @@ pub(super) async fn remove_confluence_label(ctx: &McpContext<'_>) -> Result<Valu
 }
 
 pub(super) async fn delete_confluence_page(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let page_id = args.required_str("page_id")?;
-    let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     target_client
         .delete_page(&page_id)
         .await

@@ -20,16 +20,27 @@ use crate::{
 
 use super::{
     catalog::tool_defs,
-    context::{BodyInputs, ASSIGNEE_REQUIRED},
+    context::{resolve_mcp_client, BodyInputs, SharedSitePool, ASSIGNEE_REQUIRED},
 };
 
 pub(super) struct McpContext<'a> {
     pub(super) config: &'a AppConfig,
     pub(super) client: &'a AtlassianClient,
     pub(super) storage: &'a Storage,
+    pub(super) site_pool: &'a SharedSitePool,
     pub(super) args: Args<'a>,
     pub(super) site_arg: Option<String>,
     pub(super) scoped_site: Option<String>,
+}
+
+impl McpContext<'_> {
+    /// [`resolve_mcp_client`] through this session's shared site pool.
+    pub(super) fn resolve_client(
+        &self,
+        raw_site: Option<&str>,
+    ) -> Result<(String, AtlassianClient), String> {
+        resolve_mcp_client(self.config, self.client, self.site_pool, raw_site)
+    }
 }
 
 fn err_msg(err: McpError) -> String {

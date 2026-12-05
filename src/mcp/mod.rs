@@ -49,7 +49,7 @@ use args::{Args, McpContext};
 use catalog::tool_defs;
 pub use catalog::{tool_catalog, tool_catalog_for};
 pub(crate) use context::{normalize_abs_path, MAX_MCP_OUTPUT_CHARS};
-use context::{resolve_mcp_site_id, SERVER_NAME};
+use context::{resolve_mcp_site_id, SharedSitePool, SERVER_NAME};
 pub use context::{McpOptions, READ_ONLY_TOOLS};
 
 /// Tools that change Atlassian data; they need one named site, never "all".
@@ -130,6 +130,7 @@ struct AtlassianMcpHandler {
     storage: StorageBackend,
     bootstrap_pending: AtomicBool,
     tools: Vec<McpToolDef>,
+    site_pool: SharedSitePool,
 }
 
 impl AtlassianMcpHandler {
@@ -145,6 +146,7 @@ impl AtlassianMcpHandler {
             storage,
             bootstrap_pending: AtomicBool::new(bootstrap_pending),
             tools: tool_defs(),
+            site_pool: SharedSitePool::default(),
         }
     }
 }
@@ -185,6 +187,7 @@ impl McpHandler for AtlassianMcpHandler {
                         &self.config,
                         &self.client,
                         &storage,
+                        &self.site_pool,
                         name,
                         &arguments,
                     ))
@@ -369,6 +372,7 @@ async fn call_tool(
     config: &AppConfig,
     client: &AtlassianClient,
     storage: &Storage,
+    site_pool: &SharedSitePool,
     name: &str,
     arguments: &Value,
 ) -> Result<Value, String> {
@@ -383,6 +387,7 @@ async fn call_tool(
         config,
         client,
         storage,
+        site_pool,
         args,
         site_arg,
         scoped_site,

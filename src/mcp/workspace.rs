@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 
 use crate::{
-    atlassian::SiteClientPool,
     img_preview,
     models::FederatedSearchHit,
     serve::{
@@ -17,7 +16,7 @@ use crate::{
 
 use super::{
     args::McpContext,
-    context::{format_error, normalize_abs_path, resolve_mcp_client},
+    context::{format_error, normalize_abs_path},
 };
 
 pub(super) async fn list_sites(ctx: &McpContext<'_>) -> Result<Value, String> {
@@ -75,10 +74,8 @@ pub(super) async fn list_sites(ctx: &McpContext<'_>) -> Result<Value, String> {
 }
 
 pub(super) async fn get_myself(ctx: &McpContext<'_>) -> Result<Value, String> {
-    let config = ctx.config;
-    let client = ctx.client;
     let site_arg = &ctx.site_arg;
-    let (site_id, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (site_id, target_client) = ctx.resolve_client(site_arg.as_deref())?;
     let me = target_client.get_myself().await.map_err(format_error)?;
     target_client.set_cached_me(me.clone());
     Ok(json!({ "site_id": site_id, "user": me }))
@@ -86,7 +83,6 @@ pub(super) async fn get_myself(ctx: &McpContext<'_>) -> Result<Value, String> {
 
 pub(super) async fn search_all(ctx: &McpContext<'_>) -> Result<Value, String> {
     let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
@@ -121,7 +117,7 @@ pub(super) async fn search_all(ctx: &McpContext<'_>) -> Result<Value, String> {
             })
             .collect()
     } else {
-        let (target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+        let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
         let target_name = config
             .find_effective_site(&target_site)
             .map(|s| s.display_name().to_string());
@@ -190,13 +186,12 @@ pub(super) async fn search_all(ctx: &McpContext<'_>) -> Result<Value, String> {
 
 pub(super) async fn sync_workspace(ctx: &McpContext<'_>) -> Result<Value, String> {
     let config = ctx.config;
-    let client = ctx.client;
     let storage = ctx.storage;
     let scoped_site = &ctx.scoped_site;
     // No site (and no --site) or "site=all": every enabled site; a named site: that one.
     if scoped_site.is_none() {
-        if let Ok(pool) = SiteClientPool::from_config(config) {
-            let targets = sync::sync_targets(&pool);
+        if let Some(pool) = ctx.site_pool.get(config) {
+            let targets = sync::sync_targets(pool);
             if targets.len() > 1 {
                 let mut breakers = sync::CircuitBreakerMap::new();
                 let outcome = Box::pin(sync::run_multi_site_sync(
@@ -223,7 +218,7 @@ pub(super) async fn sync_workspace(ctx: &McpContext<'_>) -> Result<Value, String
             }
         }
     }
-    let (target_site, target_client) = resolve_mcp_client(config, client, scoped_site.as_deref())?;
+    let (target_site, target_client) = ctx.resolve_client(scoped_site.as_deref())?;
     let summary = Box::pin(sync::bootstrap_workspace_for_site(
         &target_site,
         &target_client,
@@ -242,7 +237,6 @@ pub(super) async fn sync_workspace(ctx: &McpContext<'_>) -> Result<Value, String
 
 pub(super) async fn download_attachment(ctx: &McpContext<'_>) -> Result<Value, String> {
     let config = ctx.config;
-    let client = ctx.client;
     let args = &ctx.args;
     let site_arg = &ctx.site_arg;
     let issue_key = args.optional_str("issue_key")?;
@@ -250,7 +244,7 @@ pub(super) async fn download_attachment(ctx: &McpContext<'_>) -> Result<Value, S
     let attachment_id = args.optional_str("attachment_id")?;
     let dest_dir_opt = args.optional_str("dest_dir")?;
 
-    let (_target_site, target_client) = resolve_mcp_client(config, client, site_arg.as_deref())?;
+    let (_target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
 
     let (owner_label, attachments) = if let Some(key) = issue_key {
         let atts = target_client
