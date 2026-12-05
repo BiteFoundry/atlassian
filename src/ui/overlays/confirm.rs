@@ -252,8 +252,21 @@ mod tests {
             .draw(|frame| std_dialog.draw(frame, frame.area(), &app, &ui, &mut hitmap))
             .unwrap();
         let std_text = buffer_text(&terminal);
-        assert!(std_text.contains("[Enter/y] Confirm"), "text:\n{std_text}");
-        assert!(std_text.contains("[Esc/n] Cancel"), "text:\n{std_text}");
+        // Tonal themes draw bare keycap chips; non-tonal themes keep bracketed keycaps.
+        let tonal = ui.theme.supports_tonal_surfaces();
+        let cap = |k: &str| {
+            if tonal {
+                k.to_string()
+            } else {
+                format!("[{k}]")
+            }
+        };
+        let cancel = format!("{} Cancel", cap("Esc/n"));
+        assert!(
+            std_text.contains(&format!("{} Confirm", cap("Enter/y"))),
+            "text:\n{std_text}"
+        );
+        assert!(std_text.contains(&cancel), "text:\n{std_text}");
         assert!(hitmap
             .region_of(HitTarget::Button(ButtonId::ConfirmOk))
             .is_some());
@@ -284,10 +297,10 @@ mod tests {
             "text:\n{dest_text}"
         );
         assert!(
-            dest_text.contains("[Shift+Y] Confirm"),
+            dest_text.contains(&format!("{} Confirm", cap("Shift+Y"))),
             "text:\n{dest_text}"
         );
-        assert!(dest_text.contains("[Esc/n] Cancel"), "text:\n{dest_text}");
+        assert!(dest_text.contains(&cancel), "text:\n{dest_text}");
         assert!(hitmap2
             .region_of(HitTarget::Button(ButtonId::ConfirmOk))
             .is_some());
