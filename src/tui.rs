@@ -154,7 +154,7 @@ fn draw_frame(
             },
             |idx, graphic| {
                 if let Some(Some(p)) = inline_payloads.get(idx) {
-                    Some(Cow::Borrowed(p.as_str()))
+                    Some(Cow::Borrowed(&**p))
                 } else {
                     resolve_pixel_payload(&graphic.cache_key, app)
                 }

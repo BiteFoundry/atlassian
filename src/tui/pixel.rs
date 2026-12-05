@@ -78,8 +78,8 @@ pub(super) fn resolve_pixel_payload<'a>(
     }
     if let Some((sx, sy, vw, vh)) = parsed.crop {
         rendered
-            .viewport_pixel_payload(sx, sy, vw, vh)
-            .map(|(p, _, _)| Cow::Owned(p))
+            .viewport_pixel_payload_cow(sx, sy, vw, vh)
+            .map(|(p, _, _)| p)
             .or_else(|| {
                 if rendered.cols <= vw && rendered.rows <= vh {
                     rendered.pixel_payload.as_deref().map(Cow::Borrowed)
@@ -96,7 +96,7 @@ pub(super) fn build_desired_pixels(
     frame_area: Rect,
     app: &AppState,
     ui: &mut UiState,
-) -> (Vec<ActivePixelGraphic>, Vec<Option<String>>) {
+) -> (Vec<ActivePixelGraphic>, Vec<Option<Arc<str>>>) {
     let pending_list: Vec<PendingPixelGraphic> = if !ui.pending_pixel_graphics.is_empty() {
         std::mem::take(&mut ui.pending_pixel_graphics)
     } else if let Some(pg) = current_pending_pixel_graphic(frame_area, app, ui) {
@@ -132,7 +132,7 @@ pub(super) fn build_desired_pixels(
             (
                 raw_c.min(clamped.width),
                 raw_r.min(clamped.height),
-                r.pixel_payload.as_ref().map_or(0, String::len),
+                r.pixel_payload.as_deref().map_or(0, str::len),
             )
         };
         if cols == 0 || rows == 0 {
