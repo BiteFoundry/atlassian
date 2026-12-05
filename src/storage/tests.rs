@@ -1008,3 +1008,15 @@ fn test_v1_to_v2_lossless_migration_on_file_db() {
     let reopened = Storage::open(&db_path).unwrap();
     assert_eq!(reopened.cache_counts().unwrap(), counts);
 }
+
+#[test]
+fn shrink_memory_runs_on_file_and_memory_dbs() {
+    let dir = tempdir().unwrap();
+    let storage = Storage::open(&dir.path().join("cache.db")).unwrap();
+    storage
+        .upsert_projects_for_site(DEFAULT_SITE_ID, &[make_project("ENG", "Engineering")])
+        .unwrap();
+    storage.shrink_memory().unwrap();
+    assert_eq!(storage.cache_counts().unwrap().projects, 1);
+    Storage::open_in_memory().unwrap().shrink_memory().unwrap();
+}

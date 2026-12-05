@@ -27,7 +27,7 @@ use crate::{
     atlassian::{AtlassianClient, SiteClientPool},
     auth::AuthManager,
     config::{AppConfig, DraftStore, Persona},
-    img_preview::{DecodedImageCache, RenderedTerminalImage},
+    img_preview::DecodedImageCache,
     models::{
         BoardSummary, CrossRefTarget, IssueDetail, IssueSummary, OpenItemTarget, PageDetail,
         PageSummary, ProjectSummary, SavedFilter, SiteScope, SpaceSummary, SprintSummary,
@@ -137,9 +137,9 @@ pub struct AppState {
     /// Cross-App navigation stack (`Jira <-> Confluence`).
     pub nav_history: Vec<NavEntry>,
 
-    /// Decoded image cache (`"{att_id}:{cols}x{rows}[:{protocol}]"` -> `RenderedTerminalImage`).
+    /// Decoded image cache for inline images and halfblock/pixel previews
+    /// (`"{att_id}:{cols}x{rows}[:{protocol}]"` -> `RenderedTerminalImage`).
     pub image_cache: DecodedImageCache,
-    pub pixel_image_cache: HashMap<String, RenderedTerminalImage>,
 
     /// Lazy localhost Axum server for viewing HTML documents in the default browser (`0 MB` idle).
     pub html_server: bitefoundry_html::NativeHtmlServer,
@@ -256,7 +256,6 @@ impl AppState {
             cache_counts: CacheCounts::default(),
             nav_history: Vec::new(),
             image_cache: DecodedImageCache::new(),
-            pixel_image_cache: HashMap::new(),
             html_server: bitefoundry_html::NativeHtmlServer::new(),
             last_served_html_url: None,
             drafts,

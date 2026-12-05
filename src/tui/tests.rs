@@ -163,7 +163,7 @@ async fn pixel_runtime_tracks_pending_overlay_and_syncs_eviction() {
             cache_key: cache_key.clone(),
             att_id: "att-9".into(),
             raw_bytes: Some(Arc::from(vec![1u8, 2, 3, 4])),
-            rendered: Ok(make_stub_rendered_image(
+            rendered: Some(Ok(make_stub_rendered_image(
                 640,
                 360,
                 40,
@@ -171,7 +171,7 @@ async fn pixel_runtime_tracks_pending_overlay_and_syncs_eviction() {
                 TerminalImageProtocol::Kitty,
                 Vec::new(),
                 Some("\x1b_Gf=100,a=T,q=2,i=4242,c=40,r=12,C=1,m=0;AA==\x1b\\".into()),
-            )),
+            ))),
         },
     );
 
@@ -183,6 +183,103 @@ async fn pixel_runtime_tracks_pending_overlay_and_syncs_eviction() {
 
     ui.pop_overlay();
     assert!(current_pending_pixel_graphic(area, &app, &ui).is_none());
+
+    // A theme switch drops theme-baked decoded pixels but keeps raw bytes for re-decode.
+    let dir = tempfile::tempdir().unwrap();
+    app.config_path_override = Some(dir.path().join("config.toml"));
+    assert!(app.image_cache.contains_key(&cache_key));
+    action::apply_settings_command(
+        crate::ui::overlays::settings::SettingsCommand::CycleColorTheme,
+        &mut app,
+        &mut ui,
+    );
+    assert!(!app.image_cache.contains_key(&cache_key));
+    assert!(rt.raw_cache.contains_key("att-9"));
+
+    let _ = app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+#[tokio::test]
+async fn pixel_html_sniff_completion_clears_in_flight_without_error() {
+    let (mut app, mut ui) = make_test_app_and_ui();
+    let mut rt = PixelPreviewRuntime::new();
+    let att = AttachmentItem {
+        id: "att-h".into(),
+        filename: "page.png".into(),
+        mime_type: "image/png".into(),
+        ..Default::default()
+    };
+    let ov = ImagePreviewOverlay::from_attachments("ATL-9", &[att], None).unwrap();
+    ui.push_overlay(Overlay::ImagePreview(ov));
+    rt.in_flight.insert("k".into());
+
+    rt.handle_pixel_msg(
+        &mut app,
+        &mut ui,
+        PixelDecodeMsg {
+            cache_key: "k".into(),
+            att_id: "att-h".into(),
+            raw_bytes: None,
+            rendered: None,
+        },
+    );
+
+    assert!(
+        !rt.in_flight.contains("k"),
+        "a later reopen must fetch again"
+    );
+    assert!(matches!(ui.overlays.last(), Some(Overlay::ImagePreview(ov)) if ov.error.is_none()));
+    assert!(app.image_cache.is_empty());
+    let _ = app.sync_ctrl.request(SyncCommand::Shutdown);
+}
+
+fn hover_move_dirty(
+    col: u16,
+    row: u16,
+    app: &mut AppState,
+    ui: &mut UiState,
+    rt: &mut PixelPreviewRuntime,
+) -> bool {
+    let mut dirty = false;
+    let moved = CrosstermEvent::Mouse(MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: col,
+        row,
+        modifiers: KeyModifiers::NONE,
+    });
+    handle_terminal_event(moved, app, ui, rt, &mut dirty);
+    dirty
+}
+
+#[tokio::test]
+async fn hover_redraws_only_when_divider_or_detail_body_hover_changes() {
+    use crate::ui::hitmap::{DividerId, HitTarget};
+
+    let (mut app, mut ui) = make_test_app_and_ui();
+    let mut rt = PixelPreviewRuntime::new();
+    ui.active_tab = ui::app::WorkspaceTab::Issues;
+    ui.issue_ui.detail_max_scroll = 5;
+    ui.hitmap.add(
+        Rect::new(38, 2, 2, 20),
+        HitTarget::PaneDivider(DividerId::RightDrawer),
+    );
+    ui.hitmap
+        .add(Rect::new(40, 2, 40, 20), HitTarget::DetailPane);
+    // Scrollable body below the 2-row inspector header.
+    ui.detail_body_rect = Rect::new(40, 4, 40, 18);
+
+    let mut moved = |col, row| hover_move_dirty(col, row, &mut app, &mut ui, &mut rt);
+    assert!(!moved(10, 10), "hovering plain space draws nothing new");
+    assert!(moved(50, 10), "entering the body reveals the scrollbar");
+    assert!(!moved(60, 12), "moving inside the body changes nothing");
+    assert!(moved(50, 3), "the header row is outside the body");
+    assert!(!moved(51, 2), "moving inside the header changes nothing");
+    assert!(moved(38, 10), "entering a divider highlights it");
+    assert!(
+        !moved(39, 11),
+        "moving along the same divider changes nothing"
+    );
+    assert!(moved(10, 10), "leaving the divider clears its highlight");
 
     let _ = app.sync_ctrl.request(SyncCommand::Shutdown);
 }

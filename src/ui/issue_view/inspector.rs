@@ -94,6 +94,7 @@ pub fn draw_issue_inspector_pane(
     if inner.width == 0 || inner.height == 0 {
         return;
     }
+    ui.detail_body_rect = inner;
 
     let Some(detail) = &app.active_issue else {
         if ui.active_tab == WorkspaceTab::Board {

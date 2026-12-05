@@ -83,6 +83,11 @@ impl Storage {
         db::open_memory()
     }
 
+    /// Releases SQLite page-cache memory (`PRAGMA optimize` + `shrink_memory`).
+    pub fn shrink_memory(&self) -> Result<()> {
+        self.pool.shrink_memory()
+    }
+
     pub fn path(&self) -> Option<&Path> {
         (!self.pool.is_in_memory()).then(|| self.pool.path())
     }

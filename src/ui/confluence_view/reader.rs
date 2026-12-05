@@ -91,6 +91,7 @@ pub(super) fn draw_wiki_reader(frame: &mut Frame, area: Rect, app: &AppState, ui
     if inner.width == 0 || inner.height == 0 {
         return;
     }
+    ui.detail_body_rect = inner;
 
     let Some(page) = &app.active_page else {
         ui.confluence_ui.reader_max_scroll = 0;

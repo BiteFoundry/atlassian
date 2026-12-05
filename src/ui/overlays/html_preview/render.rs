@@ -291,6 +291,9 @@ impl HtmlPreviewOverlay {
                     bg_rgb,
                     render_caps,
                 ) {
+                    // A resize or protocol switch leaves entries of the old size unreachable.
+                    self.graphic_cache
+                        .retain(|&(_, w, p), _| w == avail_w && p == proto);
                     self.graphic_cache
                         .insert(cache_key, (Arc::clone(&g.image_bytes), rendered_img));
                 }
