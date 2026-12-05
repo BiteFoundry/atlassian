@@ -92,8 +92,8 @@ mod tests {
         ]));
         assert!(needs_multi_thread_runtime(["atlassian", "serve"]));
         assert!(needs_multi_thread_runtime(["atlassian", "api"]));
-        assert!(needs_multi_thread_runtime(["atlassian", "mcp"]));
-        assert!(needs_multi_thread_runtime(["atlassian", "mcp-server"]));
+        assert!(!needs_multi_thread_runtime(["atlassian", "mcp"]));
+        assert!(!needs_multi_thread_runtime(["atlassian", "mcp-server"]));
         assert!(needs_multi_thread_runtime(["atlassian", "daemon", "run"]));
 
         for sub in ["status", "stop", "start", "restart"] {

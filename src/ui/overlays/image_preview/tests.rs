@@ -91,7 +91,7 @@ fn make_stub_rendered_image(
     rendered.format_label = "PNG".into();
     rendered.protocol = protocol;
     rendered.lines = lines;
-    rendered.pixel_payload = pixel_payload;
+    rendered.pixel_payload = pixel_payload.map(Into::into);
     rendered
 }
 
