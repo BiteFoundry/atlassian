@@ -790,3 +790,320 @@ async fn remote_search_all_overlaps_jira_and_confluence_and_cached_comment_avoid
     api_srv.abort();
     up_srv.abort();
 }
+
+#[tokio::test]
+async fn http_mcp_requires_auth_is_read_only_by_default_and_omits_host_file_tools() {
+    const HOST_FILE_TOOLS: [&str; 3] = [
+        "download_attachment",
+        "upload_jira_attachment",
+        "upload_confluence_attachment",
+    ];
+    async fn rpc(
+        base: &str,
+        token: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> (StatusCode, Value) {
+        let mut req = reqwest::Client::new()
+            .post(format!("{base}/mcp"))
+            .header("Accept", "application/json, text/event-stream")
+            .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }));
+        if let Some(token) = token {
+            req = req.bearer_auth(token);
+        }
+        let res = req.send().await.unwrap();
+        let status = res.status();
+        (status, res.json().await.unwrap_or(Value::Null))
+    }
+    async fn tool_names(base: &str) -> Vec<String> {
+        let (status, body) = rpc(base, Some("secret"), "tools/list", json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["result"]["tools"]
+            .as_array()
+            .unwrap_or_else(|| panic!("tools/list: {body}"))
+            .iter()
+            .filter_map(|tool| tool["name"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    let (base, _storage) = spawn_test_server(Some("secret".into())).await;
+    let (status, _) = rpc(&base, None, "tools/list", json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, init) = rpc(
+        &base,
+        Some("secret"),
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "serve-test", "version": "0" }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{init}");
+    assert_eq!(init["result"]["serverInfo"]["name"], "atlassian", "{init}");
+
+    let read_only = tool_names(&base).await;
+    assert!(
+        read_only.iter().any(|name| name == "list_sites"),
+        "{read_only:?}"
+    );
+    assert!(
+        !read_only.iter().any(|name| name == "update_jira_issue"),
+        "{read_only:?}"
+    );
+    let (_, blocked) = rpc(
+        &base,
+        Some("secret"),
+        "tools/call",
+        json!({ "name": "update_jira_issue", "arguments": { "key": "ENG-1", "summary": "x" } }),
+    )
+    .await;
+    assert_eq!(blocked["result"]["isError"], true, "{blocked}");
+
+    let (write_base, _storage) = spawn_test_server_with(ServeOptions {
+        token: Some("secret".into()),
+        mcp_allow_write: true,
+        ..ServeOptions::default()
+    })
+    .await;
+    let writable = tool_names(&write_base).await;
+    assert!(
+        writable.iter().any(|name| name == "update_jira_issue"),
+        "{writable:?}"
+    );
+    for name in HOST_FILE_TOOLS {
+        assert!(
+            !read_only
+                .iter()
+                .chain(&writable)
+                .any(|listed| listed == name),
+            "{name} must stay stdio-only"
+        );
+        let (_, call) = rpc(
+            &write_base,
+            Some("secret"),
+            "tools/call",
+            json!({ "name": name, "arguments": {} }),
+        )
+        .await;
+        assert!(
+            call["error"].is_object(),
+            "{name} must be unknown over HTTP: {call}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn jira_stale_expected_updated_writes_nothing_over_http_and_mcp() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const UPDATED: &str = "2026-12-01T10:00:00.000+0000";
+    let puts = Arc::new(AtomicUsize::new(0));
+    let put_hits = puts.clone();
+    let upstream = Router::new().route(
+        "/rest/api/3/issue/ENG-7",
+        get(|| async {
+            Json(json!({
+                "id": "10007",
+                "key": "ENG-7",
+                "fields": {
+                    "summary": "Old",
+                    "updated": UPDATED,
+                    "status": { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } },
+                    "issuetype": { "id": "1", "name": "Task", "subtask": false },
+                    "project": { "key": "ENG" }
+                }
+            }))
+        })
+        .put(move || {
+            let puts = put_hits.clone();
+            async move {
+                puts.fetch_add(1, Ordering::SeqCst);
+                StatusCode::NO_CONTENT
+            }
+        }),
+    );
+    let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let up_base = format!("http://{}", up_listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(up_listener, upstream).await;
+    });
+
+    let cfg = AppConfig {
+        site_url: up_base.clone(),
+        deployment: DeploymentKind::Cloud,
+        ..AppConfig::default()
+    };
+    let auth = AuthManager::with_credentials(
+        "serve-preflight",
+        crate::auth::StoredCredentials::ApiToken {
+            site_url: up_base,
+            email: "alice@example.com".into(),
+            api_token: "tok".into(),
+            deployment: DeploymentKind::Cloud,
+        },
+    );
+    let client = AtlassianClient::new(cfg.clone(), auth).unwrap();
+    let router = build_router(
+        cfg,
+        client,
+        Storage::open_in_memory().unwrap(),
+        ServeOptions {
+            mcp_allow_write: true,
+            ..ServeOptions::default()
+        },
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    let http = reqwest::Client::new();
+    let stale = json!({ "summary": "New", "expected_updated": "2026-11-30T09:00:00.000+0000" });
+    let res = http
+        .patch(format!("{base}/issues/ENG-7"))
+        .json(&stale)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+
+    let mut arguments = stale.clone();
+    arguments["key"] = json!("ENG-7");
+    let call: Value = http
+        .post(format!("{base}/mcp"))
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": "update_jira_issue", "arguments": arguments }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(call["result"]["isError"], true, "{call}");
+    assert!(
+        call.to_string().contains("changed since it was read"),
+        "{call}"
+    );
+    assert_eq!(
+        puts.load(Ordering::SeqCst),
+        0,
+        "a stale expected_updated must not write"
+    );
+
+    let res = http
+        .patch(format!("{base}/issues/ENG-7"))
+        .json(&json!({ "summary": "New", "expected_updated": UPDATED }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(puts.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn http_page_dry_run_previews_section_replacement_without_writing() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let puts = Arc::new(AtomicUsize::new(0));
+    let put_hits = puts.clone();
+    let adf = json!({ "type": "doc", "version": 1, "content": [
+        { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "Status" }] },
+        { "type": "paragraph", "content": [{ "type": "text", "text": "old" }] }
+    ]})
+    .to_string();
+    let empty = || async { Json(json!({ "results": [] })) };
+    let upstream = Router::new()
+        .route(
+            "/wiki/api/v2/pages/200",
+            get(move || {
+                let adf = adf.clone();
+                async move {
+                    Json(json!({
+                        "id": "200",
+                        "spaceId": "999",
+                        "title": "Spec",
+                        "status": "current",
+                        "version": { "number": 3, "createdAt": "2026-11-15T12:00:00Z" },
+                        "_links": { "webui": "/spaces/ENG/pages/200/Spec" },
+                        "body": { "atlas_doc_format": { "value": adf } }
+                    }))
+                }
+            })
+            .put(move || {
+                let puts = put_hits.clone();
+                async move {
+                    puts.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({ "id": "200" }))
+                }
+            }),
+        )
+        .route("/wiki/api/v2/pages/200/labels", get(empty))
+        .route("/wiki/api/v2/pages/200/attachments", get(empty))
+        .route("/wiki/api/v2/pages/200/footer-comments", get(empty));
+    let up_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let up_base = format!("http://{}", up_listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(up_listener, upstream).await;
+    });
+
+    let cfg = AppConfig {
+        site_url: up_base.clone(),
+        confluence_url: format!("{up_base}/wiki"),
+        deployment: DeploymentKind::Cloud,
+        ..AppConfig::default()
+    };
+    let auth = AuthManager::with_credentials(
+        "serve-page-dry-run",
+        crate::auth::StoredCredentials::ApiToken {
+            site_url: up_base,
+            email: "alice@example.com".into(),
+            api_token: "tok".into(),
+            deployment: DeploymentKind::Cloud,
+        },
+    );
+    let client = AtlassianClient::new(cfg.clone(), auth).unwrap();
+    let storage = Storage::open_in_memory().unwrap();
+    let router = build_router(cfg, client, storage.clone(), ServeOptions::default());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    let res = reqwest::Client::new()
+        .put(format!("{base}/pages/200"))
+        .json(&json!({
+            "replace_section": { "heading": "Status", "markdown": "new" },
+            "prev_version": 3,
+            "dry_run": true
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = res.status();
+    let body: Value = res.json().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["dry_run"], true, "{body}");
+    assert!(
+        body["preview"].to_string().contains(r#""text":"new""#),
+        "{body}"
+    );
+    assert_eq!(
+        puts.load(Ordering::SeqCst),
+        0,
+        "dry_run must not PUT the page"
+    );
+    assert_eq!(
+        storage.cache_counts().unwrap().pages,
+        0,
+        "dry_run must not cache the page"
+    );
+}

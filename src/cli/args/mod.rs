@@ -11,7 +11,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::{atlassian::body::TextReplacement, config::DeploymentKind};
 
-use super::format::read_body_arg;
+use bitefoundry_runtime::cli::read_text_input;
 
 pub use jira::{JiraSubcommand, JiraWorkflow};
 pub use shared::{DaemonCommand, SharedCommand, SiteAddArgs, SitesCommand};
@@ -87,7 +87,7 @@ pub struct EditBodyArgs {
         conflicts_with = "body_file"
     )]
     pub(super) body: Option<String>,
-    /// Replace the entire body from a Markdown file
+    /// Replace the entire body from a Markdown file (`-` reads stdin)
     #[arg(long = "body-file")]
     pub(super) body_file: Option<PathBuf>,
     /// Append Markdown while preserving the existing body
@@ -97,7 +97,7 @@ pub struct EditBodyArgs {
         conflicts_with_all = ["body", "body_file", "append_file"]
     )]
     pub(super) append: Option<String>,
-    /// Append a Markdown file while preserving the existing body
+    /// Append a Markdown file while preserving the existing body (`-` reads stdin)
     #[arg(long = "append-file", conflicts_with_all = ["body", "body_file"])]
     pub(super) append_file: Option<PathBuf>,
     /// Replace one unique text occurrence in place
@@ -127,12 +127,21 @@ pub struct PageBodyArgs {
         conflicts_with_all = ["body", "body_file", "append", "append_file", "replace"]
     )]
     pub(super) replace_section: Option<Vec<String>>,
+    /// Like --replace-section, reading the section Markdown from FILE (`-` reads stdin)
+    #[arg(
+        long = "replace-section-file",
+        num_args = 2,
+        value_names = ["HEADING", "FILE"],
+        allow_hyphen_values = true,
+        conflicts_with_all = ["body", "body_file", "append", "append_file", "replace", "replace_section"]
+    )]
+    pub(super) replace_section_file: Option<Vec<String>>,
 }
 
 impl EditBodyArgs {
     pub(super) fn read(self) -> Result<(Option<String>, Option<String>, Option<TextReplacement>)> {
-        let full = read_body_arg(self.body.as_deref(), self.body_file.as_deref())?;
-        let append = read_body_arg(self.append.as_deref(), self.append_file.as_deref())?;
+        let full = read_text_input(self.body.as_deref(), self.body_file.as_deref())?;
+        let append = read_text_input(self.append.as_deref(), self.append_file.as_deref())?;
         let replacement = self.replace.map(|values| {
             let mut values = values.into_iter();
             TextReplacement {

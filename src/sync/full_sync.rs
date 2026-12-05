@@ -26,6 +26,8 @@ pub(super) struct FullSyncOutcome {
     pub(super) skipped_steps: usize,
     pub(super) first_error: Option<anyhow::Error>,
     pub(super) first_error_kind: Option<SyncErrorKind>,
+    /// Errors of the steps that failed while others succeeded; empty when nothing succeeded.
+    pub(super) warnings: Vec<String>,
 }
 
 pub(super) async fn run_db<F, T>(storage: &Storage, f: F) -> Result<T>
@@ -59,10 +61,12 @@ struct FullSyncAccumulator {
     skipped_steps: usize,
     first_error: Option<anyhow::Error>,
     first_error_kind: Option<SyncErrorKind>,
+    errors: Vec<String>,
 }
 
 impl FullSyncAccumulator {
     fn record_err(&mut self, err: anyhow::Error, kind: SyncErrorKind) {
+        self.errors.push(format!("{err:#}"));
         if self.first_error.is_none() {
             self.first_error = Some(err);
             self.first_error_kind = Some(kind);
@@ -213,6 +217,11 @@ impl FullSyncAccumulator {
             skipped_steps: self.skipped_steps,
             first_error: self.first_error,
             first_error_kind: self.first_error_kind,
+            warnings: if self.succeeded_steps > 0 {
+                self.errors
+            } else {
+                Vec::new()
+            },
         }
     }
 }

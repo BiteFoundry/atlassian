@@ -278,12 +278,27 @@ pub(super) async fn update_page(
         body.body_markdown.as_deref(),
         body.append_markdown.as_deref(),
         body.replace_text.as_ref(),
-        None,
+        body.replace_section.as_ref(),
     )
     .map_err(|err| map_anyhow_error(err.into()))?;
     let (target_site, client) =
         resolve_write_client(&state, query.site.as_deref().or(body.site.as_deref()))?;
 
+    if body.dry_run {
+        let preview = client
+            .preview_page_edit(
+                id,
+                body.title,
+                edit,
+                Some(body.prev_version),
+                body.version_message,
+            )
+            .await
+            .map_err(map_anyhow_error)?;
+        return Ok(Json(
+            json!({ "ok": true, "site_id": target_site, "dry_run": true, "preview": preview }),
+        ));
+    }
     let detail = client
         .edit_page(
             id,

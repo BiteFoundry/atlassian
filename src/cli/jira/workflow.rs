@@ -1,13 +1,14 @@
 //! Jira workflow CLI handlers (`parent`, `custom-fields`, `link`, `move-to-sprint`, `log-work`).
 
 use anyhow::{Context, Result};
+use bitefoundry_runtime::cli::read_text_input;
 use futures_util::{stream, StreamExt};
 use serde_json::{json, Map, Value};
 
 use crate::config::AppConfig;
 
 use super::{
-    super::{args::JiraWorkflow, format::read_body_arg, runtime::open_runtime},
+    super::{args::JiraWorkflow, runtime::open_runtime},
     refresh_cli_issue_cache,
 };
 
@@ -34,7 +35,7 @@ pub(super) async fn dispatch_jira_workflow(cfg: &AppConfig, command: JiraWorkflo
             fields_file,
             json,
         } => {
-            let text = read_body_arg(fields_json.as_deref(), fields_file.as_deref())?
+            let text = read_text_input(fields_json.as_deref(), fields_file.as_deref())?
                 .context("provide --fields-json or --fields-file")?;
             let fields: Map<String, Value> =
                 serde_json::from_str(&text).context("custom fields must be a JSON object")?;
@@ -90,8 +91,10 @@ pub(super) async fn dispatch_jira_workflow(cfg: &AppConfig, command: JiraWorkflo
             seconds,
             started,
             comment,
+            comment_file,
             json,
         } => {
+            let comment = read_text_input(comment.as_deref(), comment_file.as_deref())?;
             let log = client
                 .log_issue_work(&key, seconds, started.as_deref(), comment.as_deref())
                 .await?;

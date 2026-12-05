@@ -31,7 +31,9 @@ pub(super) async fn list_sites(
 
         for site in effective_sites {
             seen_ids.insert(site.id.to_ascii_lowercase());
-            let counts = st.cache_counts_for_site(&site.id).unwrap_or_default();
+            let (issue_count, page_count) = st
+                .issue_and_page_counts_for_site(&site.id)
+                .unwrap_or_default();
             let db_rec = st.get_site(&site.id).ok().flatten();
             sites_out.push(json!({
                 "id": site.id,
@@ -42,8 +44,8 @@ pub(super) async fn list_sites(
                 "cloud_id": site.cloud_id,
                 "account_id": site.account_id,
                 "enabled": site.enabled,
-                "issue_count": counts.issues,
-                "page_count": counts.pages,
+                "issue_count": issue_count,
+                "page_count": page_count,
                 "last_synced_at": db_rec.as_ref().and_then(|r| r.last_synced_at.clone()),
                 "last_error": db_rec.as_ref().and_then(|r| r.last_error.clone()),
             }));
@@ -52,7 +54,9 @@ pub(super) async fn list_sites(
         if let Ok(db_sites) = st.list_sites() {
             for rec in db_sites {
                 if seen_ids.insert(rec.site_id.to_ascii_lowercase()) {
-                    let counts = st.cache_counts_for_site(&rec.site_id).unwrap_or_default();
+                    let (issue_count, page_count) = st
+                        .issue_and_page_counts_for_site(&rec.site_id)
+                        .unwrap_or_default();
                     sites_out.push(json!({
                         "id": rec.site_id,
                         "name": rec.name,
@@ -62,8 +66,8 @@ pub(super) async fn list_sites(
                         "cloud_id": null,
                         "account_id": "default",
                         "enabled": rec.enabled,
-                        "issue_count": counts.issues,
-                        "page_count": counts.pages,
+                        "issue_count": issue_count,
+                        "page_count": page_count,
                         "last_synced_at": rec.last_synced_at,
                         "last_error": rec.last_error,
                     }));
@@ -398,14 +402,18 @@ pub(super) async fn sync_workspace(
         })));
     }
     let (site_id, client) = resolve_site_client(&state, scope.as_deref())?;
-    let summary = sync::bootstrap_workspace_for_site(&site_id, &client, &state.storage)
+    let (summary, warnings) = sync::sync_site(&site_id, &client, &state.storage)
         .await
         .map_err(map_anyhow_error)?;
     let counts = run_db(&state.storage, |st| st.cache_counts()).await?;
-    Ok(Json(json!({
+    let mut payload = json!({
         "ok": true,
         "site_id": site_id,
         "summary": summary,
         "counts": counts,
-    })))
+    });
+    if !warnings.is_empty() {
+        payload["warnings"] = json!(warnings);
+    }
+    Ok(Json(payload))
 }

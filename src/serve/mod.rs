@@ -55,6 +55,10 @@ pub struct ServeOptions {
     /// Exact browser origins ("http://localhost:5173") allowed to call the API cross-origin.
     /// Empty (the default) means no cross-origin browser access at all.
     pub cors_origins: Vec<String>,
+    /// `--mcp-allow-write`: expose write tools on `POST /mcp` (read-only by default).
+    pub mcp_allow_write: bool,
+    /// `--mcp-max-output-chars`: characters in one `/mcp` tool response before truncation.
+    pub mcp_max_output_chars: usize,
 }
 
 impl Default for ServeOptions {
@@ -65,6 +69,8 @@ impl Default for ServeOptions {
             token: None,
             allow_keyless: false,
             cors_origins: Vec::new(),
+            mcp_allow_write: false,
+            mcp_max_output_chars: bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS,
         }
     }
 }
@@ -105,7 +111,21 @@ pub struct AppState {
     pub storage: Storage,
 }
 
-fn build_inner_router(config: AppConfig, client: AtlassianClient, storage: Storage) -> Router {
+fn build_inner_router(
+    config: AppConfig,
+    client: AtlassianClient,
+    storage: Storage,
+    opts: &ServeOptions,
+) -> Router {
+    let mcp = crate::mcp::http_router(
+        config.clone(),
+        client.clone(),
+        storage.clone(),
+        crate::mcp::McpOptions {
+            read_only: !opts.mcp_allow_write,
+            max_output_chars: opts.mcp_max_output_chars,
+        },
+    );
     let site_pool = SiteClientPool::from_config(&config).unwrap_or_else(|_| {
         let auth = client.auth().clone();
         SiteClientPool::new(Vec::new(), move |_| auth.clone(), None, None)
@@ -175,6 +195,7 @@ fn build_inner_router(config: AppConfig, client: AtlassianClient, storage: Stora
         .route("/search", get(routes_workspace::search))
         .route("/sync", post(routes_workspace::sync_workspace))
         .with_state(state)
+        .merge(mcp)
 }
 
 /// Build the `axum::Router` for the unified Jira & Confluence HTTP JSON API.
@@ -214,7 +235,7 @@ pub fn build_router(
 
     let guard = RequestGuardConfig::new(loopback_bind, &opts.cors_origins, StatusCode::FORBIDDEN);
     let hardened_cfg = HardenedServeConfig::new(guard, AuthConfig::new(auth));
-    let inner = build_inner_router(config, client, storage);
+    let inner = build_inner_router(config, client, storage, &opts);
     harden_router(inner, &hardened_cfg)
 }
 
@@ -229,7 +250,7 @@ pub async fn run(
         normalize_cors_origin(origin)?;
     }
     let shared_opts = opts.to_shared();
-    let inner = build_inner_router(config.clone(), client.clone(), storage.clone());
+    let inner = build_inner_router(config.clone(), client.clone(), storage.clone(), &opts);
     let bound = bind_and_serve(inner, &shared_opts)
         .await
         .context("Failed to start atlassian HTTP API server")?;

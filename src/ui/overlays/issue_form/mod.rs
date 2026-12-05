@@ -191,6 +191,7 @@ impl IssueFormOverlay {
                 .then(|| cur_priority.to_string()),
             assignee_id: None,
             labels: (cur_labels != self.initial_labels).then_some(cur_labels),
+            expected_updated: None,
         }
     }
 

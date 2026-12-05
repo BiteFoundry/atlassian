@@ -815,6 +815,7 @@ async fn test_daemon_forwards_refresh_site_ipc_and_tracks_site_status() {
                 summary: "Synced 2 projects, 1 boards, 5 issues, 1 spaces".into(),
                 error: None,
                 circuit_open: false,
+                warnings: Vec::new(),
             },
             sync::SiteSyncResult {
                 site_id: "corp-dc".into(),
@@ -831,6 +832,7 @@ async fn test_daemon_forwards_refresh_site_ipc_and_tracks_site_status() {
                 summary: "Synced 0 projects, 0 boards, 0 issues, 0 spaces".into(),
                 error: Some("HTTP 403 Forbidden".into()),
                 circuit_open: true,
+                warnings: Vec::new(),
             },
         ])
         .unwrap();

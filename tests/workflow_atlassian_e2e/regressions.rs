@@ -694,6 +694,11 @@ async fn regression_atlassian_bug_07_site_auth_doctor_logout_consistency() {
     assert!(ok, "login s2 failed: {err}");
     assert_eq!(login2["site_url"], s2_url);
     assert_eq!(login2["user"]["display_name"], "Site Two User");
+    assert_eq!(login2["default_site"], login2["site_id"], "{login2}");
+    assert!(
+        err.contains("Default site switched from 's1'"),
+        "a bare login that switches sites must say so on stderr: {err}"
+    );
 
     // 3. Reset counters: default whoami and doctor --probe must hit ONLY S2
     s1_hits.store(0, Ordering::SeqCst);
@@ -767,6 +772,30 @@ async fn regression_atlassian_bug_07_site_auth_doctor_logout_consistency() {
     assert!(ok, "whoami after --site s1 login failed: {err}");
     assert_eq!(who_still_s2["site_url"], s2_url);
     assert_eq!(who_still_s2["user"]["display_name"], "Site Two User");
+
+    // Bare login with --no-activate also keeps S2 as default
+    let (ok, kept, err) = run_cli(
+        &bin,
+        &profile,
+        &[
+            "login",
+            "--url",
+            &s1_url,
+            "--deployment",
+            "datacenter",
+            "--pat",
+            "pat-s1",
+            "--no-activate",
+            "--json",
+        ],
+    )
+    .await;
+    assert!(ok, "--no-activate login failed: {err}");
+    assert_eq!(kept["default_site"], login2["site_id"], "{kept}");
+    assert!(!err.contains("Default site switched"), "{err}");
+    let (ok, who_kept, err) = run_cli(&bin, &profile, &["whoami", "--json"]).await;
+    assert!(ok, "whoami after --no-activate login failed: {err}");
+    assert_eq!(who_kept["site_url"], s2_url);
 
     // 5. Failed login must NOT change default site or stored credentials
     let (ok, _, _) = run_cli(

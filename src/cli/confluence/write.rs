@@ -16,11 +16,12 @@ use crate::{
 use super::{
     super::{
         args::{ConfluenceWorkflow, PageBodyArgs},
-        format::{delete_gate, print_edit_preview, prompt_line, read_body_arg, select_attachment},
+        format::{delete_gate, print_edit_preview, prompt_line, select_attachment},
         runtime::{open_client, open_runtime},
     },
     refresh_cli_page_cache,
 };
+use bitefoundry_runtime::cli::read_text_input;
 
 pub(super) struct PageCreateArgs<'a> {
     pub(super) space: Option<&'a str>,
@@ -57,7 +58,7 @@ pub(super) async fn cmd_page_create(cfg: &AppConfig, args: PageCreateArgs<'_>) -
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .context("Space key or ID is required (`--space <KEY_OR_ID>`).")?;
-    let body_markdown = read_body_arg(body, body_file)?.unwrap_or_default();
+    let body_markdown = read_text_input(body, body_file)?.unwrap_or_default();
 
     let (_auth, client, storage) = open_runtime(cfg, true)?;
     let site_id = client.site_id();
@@ -146,13 +147,23 @@ pub(super) async fn cmd_page_edit(cfg: &AppConfig, args: PageEditArgs<'_>) -> Re
     } = args;
     let dry_run = body.body.dry_run;
     let (full_body, append, replacement) = body.body.read()?;
-    let section = body.replace_section.map(|values| {
-        let mut values = values.into_iter();
-        SectionReplacement {
-            heading: values.next().expect("clap requires HEADING"),
-            markdown: values.next().expect("clap requires MARKDOWN"),
+    let section = match (body.replace_section, body.replace_section_file) {
+        (Some(values), _) => {
+            let mut values = values.into_iter();
+            Some(SectionReplacement {
+                heading: values.next().expect("clap requires HEADING"),
+                markdown: values.next().expect("clap requires MARKDOWN"),
+            })
         }
-    });
+        (None, Some(values)) => {
+            let mut values = values.into_iter();
+            let heading = values.next().expect("clap requires HEADING");
+            let path = values.next().expect("clap requires FILE");
+            let markdown = read_text_input(None, Some(Path::new(&path)))?.unwrap_or_default();
+            Some(SectionReplacement { heading, markdown })
+        }
+        (None, None) => None,
+    };
     let edit = BodyEdit::from_inputs(
         full_body.as_deref(),
         append.as_deref(),

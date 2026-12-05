@@ -6,6 +6,7 @@ mod workflow;
 mod write;
 
 use anyhow::Result;
+use bitefoundry_runtime::cli::{read_required_text_input, read_text_input};
 
 use crate::{atlassian::AtlassianClient, config::AppConfig, storage::Storage};
 
@@ -236,9 +237,11 @@ async fn dispatch_jira_write(cfg: &AppConfig, command: JiraSubcommand) -> Result
             key,
             status,
             comment,
+            comment_file,
             list,
             json,
         } => {
+            let comment = read_text_input(comment.as_deref(), comment_file.as_deref())?;
             Box::pin(cmd_issue_transition(
                 cfg,
                 &key,
@@ -266,7 +269,13 @@ async fn dispatch_jira_write(cfg: &AppConfig, command: JiraSubcommand) -> Result
             ))
             .await
         }
-        JiraSubcommand::Comment { key, body, json } => {
+        JiraSubcommand::Comment {
+            key,
+            body,
+            body_file,
+            json,
+        } => {
+            let body = read_required_text_input(body.as_deref(), body_file.as_deref(), "comment")?;
             Box::pin(cmd_issue_comment(cfg, &key, &body, json)).await
         }
         JiraSubcommand::Attach { key, file, json } => {

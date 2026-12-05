@@ -6,7 +6,7 @@ use crate::{
     adf::{markdown_to_adf, markdown_to_jira_wiki},
     atlassian::{
         body::{body_change, same_markdown, BodyEdit, BodyEditError},
-        client::{first_nonempty_str, json_id_to_string},
+        client::{first_nonempty_str, json_id_to_string, HttpStatusError},
         AtlassianClient,
     },
     config::DeploymentKind,
@@ -95,6 +95,19 @@ impl AtlassianClient {
         body: Option<BodyEdit<'_>>,
     ) -> Result<IssueDetail> {
         let plan = self.prepare_issue_edit(key, patch, body).await?;
+        if let Some(expected) = patch.expected_updated.as_deref().map(str::trim) {
+            let current = self.get_issue_revision(key).await?.updated_at;
+            if current.trim() != expected {
+                return Err(HttpStatusError {
+                    status: reqwest::StatusCode::CONFLICT,
+                    message: format!(
+                        "Jira issue {key} changed since it was read (expected updated {expected}, current {current}); nothing was written"
+                    ),
+                    body: String::new(),
+                }
+                .into());
+            }
+        }
         if !plan.fields.is_empty() {
             let url = self.issue_edit_url(key)?;
             self.put_json_empty(&url, &json!({ "fields": plan.fields }))

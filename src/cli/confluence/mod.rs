@@ -4,6 +4,7 @@ mod read;
 mod write;
 
 use anyhow::Result;
+use bitefoundry_runtime::cli::read_required_text_input;
 
 use crate::{atlassian::AtlassianClient, config::AppConfig, storage::Storage};
 
@@ -126,8 +127,12 @@ pub(super) async fn dispatch_wiki_subcommand(
         WikiCommand::Comment {
             page_id,
             body,
+            body_file,
             json,
-        } => Box::pin(cmd_page_comment(cfg, &page_id, &body, json)).await,
+        } => {
+            let body = read_required_text_input(body.as_deref(), body_file.as_deref(), "comment")?;
+            Box::pin(cmd_page_comment(cfg, &page_id, &body, json)).await
+        }
         WikiCommand::Attach {
             page_id,
             file,

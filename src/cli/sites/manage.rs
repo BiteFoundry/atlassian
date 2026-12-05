@@ -41,7 +41,9 @@ fn cmd_sites_list(cfg: &AppConfig, storage: &Storage, json: bool) -> Result<()> 
     let sites = cfg.effective_sites();
     let mut rows = Vec::with_capacity(sites.len());
     for site in &sites {
-        let counts = storage.cache_counts_for_site(&site.id).unwrap_or_default();
+        let (issue_count, page_count) = storage
+            .issue_and_page_counts_for_site(&site.id)
+            .unwrap_or_default();
         let db_rec = storage.get_site(&site.id).ok().flatten();
         let auth_kind = AuthManager::for_account(&site.account_id)
             .load_credentials()
@@ -64,8 +66,8 @@ fn cmd_sites_list(cfg: &AppConfig, storage: &Storage, json: bool) -> Result<()> 
             "auth_kind": auth_kind,
             "enabled": site.enabled,
             "is_default": is_default,
-            "issue_count": counts.issues,
-            "page_count": counts.pages,
+            "issue_count": issue_count,
+            "page_count": page_count,
             "last_synced_at": db_rec.as_ref().and_then(|r| r.last_synced_at.clone()),
             "last_error": db_rec.as_ref().and_then(|r| r.last_error.clone()),
         }));

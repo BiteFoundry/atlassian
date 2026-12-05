@@ -20,8 +20,8 @@ pub use circuit_breaker::{
     EndpointCircuitBreaker, SiteEndpointKey, SyncEndpoint, SyncErrorKind,
 };
 pub use controller::{
-    bootstrap_workspace, bootstrap_workspace_for_site, MultiSiteSyncOutcome, SiteSyncResult,
-    SiteSyncTarget, SyncCommand, SyncController,
+    bootstrap_workspace, bootstrap_workspace_for_site, sync_site, MultiSiteSyncOutcome,
+    SiteSyncResult, SiteSyncTarget, SyncCommand, SyncController,
 };
 pub use engine::spawn_sync_engine;
 #[allow(unused_imports)]

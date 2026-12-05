@@ -161,6 +161,9 @@ pub enum SharedCommand {
         /// Human-readable site name when registering a site during login
         #[arg(long)]
         name: Option<String>,
+        /// Keep the current default site: verify and save this login without switching to it
+        #[arg(long = "no-activate")]
+        no_activate: bool,
         #[arg(short = 'j', long)]
         json: bool,
     },
@@ -264,6 +267,12 @@ pub enum SharedCommand {
         /// Browser origin allowed to call the API cross-origin, e.g. http://localhost:5173 (repeatable; default: none)
         #[arg(long = "cors-origin", value_name = "ORIGIN")]
         cors_origin: Vec<String>,
+        /// Expose write tools on the HTTP /mcp endpoint (default: read-only; attachment file tools stay stdio-only)
+        #[arg(long = "mcp-allow-write")]
+        mcp_allow_write: bool,
+        /// Maximum characters in an HTTP /mcp tool response before truncation
+        #[arg(long = "mcp-max-output-chars", value_name = "CHARS", default_value_t = bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS)]
+        mcp_max_output_chars: usize,
     },
     /// Run the stdio MCP (JSON-RPC 2.0) server for AI agents
     #[command(visible_alias = "mcp-server")]

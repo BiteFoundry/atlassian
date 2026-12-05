@@ -17,11 +17,12 @@ use crate::{
 use super::{
     super::{
         args::EditBodyArgs,
-        format::{delete_gate, print_edit_preview, prompt_line, read_body_arg, select_attachment},
+        format::{delete_gate, print_edit_preview, prompt_line, select_attachment},
         runtime::{open_client, open_runtime},
     },
     refresh_cli_issue_cache,
 };
+use bitefoundry_runtime::cli::read_text_input;
 
 pub(super) struct IssueCreateArgs<'a> {
     pub(super) project: Option<&'a str>,
@@ -67,7 +68,7 @@ pub(super) async fn cmd_issue_create(cfg: &AppConfig, args: IssueCreateArgs<'_>)
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .context("Project key is required (`--project <KEY>` or config `default_project`).")?;
-    let description_markdown = read_body_arg(body, body_file)?.unwrap_or_default();
+    let description_markdown = read_text_input(body, body_file)?.unwrap_or_default();
 
     let (_auth, client, storage) = open_runtime(cfg, true)?;
     let site_id = client.site_id();
@@ -175,6 +176,7 @@ pub(super) async fn cmd_issue_edit(cfg: &AppConfig, args: IssueEditArgs<'_>) -> 
         priority,
         assignee_id,
         labels,
+        expected_updated: None,
     };
     if dry_run {
         let preview = client.preview_issue_edit(key, &patch, edit).await?;

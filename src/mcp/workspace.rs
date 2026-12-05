@@ -26,7 +26,9 @@ pub(super) async fn list_sites(ctx: &McpContext<'_>) -> Result<Value, String> {
     let mut seen_ids = std::collections::HashSet::new();
     for site in config.effective_sites() {
         seen_ids.insert(site.id.to_ascii_lowercase());
-        let counts = storage.cache_counts_for_site(&site.id).unwrap_or_default();
+        let (issue_count, page_count) = storage
+            .issue_and_page_counts_for_site(&site.id)
+            .unwrap_or_default();
         let db_rec = storage.get_site(&site.id).ok().flatten();
         sites_out.push(json!({
             "id": site.id,
@@ -37,8 +39,8 @@ pub(super) async fn list_sites(ctx: &McpContext<'_>) -> Result<Value, String> {
             "cloud_id": site.cloud_id,
             "account_id": site.account_id,
             "enabled": site.enabled,
-            "issue_count": counts.issues,
-            "page_count": counts.pages,
+            "issue_count": issue_count,
+            "page_count": page_count,
             "last_synced_at": db_rec.as_ref().and_then(|r| r.last_synced_at.clone()),
             "last_error": db_rec.as_ref().and_then(|r| r.last_error.clone()),
         }));
@@ -46,8 +48,8 @@ pub(super) async fn list_sites(ctx: &McpContext<'_>) -> Result<Value, String> {
     if let Ok(db_sites) = storage.list_sites() {
         for rec in db_sites {
             if seen_ids.insert(rec.site_id.to_ascii_lowercase()) {
-                let counts = storage
-                    .cache_counts_for_site(&rec.site_id)
+                let (issue_count, page_count) = storage
+                    .issue_and_page_counts_for_site(&rec.site_id)
                     .unwrap_or_default();
                 sites_out.push(json!({
                     "id": rec.site_id,
@@ -58,8 +60,8 @@ pub(super) async fn list_sites(ctx: &McpContext<'_>) -> Result<Value, String> {
                     "cloud_id": null,
                     "account_id": "default",
                     "enabled": rec.enabled,
-                    "issue_count": counts.issues,
-                    "page_count": counts.pages,
+                    "issue_count": issue_count,
+                    "page_count": page_count,
                     "last_synced_at": rec.last_synced_at,
                     "last_error": rec.last_error,
                 }));
@@ -190,7 +192,7 @@ pub(super) async fn sync_workspace(ctx: &McpContext<'_>) -> Result<Value, String
     let scoped_site = &ctx.scoped_site;
     // No site (and no --site) or "site=all": every enabled site; a named site: that one.
     if scoped_site.is_none() {
-        if let Some(pool) = ctx.site_pool.get(config) {
+        if let Ok(pool) = ctx.site_pool.get(config) {
             let targets = sync::sync_targets(pool);
             if targets.len() > 1 {
                 let mut breakers = sync::CircuitBreakerMap::new();
@@ -219,20 +221,20 @@ pub(super) async fn sync_workspace(ctx: &McpContext<'_>) -> Result<Value, String
         }
     }
     let (target_site, target_client) = ctx.resolve_client(scoped_site.as_deref())?;
-    let summary = Box::pin(sync::bootstrap_workspace_for_site(
-        &target_site,
-        &target_client,
-        storage,
-    ))
-    .await
-    .map_err(format_error)?;
+    let (summary, warnings) = Box::pin(sync::sync_site(&target_site, &target_client, storage))
+        .await
+        .map_err(format_error)?;
     let counts = storage.cache_counts().map_err(format_error)?;
-    Ok(json!({
+    let mut payload = json!({
         "ok": true,
         "site_id": target_site,
         "summary": summary,
         "counts": counts,
-    }))
+    });
+    if !warnings.is_empty() {
+        payload["warnings"] = json!(warnings);
+    }
+    Ok(payload)
 }
 
 pub(super) async fn download_attachment(ctx: &McpContext<'_>) -> Result<Value, String> {

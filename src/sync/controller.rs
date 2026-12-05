@@ -116,6 +116,9 @@ pub struct SiteSyncResult {
     pub summary: String,
     pub error: Option<String>,
     pub circuit_open: bool,
+    /// Errors of failed steps when other steps succeeded (`succeeded` stays true).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// Aggregate outcome returned by `run_multi_site_sync`.
@@ -222,6 +225,18 @@ pub async fn bootstrap_workspace_for_site(
     client: &AtlassianClient,
     storage: &Storage,
 ) -> Result<String> {
+    sync_site(site_id, client, storage)
+        .await
+        .map(|(summary, _)| summary)
+}
+
+/// Syncs one site like [`bootstrap_workspace_for_site`], also returning the errors of steps
+/// that failed while others succeeded so callers can report a partial sync.
+pub async fn sync_site(
+    site_id: &str,
+    client: &AtlassianClient,
+    storage: &Storage,
+) -> Result<(String, Vec<String>)> {
     let mut breakers = CircuitBreakerRegistry::new();
     let outcome = run_full_sync_for_site(site_id, client, storage, None, &mut breakers).await;
     if outcome.succeeded_steps == 0 {
@@ -229,5 +244,5 @@ pub async fn bootstrap_workspace_for_site(
             return Err(err);
         }
     }
-    Ok(outcome.summary)
+    Ok((outcome.summary, outcome.warnings))
 }

@@ -348,6 +348,12 @@ async fn test_circuit_breaker_skips_403_and_404_endpoints_across_poll_cycles() {
     assert_eq!(out1.attempted_steps, 4);
     assert_eq!(out1.succeeded_steps, 2);
     assert_eq!(out1.skipped_steps, 0);
+    assert_eq!(
+        out1.warnings.len(),
+        2,
+        "partial sync keeps both step errors: {:?}",
+        out1.warnings
+    );
     assert_eq!(project_hits.load(Ordering::SeqCst), 1);
     assert_eq!(board_hits.load(Ordering::SeqCst), 1);
     assert_eq!(issue_hits.load(Ordering::SeqCst), 1);
@@ -359,6 +365,7 @@ async fn test_circuit_breaker_skips_403_and_404_endpoints_across_poll_cycles() {
     assert_eq!(out2.attempted_steps, 2);
     assert_eq!(out2.succeeded_steps, 2);
     assert_eq!(out2.skipped_steps, 2);
+    assert!(out2.warnings.is_empty(), "{:?}", out2.warnings);
     assert_eq!(project_hits.load(Ordering::SeqCst), 2);
     assert_eq!(board_hits.load(Ordering::SeqCst), 1);
     assert_eq!(issue_hits.load(Ordering::SeqCst), 2);
