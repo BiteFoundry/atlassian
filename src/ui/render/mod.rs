@@ -83,6 +83,18 @@ pub fn draw(frame: &mut Frame, app: &AppState, ui: &mut UiState) -> Option<(u16,
     let panes = compute_pane_rects(body, mode, ui);
     record_pane_geometry(&panes, ui);
 
+    if !ui.theme.no_color {
+        let sidebar_style = Style::default()
+            .bg(ui.theme.sidebar_surface_bg())
+            .fg(ui.theme.fg_primary);
+        if let Some(nav_r) = panes.nav {
+            fill_surface(frame, nav_r, sidebar_style);
+        }
+        if let Some(drawer_r) = panes.drawer {
+            fill_surface(frame, drawer_r, sidebar_style);
+        }
+    }
+
     draw_active_tab(frame, &panes, app, ui);
     draw_pane_dividers(frame, area, &panes, ui);
     draw_status_bar(frame, rows[2], app, ui);
@@ -213,9 +225,23 @@ fn draw_leader_and_overlays(
 
     let mut hitmap = std::mem::take(&mut ui.hitmap);
     let mut overlays = std::mem::take(&mut ui.overlays);
-    for overlay in &mut overlays {
+    let last_idx = overlays.len().saturating_sub(1);
+    for (idx, overlay) in overlays.iter_mut().enumerate() {
         hitmap.clear();
         ui.pending_pixel_graphics.clear();
+        let needs_scrim = !matches!(
+            overlay,
+            crate::ui::overlays::Overlay::ContextMenu(_)
+                | crate::ui::overlays::Overlay::ThemePicker(_)
+                | crate::ui::overlays::Overlay::Confirm(_)
+        );
+        if needs_scrim && idx == last_idx {
+            bitefoundry_tui_chrome::apply_backdrop_scrim(
+                frame.buffer_mut(),
+                area,
+                ui.theme.tokens(),
+            );
+        }
         overlay.draw(frame, area, app, ui, &mut hitmap);
     }
     ui.overlays = overlays;

@@ -18,7 +18,7 @@ use crate::{
         doc_view::truncate_width,
         hitmap::{HitMap, HitTarget},
         keymap::Action,
-        overlays::{centered_rect, modal_block, register_modal_chrome, OverlayOutcome},
+        overlays::{centered_rect, register_modal_chrome, render_modal_card, OverlayOutcome},
     },
 };
 
@@ -337,9 +337,7 @@ impl SettingsOverlay {
         );
         bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
-        let block = modal_block(" Settings (Ctrl+,) ", theme, true);
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
+        let inner = render_modal_card(frame, rect, "Settings (Ctrl+,)", theme, ui.icons.is_ascii());
         register_modal_chrome(rect, frame, theme, hitmap, true);
         if inner.width == 0 || inner.height < 2 {
             return;

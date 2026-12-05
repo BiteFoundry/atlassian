@@ -12,7 +12,7 @@ use crate::ui::{
     app::UiState,
     doc_view::truncate_width,
     hitmap::{HitMap, HitTarget, ScrollbarId},
-    overlays::{centered_rect, modal_block, register_modal_chrome},
+    overlays::{centered_rect, register_modal_chrome, render_modal_card},
     theme::Theme,
 };
 
@@ -137,9 +137,13 @@ pub fn draw_help_overlay(frame: &mut Frame, area: Rect, ui: &mut UiState, hitmap
     let (rect, wide) = help_modal_rect(area);
     bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
 
-    let block = modal_block(" Atlassian TUI Keyboard Shortcuts (?) ", theme, true);
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
+    let inner = render_modal_card(
+        frame,
+        rect,
+        "Atlassian TUI Keyboard Shortcuts (?)",
+        theme,
+        ui.icons.is_ascii(),
+    );
     register_modal_chrome(rect, frame, theme, hitmap, true);
     if inner.width == 0 || inner.height < 3 {
         return;

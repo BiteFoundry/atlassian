@@ -3,38 +3,38 @@ source: tests/tui_snapshots.rs
 expression: rendered
 ---
  JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
-  Filters & Issues          │ JQL> ORDER BY updated DESC                             [J] Edit · [Enter] Run · [/] Filter
-────────────────────────────│───────────────────────────────────────────────────────────────────────────────────────────
- SAVED FILTERS              │▸ ENG-101 — Issue Detail
-▸ My Open Issues            │───────────────────────────────────────────────────────────────────────────────────────────
-  Reported by Me            │ ◆ ENG / ENG-90 / ENG-101
-  Recently Updated          │ Blue/green EU gateway cutover
-  All Open Issues           │ [m]Transition [i]Assign Me [a]Assignee [c]Comment [e]Edit [n]New [H: HTML] [Ctrl+F]Attach…
- ISSUES (8)                 │───────────────────────────────────────────────────────────────────────────────────────────
- ▾ Acme Cloud (6)           │ Status:  IN PROGRESS    Priority: ⇈ Highest
-  ▸ ◆ ENG-101 In Progress   │ A╭ Transition Status — ENG-101 ────────────────────[✕ Esc]╮Rivera
-      Blue/green EU gateway…│ S│▸ In Review  →   IN REVIEW                              │.0
-    ◆ ENG-102 To Do         │ L│  Done  →   DONE                                        │2.14.0
-      Token-bucket GraphQL …│ U│  Move Back to To Do  →   TO DO                         │
-    🐞  ENG-103 To Do        │  │                                                        │
-      Fix FTS5 WAL burst sy…│ ▾│                                                        │
-    ☑ ENG-104 In Progress   │  │                                                        │
-      Cloud OAuth + DC heal…│  │                                                        │during canary ramp. See
-    ◆ ENG-105 In Review     │  │                                                        │
-      OTel spans for webhoo…│  │                                                        │
-    ◆ ENG-107 Done          │  │                                                        │
-      Markdown export for W…│  │                                                        │
- ▾ Acme DC (2)              │  │                                                        │
-    ☑ ENG-106 In Review     │  │                                                        │
-      Rotate SAML certs on …│  │ j/k navigate · Enter confirm · Esc cancel              │5
-    ☑ ENG-108 Done          │  ╰────────────────────────────────────────────────────────╯
-      Trim npm binary cold-…│
-                            │ ▾ Subtasks (2)
-                            │  ☑ ENG-109 Verify synthetic health checks on eu-central-1b
-                            │  ☐ ENG-110 Automate DNS weight rollback on 5xx spike
-                            │
-                            │ ▾ Linked Issues & Confluence Pages ([g] to jump)
-                            │  [Confluence] Zero-Downtime Migration Runbook
-                            │
-                            │ ▾ Attachments (2) — [d] Download · [v] Preview
- [MAIN] [Ctrl+B] Nav · Tab Pane · 1-6 Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                                Cozy
+  Filters & Issues            JQL> ORDER BY updated DESC                             [J] Edit · [Enter] Run · [/] Filter
+──────────────────────────── ───────────────────────────────────────────────────────────────────────────────────────────
+ SAVED FILTERS               ▸ ENG-101 — Issue Detail
+▸ My Open Issues             ───────────────────────────────────────────────────────────────────────────────────────────
+  Reported by Me              ◆ ENG / ENG-90 / ENG-101
+  Recently Updated            Blue/green EU gateway cutover
+  All Open Issues             [m]Transition [i]Assign Me [a]Assignee [c]Comment [e]Edit [n]New [H: HTML] [Ctrl+F]Attach…
+ ISSUES (8)                  ───────────────────────────────────────────────────────────────────────────────────────────
+ ▾ Acme Cloud (6)             Status:  IN PROGRESS    Priority: ⇈ Highest
+  ▸ ◆ ENG-101 In Progress     A╭ Transition Status — ENG-101 ──────────────────── ✕ Esc ╮Rivera
+      Blue/green EU gateway…  S│▸ In Review  →   IN REVIEW                              │.0
+    ◆ ENG-102 To Do           L│  Done  →   DONE                                        │2.14.0
+      Token-bucket GraphQL …  U│  Move Back to To Do  →   TO DO                         │
+    🐞  ENG-103 To Do           │                                                        │
+      Fix FTS5 WAL burst sy…  ▾│                                                        │
+    ☑ ENG-104 In Progress      │                                                        │
+      Cloud OAuth + DC heal…   │                                                        │during canary ramp. See
+    ◆ ENG-105 In Review        │                                                        │
+      OTel spans for webhoo…   │                                                        │
+    ◆ ENG-107 Done             │                                                        │
+      Markdown export for W…   │                                                        │
+ ▾ Acme DC (2)                 │                                                        │
+    ☑ ENG-106 In Review        │                                                        │
+      Rotate SAML certs on …   │ j/k navigate · Enter confirm · Esc cancel              │5
+    ☑ ENG-108 Done             ╰────────────────────────────────────────────────────────╯
+      Trim npm binary cold-…
+                              ▾ Subtasks (2)
+                               ☑ ENG-109 Verify synthetic health checks on eu-central-1b
+                               ☐ ENG-110 Automate DNS weight rollback on 5xx spike
+
+                              ▾ Linked Issues & Confluence Pages ([g] to jump)
+                               [Confluence] Zero-Downtime Migration Runbook
+
+                              ▾ Attachments (2) — [d] Download · [v] Preview
+ MAIN  [Ctrl+B] Nav · Tab Pane · 1-6 Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                                 Cozy

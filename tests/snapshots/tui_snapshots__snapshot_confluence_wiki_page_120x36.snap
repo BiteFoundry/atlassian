@@ -3,38 +3,38 @@ source: tests/tui_snapshots.rs
 expression: rendered
 ---
  CONFLUENCE   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory
-  Spaces & Pages            │▸ Zero-Downtime Migration Runbook — Wiki Reader   │  Table of Contents                  [✕]
-────────────────────────────│──────────────────────────────────────────────────│────────────────────────────────────────
- SPACES                  [/]│ ENG > System Architecture > Zero-Downtime Migrat…│ • 1. Traffic Shift Sequence
- ▾ Acme Cloud (1)           │ Zero-Downtime Migration Runbook                  │   • 2. Verification Command
-  ▸ ★ Engineering (ENG)     │ v9 · Alex Rivera · 2025-11-19T14:20:00Z ·        │   • 3. Rollback Triggers
- ▾ Acme DC (1)              │ #runbook #gateway #sre                           │
-    DC Operations (OPS)     │ [e]Edit [n]Child Page [c]Comment [t]TOC [H: HTML…│
- PAGE TREE (4) [Space]      │──────────────────────────────────────────────────│
- ▾ System Architecture      │ ▌ ✓ Production Verified — Sprint 42              │
-   · Zero-Downtime Migratio…│ ▌ Validated against [ENG-101] and [ENG-104]      │
-   · API Gateway & Rate Lim…│ ▌ across Acme Cloud & Acme DC clusters.          │
- ▸ Incident Response Playbo…│                                                  │
-                            │ H1 1. Traffic Shift Sequence                     │
-                            │ ──────────────────────────────────────────────── │
-                            │                                                  │
-                            │ ┌───────────┬────────┬────────────┬──────────┐   │
-                            │ │ Stage     │ Weight │ SLO Gate   │ Owner    │   │
-                            │ ├───────────┼────────┼────────────┼──────────┤   │
-                            │ │ Canary    │ 25%    │ p99 <40ms  │ Maya C.  │   │
-                            │ │ Half Ramp │ 50%    │ WAL <150ms │ Alex R.  │   │
-                            │ │ Cutover   │ 100%   │ Zero 5xx   │ Priya N. │   │
-                            │ └───────────┴────────┴────────────┴──────────┘   │
-                            │                                                  │
-                            │ H2 2. Verification Command                       │
-                            │ ──────────────────────────────────────────────── │
-                            │                                                  │
-                            │ ┌─ bash ───────────────────────────────────────┐ │
-                            │ │ jira transition ENG-101 "In Review"          │ │
-                            │ │ conf view 40211 --json | jq '.version'       │ │
-                            │ └──────────────────────────────────────────────┘ │
-                            │                                                  │
-                            │ ▾ Page Comments (1) — [c] Add Comment            │
-                            │  Liam Brooks 2025-11-19T13:55:00Z                │
-                            │    Updated rollback command for secondary Data   │
- [MAIN] [Ctrl+B] Nav · Tab Pane · 1-6 Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                                Cozy
+  Spaces & Pages             ▸ Zero-Downtime Migration Runbook — Wiki Reader      Table of Contents                  [✕]
+──────────────────────────── ────────────────────────────────────────────────── ────────────────────────────────────────
+ SPACES                  [/]  ENG > System Architecture > Zero-Downtime Migrat…  • 1. Traffic Shift Sequence
+ ▾ Acme Cloud (1)             Zero-Downtime Migration Runbook                      • 2. Verification Command
+  ▸ ★ Engineering (ENG)       v9 · Alex Rivera · 2025-11-19T14:20:00Z ·            • 3. Rollback Triggers
+ ▾ Acme DC (1)                #runbook #gateway #sre
+    DC Operations (OPS)       [e]Edit [n]Child Page [c]Comment [t]TOC [H: HTML…
+ PAGE TREE (4) [Space]       ──────────────────────────────────────────────────
+ ▾ System Architecture        ▌ ✓ Production Verified — Sprint 42
+   · Zero-Downtime Migratio…  ▌ Validated against [ENG-101] and [ENG-104]
+   · API Gateway & Rate Lim…  ▌ across Acme Cloud & Acme DC clusters.
+ ▸ Incident Response Playbo…
+                              H1 1. Traffic Shift Sequence
+                              ────────────────────────────────────────────────
+
+                              ┌───────────┬────────┬────────────┬──────────┐
+                              │ Stage     │ Weight │ SLO Gate   │ Owner    │
+                              ├───────────┼────────┼────────────┼──────────┤
+                              │ Canary    │ 25%    │ p99 <40ms  │ Maya C.  │
+                              │ Half Ramp │ 50%    │ WAL <150ms │ Alex R.  │
+                              │ Cutover   │ 100%   │ Zero 5xx   │ Priya N. │
+                              └───────────┴────────┴────────────┴──────────┘
+
+                              H2 2. Verification Command
+                              ────────────────────────────────────────────────
+
+                              ┌─ bash ───────────────────────────────────────┐
+                              │ jira transition ENG-101 "In Review"          │
+                              │ conf view 40211 --json | jq '.version'       │
+                              └──────────────────────────────────────────────┘
+
+                              ▾ Page Comments (1) — [c] Add Comment
+                               Liam Brooks 2025-11-19T13:55:00Z
+                                 Updated rollback command for secondary Data
+ MAIN  [Ctrl+B] Nav · Tab Pane · 1-6 Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                                 Cozy

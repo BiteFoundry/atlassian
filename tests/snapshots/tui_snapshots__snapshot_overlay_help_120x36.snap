@@ -3,38 +3,38 @@ source: tests/tui_snapshots.rs
 expression: rendered
 ---
  JIRA   All Sites (2) ▾   1:Board  2:Issues  3:My Work  4:Wiki  5:Search  6:Directory        @Alex Rivera · ● Connected
-  Filters & Issues          │ JQL> ORDER BY updated DESC                             [J] Edit · [Enter] Run · [/] Filter
-────────────────────────────│───────────────────────────────────────────────────────────────────────────────────────────
- SAVED FILTERS              │▸ ENG-101 — Issue Detail
-▸ My Open Issues            │───────────────────────────────────────────────────────────────────────────────────────────
-  Reported by Me            │ ◆ ENG / ENG-90 / ENG-101
-  Recently Updated          │ Blue/green EU gateway cutover
-  All Ope╭ Atlassian TUI Keyboard Shortcuts (?) ───────────────────────────────────────────────────────[✕ Esc]╮F]Attach…
- ISSUES (│ Navigation & Go (g)                               Preview & Yank (y)                              ▲│─────────
- ▾ Acme C│  1                 Switch to Kanban Board          y l               Copy URL                     █│
-  ▸ ◆ ENG│  2                 Switch to Issues & JQL          y i               Copy Issue Key / Page ID     █│
-      Blu│Explorer                                            y m               Copy Markdown / Body         █│
-    ◆ ENG│  3                 Switch to My Work               y y               Copy Markdown / Body (quick) █│
-      Tok│  4                 Switch to Confluence Wiki &     J                 Scroll preview down 3 lines  █│
-    🐞  EN│Tree                                                K                 Scroll preview up 3 lines    █│
-      Fix│  5                 Switch to Unified Search        Ctrl+D            Scroll preview half-page down█│
-    ☑ ENG│  6                 Switch to Directory & Sync      Ctrl+U            Scroll preview half-page up  █│
-      Clo│  g j               Go to Jira Issues               J                 Focus JQL Query Bar          █│e
-    ◆ ENG│  g b               Go to Kanban Board              /                 Local Quick Filter / Search  ║│
-      OTe│  g c               Go to Confluence Wiki                                                          ║│
-    ◆ ENG│  g s               Go to Sidebar / List           View & Workspace                                ║│
-      Mar│  g d               Go to Detail / Doc              z                 Toggle Pane Zoom             ║│
- ▾ Acme D│  g x               Jump to Cross-Linked Jira /     t                 Toggle Detail Drawer / Wiki  ║│
-    ☑ ENG│Confluence                                        TOC                                              ║│
-      Rot│  g g               Jump to Top                     Ctrl+B            Toggle Left Sidebar          ║│
-    ☑ ENG│  G                 Jump to Bottom                  Ctrl+P / :        Open Command Palette         ║│
-      Tri│  Tab               Cycle Pane Focus                Ctrl+S            Switch Site / All Sites      ▼│
-         │ Wheel/↑↓ scroll · Enter / Esc / ? close help                                                       │
-         ╰────────────────────────────────────────────────────────────────────────────────────────────────────╯
-                            │  ☐ ENG-110 Automate DNS weight rollback on 5xx spike
-                            │
-                            │ ▾ Linked Issues & Confluence Pages ([g] to jump)
-                            │  [Confluence] Zero-Downtime Migration Runbook
-                            │
-                            │ ▾ Attachments (2) — [d] Download · [v] Preview
- [MAIN] [Ctrl+B] Nav · Tab Pane · 1-6 Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                                Cozy
+  Filters & Issues            JQL> ORDER BY updated DESC                             [J] Edit · [Enter] Run · [/] Filter
+──────────────────────────── ───────────────────────────────────────────────────────────────────────────────────────────
+ SAVED FILTERS               ▸ ENG-101 — Issue Detail
+▸ My Open Issues             ───────────────────────────────────────────────────────────────────────────────────────────
+  Reported by Me              ◆ ENG / ENG-90 / ENG-101
+  Recently Updated            Blue/green EU gateway cutover
+  All Ope▎ Atlassian TUI Keyboard Shortcuts (?)                                                         ✕ Esc  F]Attach…
+ ISSUES (  Navigation & Go (g)                               Preview & Yank (y)                              ▲ ─────────
+ ▾ Acme C   1                 Switch to Kanban Board          y l               Copy URL                     █
+  ▸ ◆ ENG   2                 Switch to Issues & JQL          y i               Copy Issue Key / Page ID     █
+      Blu Explorer                                            y m               Copy Markdown / Body         █
+    ◆ ENG   3                 Switch to My Work               y y               Copy Markdown / Body (quick) █
+      Tok   4                 Switch to Confluence Wiki &     J                 Scroll preview down 3 lines  █
+    🐞  EN Tree                                                K                 Scroll preview up 3 lines    █
+      Fix   5                 Switch to Unified Search        Ctrl+D            Scroll preview half-page down█
+    ☑ ENG   6                 Switch to Directory & Sync      Ctrl+U            Scroll preview half-page up  █
+      Clo   g j               Go to Jira Issues               J                 Focus JQL Query Bar          █ e
+    ◆ ENG   g b               Go to Kanban Board              /                 Local Quick Filter / Search  ║
+      OTe   g c               Go to Confluence Wiki                                                          ║
+    ◆ ENG   g s               Go to Sidebar / List           View & Workspace                                ║
+      Mar   g d               Go to Detail / Doc              z                 Toggle Pane Zoom             ║
+ ▾ Acme D   g x               Jump to Cross-Linked Jira /     t                 Toggle Detail Drawer / Wiki  ║
+    ☑ ENG Confluence                                        TOC                                              ║
+      Rot   g g               Jump to Top                     Ctrl+B            Toggle Left Sidebar          ║
+    ☑ ENG   G                 Jump to Bottom                  Ctrl+P / :        Open Command Palette         ║
+      Tri   Tab               Cycle Pane Focus                Ctrl+S            Switch Site / All Sites      ▼
+           Wheel/↑↓ scroll · Enter / Esc / ? close help
+
+                               ☐ ENG-110 Automate DNS weight rollback on 5xx spike
+
+                              ▾ Linked Issues & Confluence Pages ([g] to jump)
+                               [Confluence] Zero-Downtime Migration Runbook
+
+                              ▾ Attachments (2) — [d] Download · [v] Preview
+ MAIN  [Ctrl+B] Nav · Tab Pane · 1-6 Tabs · [Ctrl+P] Palette · [?] Help · [q] Quit                                 Cozy
