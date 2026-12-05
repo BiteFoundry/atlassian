@@ -23,7 +23,7 @@ expression: rendered
     ◆ ENG-105 In Revie   Keyboard shortcuts       View help (?)
       OTel spans for w   Site URL                 https://acme.atlassian.net
     ◆ ENG-107 Done       Deployment kind          Cloud
-      Markdown export    Config file path         C:\Users\user\AppData\Roaming\atlassian-cli\c…
+      Markdown export    Config file path         /config/atlassian-cli/config.toml
  ▾ Acme DC (2)
     ☑ ENG-106 In Revie  ↑/↓ navigate · Enter confirm · Esc cancel · saved to config.toml
       Rotate SAML cert
