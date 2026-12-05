@@ -167,6 +167,7 @@ pub async fn run_multi_site_sync(
                 summary: outcome.summary,
                 error,
                 circuit_open,
+                warnings: outcome.warnings,
             }
         });
     }

@@ -506,6 +506,10 @@ fn test_multi_site_collision_isolation_and_federated_search() {
     let corp_counts = storage.cache_counts_for_site("corp-dc").unwrap();
     assert_eq!(corp_counts.issues, 2);
     assert_eq!(corp_counts.pages, 1);
+    assert_eq!(
+        storage.issue_and_page_counts_for_site("corp-dc").unwrap(),
+        (2, 1)
+    );
     assert_eq!(storage.cache_counts().unwrap().issues, 3);
 }
 

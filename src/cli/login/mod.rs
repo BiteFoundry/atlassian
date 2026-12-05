@@ -31,6 +31,7 @@ pub(super) struct LoginParams {
     pub(super) client_secret: Option<String>,
     pub(super) account: Option<String>,
     pub(super) name: Option<String>,
+    pub(super) no_activate: bool,
 }
 
 /// Picks the user a login belongs to from the per-product probe (see

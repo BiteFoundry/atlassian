@@ -171,6 +171,7 @@ fn jira_core_write_tools() -> Vec<McpToolDef> {
                     "priority": { "type": "string", "description": "New Jira priority name (e.g. High, Medium, Low)." },
                     "assignee_id": { "type": ["string", "null"], "description": "Account ID or 'me'; a display name or email is resolved when the ID is rejected." },
                     "labels": { "type": "array", "items": { "type": "string" }, "description": "Replaces all labels; pass [] to clear." },
+                    "expected_updated": { "type": "string", "description": "summary.updated_at from your last read; the update is refused with zero writes when the issue changed since." },
                     "compact": { "type": "boolean", "default": true, "description": "Set false for the full response structure." }
                 },
                 "required": ["key"],

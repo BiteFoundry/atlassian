@@ -109,8 +109,11 @@ pub enum WikiCommand {
     #[command(visible_alias = "c")]
     Comment {
         page_id: String,
-        #[arg(allow_hyphen_values = true)]
-        body: String,
+        #[arg(allow_hyphen_values = true, required_unless_present = "body_file")]
+        body: Option<String>,
+        /// Read the comment Markdown from a file (`-` reads stdin)
+        #[arg(long = "body-file", value_name = "PATH", conflicts_with = "body")]
+        body_file: Option<PathBuf>,
         #[arg(short = 'j', long)]
         json: bool,
     },

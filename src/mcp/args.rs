@@ -220,6 +220,7 @@ fn validate_jira_write_args(name: &str, args: &Args<'_>) -> Result<bool, String>
 
 fn validate_update_jira_issue_args(args: &Args<'_>) -> Result<(), String> {
     let _ = args.required_str("key")?;
+    let _ = args.optional_str("expected_updated")?;
     let _ = args.optional_bool("dry_run")?;
     let _ = args.optional_bool("compact")?;
     let summary = args.optional_str("summary")?;

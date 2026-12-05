@@ -78,12 +78,12 @@ impl McpOptions {
 pub(super) struct SharedSitePool(pub(super) OnceLock<SiteClientPool>);
 
 impl SharedSitePool {
-    pub(super) fn get(&self, config: &AppConfig) -> Option<&SiteClientPool> {
+    pub(super) fn get(&self, config: &AppConfig) -> anyhow::Result<&SiteClientPool> {
         if let Some(pool) = self.0.get() {
-            return Some(pool);
+            return Ok(pool);
         }
-        let pool = SiteClientPool::from_config(config).ok()?;
-        Some(self.0.get_or_init(|| pool))
+        let pool = SiteClientPool::from_config(config)?;
+        Ok(self.0.get_or_init(|| pool))
     }
 }
 
@@ -144,12 +144,14 @@ pub(super) fn resolve_mcp_client(
             fallback_client.clone(),
         ));
     }
-    if let Some(pool) = site_pool.get(config) {
-        if let Ok(c) = pool.client_for(&canonical) {
-            return Ok((c.site_id().to_string(), c));
-        }
+    // A pool that cannot be built (TLS roots, config) is not an unknown site: report its error.
+    let pool = site_pool
+        .get(config)
+        .map_err(|err| format!("could not prepare a client for site '{trimmed}': {err:#}"))?;
+    match pool.client_for(&canonical) {
+        Ok(c) => Ok((c.site_id().to_string(), c)),
+        Err(_) => Err(format!("site not found: '{trimmed}'")),
     }
-    Err(format!("site not found: '{trimmed}'"))
 }
 
 pub(super) async fn refresh_mcp_issue_cache(

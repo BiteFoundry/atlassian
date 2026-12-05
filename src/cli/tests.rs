@@ -909,9 +909,11 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     )
     .unwrap();
     match cli.command.unwrap() {
-        Command::Jira(JiraSubcommand::Comment { key, body, json }) => {
+        Command::Jira(JiraSubcommand::Comment {
+            key, body, json, ..
+        }) => {
             assert_eq!(key, "FLS-14");
-            assert_eq!(body, bullet);
+            assert_eq!(body.as_deref(), Some(bullet));
             assert!(json);
         }
         other => panic!("unexpected: {other:?}"),
@@ -1050,10 +1052,11 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
                     page_id,
                     body,
                     json,
+                    ..
                 },
         } => {
             assert_eq!(page_id, "502");
-            assert_eq!(body, bullet);
+            assert_eq!(body.as_deref(), Some(bullet));
             assert!(json);
         }
         other => panic!("unexpected: {other:?}"),
@@ -1177,9 +1180,10 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
             page_id,
             body,
             json,
+            ..
         }) => {
             assert_eq!(page_id, "502");
-            assert_eq!(body, bullet);
+            assert_eq!(body.as_deref(), Some(bullet));
             assert!(json);
         }
         other => panic!("unexpected: {other:?}"),
@@ -1267,7 +1271,7 @@ fn parses_hyphen_leading_free_text_and_preserves_flags_missing_values_and_help()
     .unwrap();
     match cli.command.unwrap() {
         Command::Jira(JiraSubcommand::Comment { body, json, .. }) => {
-            assert_eq!(body, "--json");
+            assert_eq!(body.as_deref(), Some("--json"));
             assert!(!json);
         }
         other => panic!("unexpected: {other:?}"),
@@ -1923,4 +1927,57 @@ fn unauthenticated_coded_error_returns_not_authenticated_code() {
         "expected not_authenticated error code, got: {payload}"
     );
     assert_eq!(payload["message"], "Login required.");
+}
+
+#[test]
+fn comment_and_section_inputs_accept_files_or_stdin() {
+    let cli: Cli = try_parse_cli_from(
+        "atlassian",
+        ["atlassian", "comment", "FLS-14", "--body-file", "-"],
+    )
+    .unwrap();
+    match cli.command.unwrap() {
+        Command::Jira(JiraSubcommand::Comment {
+            body, body_file, ..
+        }) => {
+            assert_eq!(body, None);
+            assert_eq!(body_file, Some(std::path::PathBuf::from("-")));
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+    let missing: Result<Cli, _> =
+        try_parse_cli_from("atlassian", ["atlassian", "comment", "FLS-14"]);
+    assert!(missing.is_err(), "a comment needs a body or --body-file");
+    let section_file: Result<Cli, _> = try_parse_cli_from(
+        "atlassian",
+        [
+            "atlassian",
+            "wiki",
+            "edit",
+            "502",
+            "--replace-section-file",
+            "Status",
+            "notes.md",
+        ],
+    );
+    assert!(section_file.is_ok(), "{section_file:?}");
+    let both: Result<Cli, _> = try_parse_cli_from(
+        "atlassian",
+        [
+            "atlassian",
+            "wiki",
+            "edit",
+            "502",
+            "--replace-section-file",
+            "Status",
+            "notes.md",
+            "--replace-section",
+            "Status",
+            "x",
+        ],
+    );
+    assert!(
+        both.is_err(),
+        "--replace-section and --replace-section-file conflict"
+    );
 }

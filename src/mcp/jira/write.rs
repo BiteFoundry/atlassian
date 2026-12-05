@@ -116,6 +116,7 @@ pub(in crate::mcp) async fn update_jira_issue(ctx: &McpContext<'_>) -> Result<Va
     let priority = args.optional_str("priority")?;
     let raw_assignee = args.optional_nullable_str("assignee_id")?;
     let labels = args.optional_str_array_opt("labels")?;
+    let expected_updated = args.optional_str("expected_updated")?;
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
     let (target_site, target_client) = ctx.resolve_client(site_arg.as_deref())?;
@@ -136,6 +137,7 @@ pub(in crate::mcp) async fn update_jira_issue(ctx: &McpContext<'_>) -> Result<Va
         priority,
         assignee_id,
         labels,
+        expected_updated,
     };
     if args.optional_bool("dry_run")?.unwrap_or(false) {
         let preview = target_client

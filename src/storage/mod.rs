@@ -295,6 +295,18 @@ impl Storage {
             pages: pages.max(0) as usize,
         })
     }
+
+    /// Cached issue and page counts of one site: the two figures site listings show.
+    pub fn issue_and_page_counts_for_site(&self, site_id: &str) -> Result<(usize, usize)> {
+        let conn = self.read_conn()?;
+        let issues: i64 = conn
+            .prepare_cached("SELECT COUNT(*) FROM issues WHERE site_id = ?1")?
+            .query_row([site_id], |r| r.get(0))?;
+        let pages: i64 = conn
+            .prepare_cached("SELECT COUNT(*) FROM pages WHERE site_id = ?1")?
+            .query_row([site_id], |r| r.get(0))?;
+        Ok((issues.max(0) as usize, pages.max(0) as usize))
+    }
 }
 
 fn map_site_record_row(row: &Row<'_>) -> rusqlite::Result<SiteRecord> {

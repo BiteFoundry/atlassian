@@ -52,6 +52,7 @@ pub(super) async fn dispatch_shared_command(
             client_secret,
             account,
             name,
+            no_activate,
             json,
         } => {
             Box::pin(cmd_login(
@@ -72,6 +73,7 @@ pub(super) async fn dispatch_shared_command(
                     client_secret,
                     account,
                     name,
+                    no_activate,
                 },
                 json,
             ))
@@ -140,6 +142,8 @@ pub(super) async fn dispatch_shared_command(
             token,
             allow_keyless,
             cors_origin,
+            mcp_allow_write,
+            mcp_max_output_chars,
         } => {
             let scoped = apply_site_override(cfg, site_override.as_deref())?;
             let (_auth, client, storage) = open_runtime(&scoped, false)?;
@@ -153,6 +157,8 @@ pub(super) async fn dispatch_shared_command(
                     token,
                     allow_keyless,
                     cors_origins: cors_origin,
+                    mcp_allow_write,
+                    mcp_max_output_chars,
                 },
             ))
             .await
@@ -225,6 +231,7 @@ pub(super) async fn cmd_tui(
                 client_secret: None,
                 account: None,
                 name: None,
+                no_activate: false,
             },
             false,
         )
@@ -369,6 +376,9 @@ pub(super) async fn cmd_sync(
                 } else {
                     println!("  - {} ({}): {}", s.site_id, s.site_url, s.summary);
                 }
+                for warning in &s.warnings {
+                    println!("    warning: {warning}");
+                }
             }
             println!(
                 "Cache counts: projects={}, boards={}, issues={}, spaces={}, pages={}",
@@ -385,19 +395,23 @@ pub(super) async fn cmd_sync(
     }
 
     let (_auth, client, storage) = open_runtime(cfg, true)?;
-    let summary = sync::bootstrap_workspace(&client, &storage).await?;
+    let (summary, warnings) = sync::sync_site(client.site_id(), &client, &storage).await?;
     let counts = storage.cache_counts()?;
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
-                "ok": true,
-                "summary": summary,
-                "counts": counts,
-            }))?
-        );
+        let mut payload = json!({
+            "ok": true,
+            "summary": summary,
+            "counts": counts,
+        });
+        if !warnings.is_empty() {
+            payload["warnings"] = json!(warnings);
+        }
+        println!("{}", serde_json::to_string_pretty(&payload)?);
     } else {
         println!("Sync complete: {summary}");
+        for warning in &warnings {
+            println!("  warning: {warning}");
+        }
         println!(
             "Cache counts: projects={}, boards={}, issues={}, spaces={}, pages={}",
             counts.projects, counts.boards, counts.issues, counts.spaces, counts.pages

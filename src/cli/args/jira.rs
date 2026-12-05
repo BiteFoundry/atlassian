@@ -179,6 +179,9 @@ pub enum JiraSubcommand {
         status: Option<String>,
         #[arg(short = 'c', long, allow_hyphen_values = true)]
         comment: Option<String>,
+        /// Read the transition comment Markdown from a file (`-` reads stdin)
+        #[arg(long = "comment-file", value_name = "PATH", conflicts_with = "comment")]
+        comment_file: Option<PathBuf>,
         #[arg(short = 'l', long)]
         list: bool,
         #[arg(short = 'j', long)]
@@ -203,8 +206,11 @@ pub enum JiraSubcommand {
     #[command(visible_alias = "c")]
     Comment {
         key: String,
-        #[arg(allow_hyphen_values = true)]
-        body: String,
+        #[arg(allow_hyphen_values = true, required_unless_present = "body_file")]
+        body: Option<String>,
+        /// Read the comment Markdown from a file (`-` reads stdin)
+        #[arg(long = "body-file", value_name = "PATH", conflicts_with = "body")]
+        body_file: Option<PathBuf>,
         #[arg(short = 'j', long)]
         json: bool,
     },
@@ -314,6 +320,9 @@ pub enum JiraWorkflow {
         /// Markdown worklog comment
         #[arg(short = 'c', long, allow_hyphen_values = true)]
         comment: Option<String>,
+        /// Read the worklog comment Markdown from a file (`-` reads stdin)
+        #[arg(long = "comment-file", value_name = "PATH", conflicts_with = "comment")]
+        comment_file: Option<PathBuf>,
         #[arg(short = 'j', long)]
         json: bool,
     },

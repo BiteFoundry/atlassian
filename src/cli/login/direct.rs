@@ -101,15 +101,33 @@ pub(in crate::cli) async fn cmd_login(
     )
     .await?;
 
+    let previous_default = cfg.default_site_profile().map(|site| site.id);
+    // --no-activate keeps an existing default; without one the new site is the target anyway.
+    let keep_default = previous_default.clone().filter(|_| params.no_activate);
     persist_login(
         cfg,
         &target,
         &candidate_profile,
         use_multi_site,
+        keep_default,
         (!primary_is_reused).then_some(&creds),
         verified.new_confluence_credential.as_ref(),
     )?;
-    print_login_result(&candidate_profile, &verified, json_out)
+    let default_site = cfg.default_site_profile().map(|site| site.id);
+    if let (Some(previous), Some(current)) = (&previous_default, &default_site) {
+        if !previous.eq_ignore_ascii_case(current) {
+            // stderr, so --json output stays a single JSON document.
+            eprintln!(
+                "Default site switched from '{previous}' to '{current}'. Pass --no-activate to log in without switching."
+            );
+        }
+    }
+    print_login_result(
+        &candidate_profile,
+        &verified,
+        default_site.as_deref(),
+        json_out,
+    )
 }
 
 fn resolve_login_target(
@@ -528,6 +546,7 @@ fn persist_login(
     target: &ResolvedLoginTarget,
     candidate_profile: &SiteProfile,
     use_multi_site: bool,
+    keep_default: Option<String>,
     primary_creds_to_save: Option<&StoredCredentials>,
     new_confluence_credential: Option<&(String, StoredCredentials)>,
 ) -> Result<()> {
@@ -542,12 +561,12 @@ fn persist_login(
     if use_multi_site {
         cfg.materialize_legacy_site();
         cfg.upsert_site(candidate_profile.clone());
-        if target.target_site.is_none() {
+        if let Some(keep) = keep_default {
+            cfg.default_site = Some(keep);
+        } else if target.target_site.is_none() {
             cfg.default_site = Some(candidate_profile.id.clone());
-            cfg.site_url = target.site_url.clone();
-            cfg.confluence_url = target.confluence_url.clone();
-            cfg.deployment = target.deployment;
-        } else if cfg
+        }
+        if cfg
             .default_site
             .as_deref()
             .is_some_and(|d| d.eq_ignore_ascii_case(&candidate_profile.id))
@@ -567,6 +586,7 @@ fn persist_login(
 fn print_login_result(
     candidate_profile: &SiteProfile,
     verified: &VerifiedLogin,
+    default_site: Option<&str>,
     json_out: bool,
 ) -> Result<()> {
     let effective_site_url = verified.probe_client.site_url();
@@ -579,6 +599,7 @@ fn print_login_result(
             serde_json::to_string_pretty(&json!({
                 "ok": true,
                 "site_id": candidate_profile.id,
+                "default_site": default_site,
                 "deployment": effective_deployment,
                 "site_url": effective_site_url,
                 "confluence_url": effective_conf_url,

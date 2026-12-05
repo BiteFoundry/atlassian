@@ -4,10 +4,7 @@ mod ansi;
 mod board;
 mod plain;
 
-use std::{
-    io::{self, Write},
-    path::Path,
-};
+use std::io::{self, Write};
 
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
@@ -48,22 +45,6 @@ pub(crate) fn delete_gate(yes: bool, json: bool, answer: Option<&str>) -> Result
         bail!("Cancelled; item was not deleted.");
     }
     Ok(())
-}
-
-pub(super) fn read_body_arg(
-    body: Option<&str>,
-    body_file: Option<&Path>,
-) -> Result<Option<String>> {
-    match (body, body_file) {
-        (Some(_), Some(_)) => bail!("`--body` and `--body-file` cannot be used together."),
-        (Some(b), None) => Ok(Some(b.to_string())),
-        (None, Some(path)) => {
-            let content = std::fs::read_to_string(path)
-                .with_context(|| format!("Failed to read body file: {}", path.display()))?;
-            Ok(Some(content))
-        }
-        (None, None) => Ok(None),
-    }
 }
 
 pub(super) fn prompt_line(prompt: &str) -> Result<String> {

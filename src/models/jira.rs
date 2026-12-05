@@ -436,6 +436,10 @@ pub struct IssueUpdate {
     )]
     pub assignee_id: Option<Option<String>>,
     pub labels: Option<Vec<String>>,
+    /// `updated` timestamp from the caller's last read. When set, the edit is refused with HTTP 409
+    /// unless the issue's current `fields.updated` still matches, compared right before the write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_updated: Option<String>,
 }
 
 fn deserialize_assignee_patch<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>

@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{atlassian::body::TextReplacement, models::IssueUpdate};
+use crate::{
+    atlassian::body::{SectionReplacement, TextReplacement},
+    models::IssueUpdate,
+};
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HealthResponse {
@@ -218,6 +221,12 @@ pub struct UpdatePageBody {
     pub body_markdown: Option<String>,
     pub append_markdown: Option<String>,
     pub replace_text: Option<TextReplacement>,
+    /// `{"heading", "markdown"}`: replace the section under an exact heading (Cloud ADF pages).
+    #[serde(default)]
+    pub(crate) replace_section: Option<SectionReplacement>,
+    /// Preview the computed changes with zero upstream writes and no cache update.
+    #[serde(default)]
+    pub dry_run: bool,
     #[serde(default)]
     pub prev_version: i32,
     #[serde(default)]
