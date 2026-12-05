@@ -54,11 +54,11 @@ pub fn report_error(err: &anyhow::Error) {
 }
 
 pub async fn run() -> Result<()> {
-    let mut cfg = AppConfig::load()?;
     let persona = Persona::detect();
     match persona {
         Persona::Jira => {
             let cli: Cli = parse::parse_cli_with_stack("atlassian");
+            let mut cfg = AppConfig::load()?;
             let site_override = cli.site.clone();
             let theme_override = cli.theme.clone();
             let no_nerd_fonts = cli.no_nerd_fonts;
@@ -86,6 +86,7 @@ pub async fn run() -> Result<()> {
                     "confluence"
                 };
             let cli: ConfluenceCli = parse::parse_cli_with_stack(name);
+            let mut cfg = AppConfig::load()?;
             let site_override = cli.site.clone();
             let theme_override = cli.theme.clone();
             let no_nerd_fonts = cli.no_nerd_fonts;
