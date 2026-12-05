@@ -443,3 +443,49 @@ async fn html_preview_inline_svg_pixel_protocol_queues_pending_graphic_and_skips
         pg.rect
     );
 }
+
+#[tokio::test]
+async fn html_preview_reuses_cropped_pixel_payload_while_the_crop_is_unchanged() {
+    let (app, mut ui, _rx) = make_test_app_and_ui();
+    ui.graphics_caps = TerminalGraphicsCaps {
+        protocol: TerminalImageProtocol::Sixel,
+        cell_px: (8, 16),
+        cell_px_exact: true,
+    };
+    // Taller than the viewport, so only a crop of the decoded image is visible.
+    let html = r##"<svg width="120" height="1200"><rect width="120" height="1200" fill="#16a34a"/></svg>"##;
+    let mut ov = HtmlPreviewOverlay::new("Tall SVG", html);
+
+    let frame_payload = |ov: &mut HtmlPreviewOverlay, ui: &mut UiState| {
+        render_overlay_text(ov, &app, ui, 90, 20);
+        assert_eq!(ui.pending_pixel_graphics.len(), 1);
+        Arc::clone(ui.pending_pixel_graphics[0].payload.as_ref().unwrap())
+    };
+    let first = frame_payload(&mut ov, &mut ui);
+    let full = ov
+        .graphic_cache
+        .values()
+        .next()
+        .unwrap()
+        .1
+        .pixel_payload
+        .clone();
+    assert!(
+        !full.is_some_and(|f| Arc::ptr_eq(&f, &first)),
+        "the visible payload must be a crop"
+    );
+
+    let second = frame_payload(&mut ov, &mut ui);
+    assert!(
+        Arc::ptr_eq(&first, &second),
+        "same crop must reuse the memoized payload"
+    );
+    assert_eq!(ov.crop_memo.len(), 1);
+
+    ov.graphic_cache.clear();
+    let third = frame_payload(&mut ov, &mut ui);
+    assert!(
+        !Arc::ptr_eq(&first, &third),
+        "a new decode must not reuse the old crop"
+    );
+}

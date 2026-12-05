@@ -165,7 +165,7 @@ fn run_page_like_search(
         clauses.join(" AND ")
     );
 
-    let mut stmt = conn.prepare(&sql)?;
+    let mut stmt = conn.prepare_cached(&sql)?;
     let limit_val = limit as i64;
     let mut dyn_params: Vec<&dyn ToSql> = Vec::with_capacity(tokens.len() + 2);
     for tok in &tokens {
