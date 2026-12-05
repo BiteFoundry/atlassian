@@ -171,7 +171,7 @@ fn draw_issues_list(
 ) {
     // Issue list (density-aware: Cozy = 2 lines per issue, Compact = 1 line per issue)
     // In multi-site All Sites mode, renders collapsible site group headers with viewport scroll.
-    let issues_with_sites = app.filtered_issues_with_sites(ui);
+    let issues_with_sites = app.filtered_issue_refs(ui);
     let list_h = area.height.saturating_sub(1) as usize;
     let i_lines = if issues_with_sites.is_empty() {
         ui.issue_ui.issue_scroll = 0;
@@ -197,7 +197,7 @@ fn draw_issues_list(
 }
 
 fn build_multi_site_issue_rows(
-    issues_with_sites: &[(String, IssueSummary)],
+    issues_with_sites: &[(&str, &IssueSummary)],
     app: &AppState,
     ui: &UiState,
 ) -> Vec<IssueNavRow> {
@@ -209,7 +209,7 @@ fn build_multi_site_issue_rows(
     }
     for (sid, _) in issues_with_sites {
         if !site_order.iter().any(|s| s.eq_ignore_ascii_case(sid)) {
-            site_order.push(sid.clone());
+            site_order.push(sid.to_string());
         }
     }
 
@@ -244,7 +244,7 @@ fn render_multi_site_issues(
     area: Rect,
     focused: bool,
     sidebar_style: Style,
-    issues_with_sites: &[(String, IssueSummary)],
+    issues_with_sites: &[(&str, &IssueSummary)],
     app: &AppState,
     ui: &mut UiState,
 ) -> Vec<Line<'static>> {
@@ -357,7 +357,7 @@ fn render_multi_site_issues(
                     sidebar_style,
                     indented: true,
                     sel,
-                    issue: &issues_with_sites[*abs_idx].1,
+                    issue: issues_with_sites[*abs_idx].1,
                 };
                 cursor_y = push_issue_row_lines(&spec, *abs_idx, cursor_y, ui, &mut i_lines);
             }
@@ -370,7 +370,7 @@ fn render_single_site_issues(
     area: Rect,
     focused: bool,
     sidebar_style: Style,
-    issues: &[IssueSummary],
+    issues: &[&IssueSummary],
     app: &AppState,
     ui: &mut UiState,
 ) -> Vec<Line<'static>> {
@@ -408,7 +408,7 @@ fn render_single_site_issues(
             sidebar_style,
             indented: false,
             sel,
-            issue: &issues[abs_idx],
+            issue: issues[abs_idx],
         };
         cursor_y = push_issue_row_lines(&spec, abs_idx, cursor_y, ui, &mut i_lines);
     }

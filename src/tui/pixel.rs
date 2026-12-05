@@ -16,10 +16,7 @@ use ratatui::{backend::CrosstermBackend, layout::Rect, Terminal};
 use tokio::sync::mpsc;
 
 use crate::{
-    img_preview::{
-        self, ActivePixelGraphic, RenderedTerminalImage, TerminalImageProtocol,
-        DEFAULT_MAX_IMAGE_CACHE_ENTRIES, MAX_IMAGE_CACHE_BYTES,
-    },
+    img_preview::{self, ActivePixelGraphic, RenderedTerminalImage, TerminalImageProtocol},
     ui::{
         self,
         app::{AppState, UiMsg, UiState},
@@ -36,7 +33,8 @@ pub(super) struct PixelDecodeMsg {
     pub(super) cache_key: String,
     pub(super) att_id: String,
     pub(super) raw_bytes: Option<Arc<[u8]>>,
-    pub(super) rendered: std::result::Result<RenderedTerminalImage, String>,
+    /// `None`: the attachment sniffed as HTML and opened in the HTML preview instead.
+    pub(super) rendered: Option<std::result::Result<RenderedTerminalImage, String>>,
 }
 
 /// Overlay Z-order guard: blocks inline pixel graphics whenever any modal overlay is active,
@@ -74,7 +72,7 @@ pub(super) fn resolve_pixel_payload<'a>(
     app: &'a AppState,
 ) -> Option<Cow<'a, str>> {
     let parsed = parse_pixel_key(cache_key);
-    let rendered = app.pixel_image_cache.get(parsed.base_key)?;
+    let rendered = app.image_cache.get(parsed.base_key)?;
     if !rendered.protocol.is_pixel() {
         return None;
     }
@@ -121,7 +119,7 @@ pub(super) fn build_desired_pixels(
             (clamped.width, clamped.height, p.len())
         } else {
             let parsed = parse_pixel_key(&pg.cache_key);
-            let Some(r) = app.pixel_image_cache.get(parsed.base_key) else {
+            let Some(r) = app.image_cache.get(parsed.base_key) else {
                 continue;
             };
             if !r.protocol.is_pixel() || r.pixel_payload.is_none() {
@@ -154,16 +152,13 @@ pub(super) fn build_desired_pixels(
     (desired, inline_payloads)
 }
 
-/// Manages the 8 MiB decoded image cache
-/// (stored once in `AppState::pixel_image_cache`), raw attachment byte reuse across
-/// protocol/zoom toggles, and synchronized pixel placement state.
+/// Decodes pixel previews into the shared `AppState::image_cache`, reuses raw attachment
+/// bytes across protocol/zoom/theme toggles, and tracks synchronized pixel placement state.
 pub(super) struct PixelPreviewRuntime {
-    decoded_order: VecDeque<(String, usize)>,
-    decoded_bytes: usize,
     pub(super) raw_cache: HashMap<String, Arc<[u8]>>,
     raw_order: VecDeque<String>,
     raw_bytes: usize,
-    in_flight: HashSet<String>,
+    pub(super) in_flight: HashSet<String>,
     active_pixel_graphic: Option<(String, Rect, TerminalImageProtocol)>,
     pixel_tx: mpsc::UnboundedSender<PixelDecodeMsg>,
     pub(super) pixel_rx: mpsc::UnboundedReceiver<PixelDecodeMsg>,
@@ -173,8 +168,6 @@ impl PixelPreviewRuntime {
     pub(super) fn new() -> Self {
         let (pixel_tx, pixel_rx) = mpsc::unbounded_channel();
         Self {
-            decoded_order: VecDeque::new(),
-            decoded_bytes: 0,
             raw_cache: HashMap::new(),
             raw_order: VecDeque::new(),
             raw_bytes: 0,
@@ -228,7 +221,7 @@ impl PixelPreviewRuntime {
         let att_id = ov.cache_id(&att);
         let cache_key = ov.preview_image_cache_key(&att, ui.term_width, ui.term_height);
 
-        if app.pixel_image_cache.contains_key(&cache_key)
+        if app.image_cache.contains_key(&cache_key)
             || self.in_flight.contains(&cache_key)
             || tokio::runtime::Handle::try_current().is_err()
         {
@@ -268,6 +261,12 @@ impl PixelPreviewRuntime {
                         source_url: att.content_url.clone(),
                         html,
                     });
+                    let _ = tx.send(PixelDecodeMsg {
+                        cache_key,
+                        att_id,
+                        raw_bytes: None,
+                        rendered: None,
+                    });
                     return;
                 }
             }
@@ -286,7 +285,7 @@ impl PixelPreviewRuntime {
                 cache_key,
                 att_id,
                 raw_bytes: raw_opt,
-                rendered,
+                rendered: Some(rendered),
             });
         });
     }
@@ -302,34 +301,15 @@ impl PixelPreviewRuntime {
             self.insert_raw_bytes(msg.att_id, raw);
         }
         match msg.rendered {
-            Ok(img) => {
-                let entry_bytes = img.approx_heap_bytes().max(64);
-                if let Some(prev) = app.pixel_image_cache.remove(&msg.cache_key) {
-                    self.decoded_bytes = self
-                        .decoded_bytes
-                        .saturating_sub(prev.approx_heap_bytes().max(64));
-                    self.decoded_order.retain(|(k, _)| k != &msg.cache_key);
-                }
-                self.decoded_order
-                    .push_back((msg.cache_key.clone(), entry_bytes));
-                self.decoded_bytes = self.decoded_bytes.saturating_add(entry_bytes);
-                app.pixel_image_cache.insert(msg.cache_key, img);
-
-                while self.decoded_order.len() > DEFAULT_MAX_IMAGE_CACHE_ENTRIES
-                    || (self.decoded_bytes > MAX_IMAGE_CACHE_BYTES && self.decoded_order.len() > 1)
-                {
-                    let Some((old_key, old_bytes)) = self.decoded_order.pop_front() else {
-                        break;
-                    };
-                    self.decoded_bytes = self.decoded_bytes.saturating_sub(old_bytes);
-                    app.pixel_image_cache.remove(&old_key);
-                }
+            Some(Ok(img)) => {
+                app.image_cache.insert(msg.cache_key, img);
             }
-            Err(err) => {
+            Some(Err(err)) => {
                 if let Some(Overlay::ImagePreview(ov)) = ui.overlays.last_mut() {
                     ov.error = Some(err);
                 }
             }
+            None => {}
         }
     }
 

@@ -278,12 +278,6 @@ impl ImagePreviewOverlay {
     ) -> Option<(String, &'a RenderedTerminalImage)> {
         let cur = self.current()?;
         let proto_key = self.preview_image_cache_key(cur, area.width, area.height);
-        if self.protocol.is_pixel() {
-            return app
-                .pixel_image_cache
-                .get(&proto_key)
-                .map(|image| (proto_key, image));
-        }
         app.image_cache
             .get(&proto_key)
             .map(|rendered| (proto_key, rendered))

@@ -2325,3 +2325,22 @@ async fn interactive_sibling_prefetch_respects_budget_and_skips_cached_items() {
         .is_none());
     srv.abort();
 }
+
+#[tokio::test]
+async fn filtered_issue_refs_borrow_rows_and_resolve_sites() {
+    let (mut app, mut ui) = two_site_app();
+    shared_key_rows(&mut app, &mut ui);
+    app.issues
+        .push(sample_issue("OTHER-2", "Done", StatusCategory::Done));
+
+    let refs = app.filtered_issue_refs(&ui);
+    let sites: Vec<&str> = refs.iter().map(|(sid, _)| *sid).collect();
+    assert_eq!(sites, ["site-a", "site-b", crate::storage::DEFAULT_SITE_ID]);
+    assert!(std::ptr::eq(refs[2].1, &app.issues[2]), "rows are borrowed");
+    let cloned = app.filtered_issues_with_sites(&ui);
+    assert_eq!(cloned.len(), refs.len());
+    assert!(refs
+        .iter()
+        .zip(&cloned)
+        .all(|((sid, issue), (csid, cissue))| sid == csid && issue.key == cissue.key));
+}

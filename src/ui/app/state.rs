@@ -527,6 +527,9 @@ pub struct UiState {
     pub item_drag: DragDropState<AtlassianDragPayload, AtlassianDropTarget>,
     /// Coalesced pointer hover position & `Alt+M` mouse capture toggle state.
     pub hover: HoverState,
+    /// Scrollable body (below the 2-row header) of the issue inspector / wiki reader last drawn;
+    /// hovering it reveals the body scrollbar.
+    pub detail_body_rect: Rect,
     /// Pending terminal mouse capture mode transition requested by `Alt+M`.
     pub pending_mouse_capture: Option<bool>,
     /// User-resized left navigation rail width (`None` uses responsive defaults).
@@ -615,6 +618,7 @@ impl UiState {
             scrollbar_drag: ScrollbarDrag::new(),
             item_drag: DragDropState::new(),
             hover: HoverState::new(),
+            detail_body_rect: Rect::default(),
             pending_mouse_capture: None,
             nav_width_override: None,
             drawer_width_override: None,

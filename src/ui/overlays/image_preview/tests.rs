@@ -273,7 +273,7 @@ async fn draw_renders_protocol_badges_metadata_and_skips_active_pixel_cells() {
     overlay.protocol = proto;
     let cur = overlay.current().unwrap();
     let cache_key = overlay.preview_image_cache_key(cur, area.width, area.height);
-    app.pixel_image_cache.insert(
+    app.image_cache.insert(
         cache_key.clone(),
         make_stub_rendered_image(
             320,
@@ -376,11 +376,7 @@ async fn tall_image_scrolls_clamps_renders_scrollbar_and_close_pill() {
             "expected scrollable tall image for {proto:?}"
         );
 
-        if proto.is_pixel() {
-            app.pixel_image_cache.insert(base_key.clone(), rendered);
-        } else {
-            app.image_cache.insert(base_key.clone(), rendered);
-        }
+        app.image_cache.insert(base_key.clone(), rendered);
 
         let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
         let mut hitmap = HitMap::new();

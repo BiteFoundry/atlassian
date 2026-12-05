@@ -64,16 +64,19 @@ pub(super) enum TermEventOutcome {
     Quit,
 }
 
-fn hover_pos_is_reactive(pos: Option<Position>, ui: &UiState) -> bool {
+/// What a pointer position changes on screen: the hovered pane divider (highlighted) and
+/// whether it is inside a scrollable detail body (which reveals that body's scrollbar).
+fn hover_reactive_state(
+    pos: Option<Position>,
+    ui: &UiState,
+) -> (Option<ui::hitmap::DividerId>, bool) {
     let Some(p) = pos else {
-        return false;
+        return (None, false);
     };
-    if matches!(
-        ui.hitmap.hit(p.y, p.x),
-        Some(ui::hitmap::HitTarget::PaneDivider(_) | ui::hitmap::HitTarget::Scrollbar { .. })
-    ) {
-        return true;
-    }
+    let divider = match ui.hitmap.hit(p.y, p.x) {
+        Some(ui::hitmap::HitTarget::PaneDivider(id)) => Some(id),
+        _ => None,
+    };
     let detail_scrollable = match ui.active_tab {
         ui::app::WorkspaceTab::Issues => ui.issue_ui.detail_max_scroll > 0,
         ui::app::WorkspaceTab::Board => {
@@ -82,11 +85,10 @@ fn hover_pos_is_reactive(pos: Option<Position>, ui: &UiState) -> bool {
         ui::app::WorkspaceTab::Confluence => ui.confluence_ui.reader_max_scroll > 0,
         _ => false,
     };
-    detail_scrollable
-        && ui
-            .hitmap
-            .hit_rect_matching(p.y, p.x, |t| matches!(t, ui::hitmap::HitTarget::DetailPane))
-            .is_some()
+    (
+        divider,
+        detail_scrollable && ui.detail_body_rect.contains(p),
+    )
 }
 
 pub(super) fn flush_pending_terminal_io(guard: &TerminalGuard, ui: &mut UiState) {
@@ -136,8 +138,8 @@ pub(super) fn handle_terminal_event(
                                 *dirty = true;
                             }
                         } else if !ui.has_overlay()
-                            && (hover_pos_is_reactive(prev_pos, ui)
-                                || hover_pos_is_reactive(ui.hover.pos, ui))
+                            && hover_reactive_state(prev_pos, ui)
+                                != hover_reactive_state(ui.hover.pos, ui)
                         {
                             *dirty = true;
                         }

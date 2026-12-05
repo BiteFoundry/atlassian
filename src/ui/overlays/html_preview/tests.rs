@@ -374,6 +374,16 @@ async fn html_preview_inline_svg_renders_halfblocks_and_preserves_button_click_c
         screen1.contains("Clicked: 1"),
         "expected button onclick to fire after clicking below SVG:\n{screen1}"
     );
+
+    // A resize re-renders at the new width and drops the old-width entry.
+    let _ = render_overlay_text(&mut ov, &app, &mut ui, 70, 32);
+    let width = ov.last_content_rect.width;
+    assert_eq!(
+        ov.graphic_cache.len(),
+        1,
+        "old-width entry should be pruned"
+    );
+    assert!(ov.graphic_cache.keys().all(|&(_, w, _)| w == width));
 }
 
 #[tokio::test]

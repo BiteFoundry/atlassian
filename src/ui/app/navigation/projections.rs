@@ -32,12 +32,16 @@ impl AppState {
     }
 
     pub fn filtered_issues_with_sites(&self, ui: &UiState) -> Vec<(String, IssueSummary)> {
+        self.filtered_issue_refs(ui)
+            .into_iter()
+            .map(|(sid, issue)| (sid.to_string(), issue.clone()))
+            .collect()
+    }
+
+    /// [`Self::filtered_issues_with_sites`] without cloning, for per-frame rendering.
+    pub fn filtered_issue_refs(&self, ui: &UiState) -> Vec<(&str, &IssueSummary)> {
         let q = ui.issue_ui.local_filter.text.trim().to_ascii_lowercase();
-        let fallback_site = self
-            .site_scope
-            .site_id()
-            .unwrap_or(DEFAULT_SITE_ID)
-            .to_string();
+        let fallback_site = self.site_scope.site_id().unwrap_or(DEFAULT_SITE_ID);
         self.issues
             .iter()
             .enumerate()
@@ -55,9 +59,8 @@ impl AppState {
                 let sid = self
                     .issue_site_ids
                     .get(idx)
-                    .cloned()
-                    .unwrap_or_else(|| fallback_site.clone());
-                (sid, it.clone())
+                    .map_or(fallback_site, String::as_str);
+                (sid, it)
             })
             .collect()
     }
