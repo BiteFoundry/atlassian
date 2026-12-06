@@ -7,7 +7,7 @@ use crate::{
 
 use super::{
     apply_scroll_clamped,
-    inline_text::{open_selected_space, step_space_selection},
+    inline_text::{enter_selected_space, step_space_selection},
     step_index,
 };
 
@@ -264,7 +264,7 @@ pub(in crate::ui::action) fn activate_selection(app: &mut AppState, ui: &mut UiS
         WorkspaceTab::Confluence => match ui.focus {
             PaneFocus::Nav => {
                 if ui.confluence_ui.nav_section == 0 {
-                    open_selected_space(app, ui);
+                    enter_selected_space(app, ui);
                 } else {
                     let site_id = app.active_space_site_id(ui).map(str::to_string);
                     let tree = app.current_confluence_tree(ui);

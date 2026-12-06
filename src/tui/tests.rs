@@ -4,11 +4,9 @@ use std::{
 };
 
 use bitefoundry_media::pixel_layer::{parse_pixel_key, PixelLayerTracker};
-use bitefoundry_tui_chrome::{
-    event_invalidates_hitmap, mark_always_update_rects, WHICH_KEY_TIMEOUT,
-};
+use bitefoundry_tui_chrome::{event_invalidates_hitmap, WHICH_KEY_TIMEOUT};
 use ratatui::{
-    buffer::Buffer,
+    buffer::{Buffer, CellDiffOption},
     crossterm::event::{
         Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
         MouseEventKind,
@@ -370,24 +368,36 @@ fn test_parse_pixel_key_and_pixel_layer_tracker_erase_transitions() {
 }
 
 #[test]
-fn mark_rects_always_update_forces_diff_only_on_erased_pixel_cells() {
+fn pixel_erase_repaint_covers_cjk_guard_and_erase_margin_only() {
     let prev = Buffer::with_lines([
         "header line ",
         "한글text1234",
         "body content",
         "footer bar  ",
+        "status line ",
+        "last row    ",
     ]);
     let mut next = prev.clone();
     assert!(prev.diff(&next).is_empty());
 
     mark_always_update_rects(&mut next, &[Rect::new(3, 1, 5, 2)]);
 
+    // Graphic at x=3..8, y=1..3. The terminal erase clears two extra columns and rows, and
+    // the repaint adds one left column for a split CJK cell: x=2..=9, y=1..=4.
+    for y in 0..6u16 {
+        for x in 0..12u16 {
+            let forced = next[(x, y)].diff_option == CellDiffOption::AlwaysUpdate;
+            let inside = (2..=9).contains(&x) && (1..=4).contains(&y);
+            assert_eq!(forced, inside, "cell ({x}, {y})");
+        }
+    }
     let diff = prev.diff(&next);
-    assert!(!diff.is_empty());
-    assert!(diff.iter().all(|&(_, y, _)| y == 1 || y == 2));
-    assert!(diff.iter().any(|&(x, y, _)| x == 2 && y == 1));
-    assert!(diff.iter().any(|&(x, y, _)| x == 4 && y == 1));
-    assert!(diff.iter().any(|&(x, y, _)| x == 3 && y == 2));
+    for (x, y) in [(2, 1), (4, 1), (9, 2), (3, 3), (9, 4)] {
+        assert!(
+            diff.iter().any(|&(dx, dy, _)| (dx, dy) == (x, y)),
+            "({x}, {y}) not repainted"
+        );
+    }
 }
 
 #[test]

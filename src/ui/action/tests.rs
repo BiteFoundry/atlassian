@@ -823,6 +823,75 @@ fn spaces_section(app: &mut AppState, ui: &mut UiState) {
 }
 
 #[tokio::test]
+async fn wiki_keyboard_opens_space_tree_page_and_returns_to_spaces() {
+    use ratatui::crossterm::event::KeyCode;
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    spaces_section(&mut app, &mut ui);
+    let site = app.tree_site(&ui);
+    let parent = PageSummary {
+        id: "p-parent".into(),
+        space_key: "ENG".into(),
+        title: "Architecture".into(),
+        has_children: Some(true),
+        ..Default::default()
+    };
+    let child = PageSummary {
+        id: "p-child".into(),
+        space_key: "ENG".into(),
+        title: "Child Doc".into(),
+        parent_id: Some("p-parent".into()),
+        ..Default::default()
+    };
+    app.root_pages_by_space
+        .insert(SiteKey::new(&site, "ENG"), vec![parent]);
+    app.page_children_map
+        .insert(SiteKey::new(&site, "p-parent"), vec![child]);
+    let parent_node = SiteKey::new(&site, "p-parent");
+    let press = |app: &mut AppState, ui: &mut UiState, code: KeyCode| {
+        let action = key_action(ui, code).unwrap();
+        dispatch(action, app, ui);
+    };
+
+    // Enter on a space moves into its page tree.
+    ui.confluence_ui.selected_tree_row = 5;
+    press(&mut app, &mut ui, KeyCode::Enter);
+    assert_eq!(ui.confluence_ui.nav_section, 1);
+    assert_eq!(ui.confluence_ui.selected_tree_row, 0);
+
+    // `l` on a space does the same and does not toggle a tree row.
+    ui.confluence_ui.nav_section = 0;
+    press(&mut app, &mut ui, KeyCode::Char('l'));
+    assert_eq!(ui.confluence_ui.nav_section, 1);
+    assert!(!app.expanded_pages.contains(&parent_node));
+
+    // Enter on a tree row opens the page (and expands it).
+    press(&mut app, &mut ui, KeyCode::Enter);
+    assert_eq!(
+        app.active_page_target.as_ref().map(|(_, id)| id.as_str()),
+        Some("p-parent")
+    );
+    assert!(app.expanded_pages.contains(&parent_node));
+
+    // `h`: leaf child -> visible parent -> collapse parent -> back to SPACES.
+    press(&mut app, &mut ui, KeyCode::Char('j'));
+    assert_eq!(ui.confluence_ui.selected_tree_row, 1);
+    press(&mut app, &mut ui, KeyCode::Char('h'));
+    assert_eq!(ui.confluence_ui.selected_tree_row, 0);
+    assert_eq!(ui.confluence_ui.nav_section, 1);
+    press(&mut app, &mut ui, KeyCode::Char('h'));
+    assert!(!app.expanded_pages.contains(&parent_node));
+    assert_eq!(ui.confluence_ui.nav_section, 1);
+    press(&mut app, &mut ui, KeyCode::Char('h'));
+    assert_eq!(ui.confluence_ui.nav_section, 0);
+
+    // An empty tree also returns to SPACES.
+    app.root_pages_by_space.clear();
+    ui.confluence_ui.nav_section = 1;
+    press(&mut app, &mut ui, KeyCode::Left);
+    assert_eq!(ui.confluence_ui.nav_section, 0);
+}
+
+#[tokio::test]
 async fn slash_activates_space_filter_only_in_spaces_section() {
     use ratatui::crossterm::event::KeyCode;
     let (mut app, mut ui, _dir) = test_app_and_ui();

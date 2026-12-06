@@ -151,6 +151,73 @@ async fn write_targets_site_of_selected_row_not_opened_issue() {
     );
 }
 
+/// Search tab: writes target the selected Jira hit on its own site, never the opened issue.
+#[tokio::test]
+async fn search_tab_write_targets_selected_hit_not_opened_issue() {
+    use crate::models::{SearchHitKind, UnifiedSearchHit};
+    use crate::ui::{hitmap::HitTarget, keymap::Action};
+    let (mut app, mut ui) = two_site_app();
+    app.active_issue = Some(IssueDetail {
+        summary: sample_issue("X-1", "To Do", StatusCategory::Todo),
+        ..Default::default()
+    });
+    app.active_issue_site_id = Some("site-a".into());
+    let hit = |kind, id: &str| UnifiedSearchHit {
+        kind,
+        id_or_key: id.into(),
+        container: String::new(),
+        title: id.into(),
+        snippet: String::new(),
+        status_or_version: String::new(),
+        updated_at: String::new(),
+        web_url: String::new(),
+    };
+    app.search_hits = vec![
+        hit(SearchHitKind::ConfluencePage, "123"),
+        hit(SearchHitKind::JiraIssue, "B-2"),
+    ];
+    app.search_hit_site_ids = vec!["site-a".into(), "site-b".into()];
+    ui.active_tab = WorkspaceTab::Search;
+    ui.search_ui.selected_hit = 0;
+    assert_eq!(app.selected_issue_ref(&ui), None, "page hit has no issue");
+
+    // Right-click the Jira hit, then Assign to me.
+    ui.hitmap.clear();
+    ui.hitmap.add_line(2, 6, 30, HitTarget::SearchHit(1));
+    crate::ui::action::dispatch(
+        Action::MouseRightClick { row: 6, col: 10 },
+        &mut app,
+        &mut ui,
+    );
+    assert_eq!(
+        app.selected_issue_ref(&ui),
+        Some(("site-b".to_string(), "B-2".to_string()))
+    );
+    ui.overlays.clear();
+    crate::ui::action::dispatch(Action::AssignToMe, &mut app, &mut ui);
+    assert!(
+        ui.tasks.running().any(|t| t.label == "Assign B-2 to me"),
+        "AssignToMe must target the selected hit"
+    );
+
+    // No hit selected: no fallback to the opened issue.
+    app.search_hits.clear();
+    app.search_hit_site_ids.clear();
+    assert_eq!(app.selected_issue_ref(&ui), None);
+
+    // My Work pages column targets no issue.
+    app.my_issues = vec![sample_issue("MW-1", "To Do", StatusCategory::Todo)];
+    app.my_issue_site_ids = vec!["site-a".into()];
+    ui.active_tab = WorkspaceTab::MyWork;
+    ui.my_work_ui.active_column = 1;
+    assert_eq!(app.selected_issue_ref(&ui), None);
+    ui.my_work_ui.active_column = 0;
+    assert_eq!(
+        app.selected_issue_ref(&ui),
+        Some(("site-a".to_string(), "MW-1".to_string()))
+    );
+}
+
 #[tokio::test]
 async fn optimistic_assignee_update_is_site_scoped() {
     let (mut app, mut ui) = two_site_app();
