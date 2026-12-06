@@ -8,7 +8,7 @@ use std::{
 
 use axum::{
     http::{HeaderMap, StatusCode as AxumStatus},
-    routing::{get, post},
+    routing::{any, get, post},
     Json, Router,
 };
 use reqwest::StatusCode;
@@ -389,6 +389,62 @@ async fn gateway_errors_do_not_replay_post_mutations() {
             calls.load(Ordering::SeqCst),
             6,
             "replayed POST after {status}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn gateway_errors_do_not_replay_put_or_delete_mutations() {
+    for status in [
+        StatusCode::BAD_GATEWAY,
+        StatusCode::SERVICE_UNAVAILABLE,
+        StatusCode::GATEWAY_TIMEOUT,
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let handler = any(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            async move { status }
+        });
+        let router = Router::new()
+            .route("/wiki/api/v2/pages/1", handler.clone())
+            .route("/rest/api/3/issue/ATL-1", handler.clone())
+            .route("/wiki/rest/api/content/1/move/append/2", handler);
+        let base = spawn_router(router).await;
+        let auth = AuthManager::with_credentials(
+            "test",
+            StoredCredentials::BearerPat {
+                site_url: base.clone(),
+                token: "tok".into(),
+                deployment: DeploymentKind::Cloud,
+            },
+        );
+        let client = AtlassianClient::with_base_urls(
+            &base,
+            format!("{base}/wiki"),
+            DeploymentKind::Cloud,
+            auth,
+        )
+        .unwrap();
+        let page = format!("{base}/wiki/api/v2/pages/1");
+        let issue = format!("{base}/rest/api/3/issue/ATL-1");
+        let move_url = format!("{base}/wiki/rest/api/content/1/move/append/2");
+        // Four writes, each answered with a gateway error: one request apiece.
+        for err in [
+            client
+                .put_json::<_, Value>(&page, &json!({}))
+                .await
+                .unwrap_err(),
+            client.put_json_empty(&issue, &json!({})).await.unwrap_err(),
+            client.delete_req(&issue).await.unwrap_err(),
+            client.put_without_body(&move_url).await.unwrap_err(),
+        ] {
+            assert_eq!(http_status_code(&err), Some(status), "{err:#}");
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            4,
+            "replayed PUT/DELETE after {status}"
         );
     }
 }

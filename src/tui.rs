@@ -15,14 +15,14 @@ use std::{
 
 use anyhow::Result;
 use bitefoundry_media::pixel_layer::{
-    flush_kitty_cleanup_if_used, reconcile_and_emit_pixels, PixelLayerTracker,
+    flush_kitty_cleanup_if_used, mark_always_update_rects, reconcile_and_emit_pixels,
+    PixelLayerTracker,
 };
 use bitefoundry_tui_chrome::{
-    install_panic_hook, is_safe_terminal_area, mark_always_update_rects, next_loop_deadline,
-    open_resilient_terminal, refresh_cell_px_paused, register_panic_cleanup,
-    run_with_suspended_tui, EventReader, FramePacer, SafeCursorBackend, SyncGuard,
-    TermEventBacklog, TerminalGuard, TerminalOptions, BATCH_EVENT_CAP, BATCH_TIME_CAP,
-    WHICH_KEY_TIMEOUT,
+    install_panic_hook, is_safe_terminal_area, next_loop_deadline, open_resilient_terminal,
+    refresh_cell_px_paused, register_panic_cleanup, run_with_suspended_tui, EventReader,
+    FramePacer, SafeCursorBackend, SyncGuard, TermEventBacklog, TerminalGuard, TerminalOptions,
+    BATCH_EVENT_CAP, BATCH_TIME_CAP, WHICH_KEY_TIMEOUT,
 };
 use ratatui::{
     backend::{Backend, CrosstermBackend},

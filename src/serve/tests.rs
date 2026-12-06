@@ -843,6 +843,9 @@ async fn http_mcp_requires_auth_is_read_only_by_default_and_omits_host_file_tool
     .await;
     assert_eq!(status, StatusCode::OK, "{init}");
     assert_eq!(init["result"]["serverInfo"]["name"], "atlassian", "{init}");
+    let instructions = init["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("read-only mode"), "{init}");
+    assert!(!instructions.contains("--read-only"), "{init}");
 
     let read_only = tool_names(&base).await;
     assert!(
@@ -861,6 +864,10 @@ async fn http_mcp_requires_auth_is_read_only_by_default_and_omits_host_file_tool
     )
     .await;
     assert_eq!(blocked["result"]["isError"], true, "{blocked}");
+    let reason = blocked["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(reason.contains("read-only"), "{blocked}");
+    assert!(reason.contains("--mcp-allow-write"), "{blocked}");
+    assert!(!reason.contains("--read-only"), "{blocked}");
 
     let (write_base, _storage) = spawn_test_server_with(ServeOptions {
         token: Some("secret".into()),

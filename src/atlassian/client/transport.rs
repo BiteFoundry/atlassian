@@ -114,15 +114,20 @@ impl AtlassianClient {
         body: &B,
     ) -> Result<T> {
         let target_url = self.resolve_api_url(url);
+        // Writes retry only 429: a 502/503/504 may already have applied the change.
         let resp = self
-            .send_with_retry(&target_url, |auth_header| {
-                Ok(self
-                    .http
-                    .put(&target_url)
-                    .header(AUTHORIZATION, auth_header)
-                    .header(ACCEPT, "application/json")
-                    .json(body))
-            })
+            .send_with_retry_policy(
+                &target_url,
+                |auth_header| {
+                    Ok(self
+                        .http
+                        .put(&target_url)
+                        .header(AUTHORIZATION, auth_header)
+                        .header(ACCEPT, "application/json")
+                        .json(body))
+                },
+                RetryStatuses::RateLimit,
+            )
             .await?;
         decode_json_response(resp, &target_url).await
     }
@@ -130,14 +135,18 @@ impl AtlassianClient {
     pub(crate) async fn put_json_empty<B: Serialize>(&self, url: &str, body: &B) -> Result<()> {
         let target_url = self.resolve_api_url(url);
         let _ = self
-            .send_with_retry(&target_url, |auth_header| {
-                Ok(self
-                    .http
-                    .put(&target_url)
-                    .header(AUTHORIZATION, auth_header)
-                    .header(ACCEPT, "application/json")
-                    .json(body))
-            })
+            .send_with_retry_policy(
+                &target_url,
+                |auth_header| {
+                    Ok(self
+                        .http
+                        .put(&target_url)
+                        .header(AUTHORIZATION, auth_header)
+                        .header(ACCEPT, "application/json")
+                        .json(body))
+                },
+                RetryStatuses::RateLimit,
+            )
             .await?;
         Ok(())
     }
@@ -145,26 +154,34 @@ impl AtlassianClient {
     pub(crate) async fn delete_req(&self, url: &str) -> Result<()> {
         let target_url = self.resolve_api_url(url);
         let _ = self
-            .send_with_retry(&target_url, |auth_header| {
-                Ok(self
-                    .http
-                    .delete(&target_url)
-                    .header(AUTHORIZATION, auth_header)
-                    .header(ACCEPT, "application/json"))
-            })
+            .send_with_retry_policy(
+                &target_url,
+                |auth_header| {
+                    Ok(self
+                        .http
+                        .delete(&target_url)
+                        .header(AUTHORIZATION, auth_header)
+                        .header(ACCEPT, "application/json"))
+                },
+                RetryStatuses::RateLimit,
+            )
             .await?;
         Ok(())
     }
 
     pub(crate) async fn put_without_body(&self, url: &str) -> Result<()> {
         let target_url = self.resolve_api_url(url);
-        self.send_with_retry(&target_url, |auth_header| {
-            Ok(self
-                .http
-                .put(&target_url)
-                .header(AUTHORIZATION, auth_header)
-                .header(ACCEPT, "application/json"))
-        })
+        self.send_with_retry_policy(
+            &target_url,
+            |auth_header| {
+                Ok(self
+                    .http
+                    .put(&target_url)
+                    .header(AUTHORIZATION, auth_header)
+                    .header(ACCEPT, "application/json"))
+            },
+            RetryStatuses::RateLimit,
+        )
         .await?;
         Ok(())
     }

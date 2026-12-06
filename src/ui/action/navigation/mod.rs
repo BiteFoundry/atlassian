@@ -145,24 +145,34 @@ pub(super) fn try_dispatch(
         Action::Activate => activate_selection(app, ui),
         Action::ExpandOrToggle => {
             if ui.active_tab == WorkspaceTab::Confluence {
-                let tree = app.current_confluence_tree(ui);
-                if let Some(row) = tree.get(ui.confluence_ui.selected_tree_row) {
-                    let page = row.page.clone();
-                    app.toggle_expand_page(ui, &page);
+                if ui.confluence_ui.nav_section == 0 {
+                    inline_text::enter_selected_space(app, ui);
+                } else {
+                    let tree = app.current_confluence_tree(ui);
+                    if let Some(row) = tree.get(ui.confluence_ui.selected_tree_row) {
+                        let page = row.page.clone();
+                        app.toggle_expand_page(ui, &page);
+                    }
                 }
             }
         }
         Action::CollapseNode => {
             if ui.active_tab == WorkspaceTab::Confluence {
                 let tree = app.current_confluence_tree(ui);
-                if let Some(row) = tree.get(ui.confluence_ui.selected_tree_row) {
-                    if row.expanded {
+                match tree.get(ui.confluence_ui.selected_tree_row) {
+                    Some(row) if row.expanded => {
                         let node = SiteKey::new(&app.tree_site(ui), &row.page.id);
                         app.expanded_pages.remove(&node);
                         app.user_collapsed_pages.insert(node);
-                    } else if let Some(pid) = &row.page.parent_id {
-                        if let Some(parent_idx) = tree.iter().position(|r| &r.page.id == pid) {
-                            ui.confluence_ui.selected_tree_row = parent_idx;
+                    }
+                    row => {
+                        let parent = row
+                            .and_then(|r| r.page.parent_id.as_ref())
+                            .and_then(|pid| tree.iter().position(|r| &r.page.id == pid));
+                        match parent {
+                            Some(parent_idx) => ui.confluence_ui.selected_tree_row = parent_idx,
+                            // Collapsed root or empty tree: back to SPACES.
+                            None => ui.confluence_ui.nav_section = 0,
                         }
                     }
                 }

@@ -1,7 +1,7 @@
 //! Board, issue, Confluence space/tree, and attachment selection projections.
 
 use crate::{
-    models::{AttachmentItem, IssueSummary, SpaceSummary},
+    models::{AttachmentItem, IssueSummary, SearchHitKind, SpaceSummary},
     storage::DEFAULT_SITE_ID,
     ui::filter::space_match_score,
 };
@@ -295,6 +295,23 @@ impl AppState {
                 .nth(ui.issue_ui.selected_issue)
                 .map(|(sid, i)| (sid, i.key))
                 .or_else(opened),
+            // The selected hit and its own site; a page hit (or none) targets no issue.
+            WorkspaceTab::Search => {
+                let idx = ui.search_ui.selected_hit;
+                self.search_hits
+                    .get(idx)
+                    .filter(|hit| hit.kind == SearchHitKind::JiraIssue)
+                    .map(|hit| {
+                        (
+                            self.search_hit_site_ids
+                                .get(idx)
+                                .cloned()
+                                .unwrap_or_else(fallback_site),
+                            hit.id_or_key.clone(),
+                        )
+                    })
+            }
+            WorkspaceTab::MyWork if ui.my_work_ui.active_column == 1 => None,
             WorkspaceTab::MyWork => {
                 let idx = ui.my_work_ui.selected_issue;
                 self.my_issues.get(idx).map(|i| {

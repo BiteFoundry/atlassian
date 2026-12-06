@@ -192,7 +192,7 @@ pub(in crate::ui::action) fn step_space_selection(app: &AppState, ui: &mut UiSta
     ui.confluence_ui.user_moved_space = true;
 }
 
-/// Loads the page tree of the selected space (`Enter` in the SPACES section).
+/// Loads the page tree of the selected space (filter `Enter` keeps SPACES focused).
 pub(super) fn open_selected_space(app: &mut AppState, ui: &mut UiState) {
     let site_id = app
         .space_site_ids
@@ -201,5 +201,13 @@ pub(super) fn open_selected_space(app: &mut AppState, ui: &mut UiState) {
     if let Some(sp) = app.spaces.get(ui.confluence_ui.selected_space).cloned() {
         ui.confluence_ui.selected_tree_row = 0;
         app.request_space_root_pages_for_site(ui, site_id.as_deref(), &sp.key);
+    }
+}
+
+/// `Enter`/`l` in SPACES: loads the selected space and moves into its page tree.
+pub(super) fn enter_selected_space(app: &mut AppState, ui: &mut UiState) {
+    if app.spaces.get(ui.confluence_ui.selected_space).is_some() {
+        open_selected_space(app, ui);
+        ui.confluence_ui.nav_section = 1;
     }
 }
