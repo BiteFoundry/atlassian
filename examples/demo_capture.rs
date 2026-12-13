@@ -46,8 +46,22 @@ use ratatui::{
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
-const WIDTH: u16 = 120;
-const HEIGHT: u16 = 34;
+const DEFAULT_WIDTH: u16 = 120;
+const DEFAULT_HEIGHT: u16 = 34;
+
+fn demo_cols() -> u16 {
+    std::env::var("DEMO_COLS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(DEFAULT_WIDTH)
+}
+
+fn demo_rows() -> u16 {
+    std::env::var("DEMO_ROWS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(DEFAULT_HEIGHT)
+}
 
 /// GIF renderer script: `DEMO_RENDERER_SCRIPT`, else `<repo>/scripts/render_tui_gif.py`.
 ///
@@ -259,14 +273,16 @@ fn capture_frame(
     caption: &str,
     key_badge: &str,
 ) -> Value {
-    let backend = TestBackend::new(WIDTH, HEIGHT);
+    let cols = demo_cols();
+    let rows_count = demo_rows();
+    let backend = TestBackend::new(cols, rows_count);
     let mut terminal = Terminal::new(backend).expect("test terminal");
     terminal
         .draw(|f| {
             let _ = ui::draw(f, app, ui);
         })
         .expect("draw frame");
-    let rows = buffer_to_rows(terminal.backend().buffer(), WIDTH, HEIGHT);
+    let rows = buffer_to_rows(terminal.backend().buffer(), cols, rows_count);
     let default_bg = if ui.theme.is_light {
         [248, 250, 252]
     } else {
@@ -392,8 +408,8 @@ fn make_issue(spec: DemoIssueSpec<'_>) -> IssueSummary {
         sprint_name: Some("Sprint 42 — Core Scale".into()),
         comment_count: comments,
         attachment_count: attachments,
-        created_at: "2025-11-10T09:15:00Z".into(),
-        updated_at: "2025-11-19T14:22:00Z".into(),
+        created_at: "2026-12-04T09:15:00Z".into(),
+        updated_at: "2026-12-13T14:22:00Z".into(),
         web_url: format!("https://acme.atlassian.net/browse/{key}"),
     }
 }
@@ -572,8 +588,8 @@ fn build_demo_state() -> (AppState, UiState) {
             origin_board_id: None,
             name: "Sprint 42 — Core Scale".into(),
             state: "active".into(),
-            start_date: Some("2025-11-10".into()),
-            end_date: Some("2025-11-24".into()),
+            start_date: Some("2026-12-04".into()),
+            end_date: Some("2026-12-18".into()),
             goal: Some("Zero-downtime multi-region failover & FTS5 query latency <15ms".into()),
         },
         SprintSummary {
@@ -582,8 +598,8 @@ fn build_demo_state() -> (AppState, UiState) {
             origin_board_id: None,
             name: "Sprint 43 — Hardening".into(),
             state: "future".into(),
-            start_date: Some("2025-11-25".into()),
-            end_date: Some("2025-12-09".into()),
+            start_date: Some("2026-12-19".into()),
+            end_date: Some("2027-01-02".into()),
             goal: None,
         },
     ];
@@ -591,7 +607,7 @@ fn build_demo_state() -> (AppState, UiState) {
     let issues = vec![
         make_issue(DemoIssueSpec {
             key: "ENG-101",
-            summary: "Blue/green EU gateway cutover",
+            summary: "Blue/green EU edge cutover",
             status_name: "In Progress",
             cat: StatusCategory::InProgress,
             priority: "Highest",
@@ -630,7 +646,7 @@ fn build_demo_state() -> (AppState, UiState) {
         }),
         make_issue(DemoIssueSpec {
             key: "ENG-104",
-            summary: "Cloud OAuth + DC health probe",
+            summary: "Cloud OAuth + DC health API",
             status_name: "In Progress",
             cat: StatusCategory::InProgress,
             priority: "High",
@@ -843,7 +859,7 @@ fn build_demo_state() -> (AppState, UiState) {
                 mime_type: "image/png".into(),
                 size: 184_320,
                 author_name: Some("Alex Rivera".into()),
-                created_at: "2025-11-18T11:30:00Z".into(),
+                created_at: "2026-12-12T11:30:00Z".into(),
                 content_url: "https://acme.atlassian.net/rest/api/3/attachment/content/att-1"
                     .into(),
                 thumbnail_url: None,
@@ -854,7 +870,7 @@ fn build_demo_state() -> (AppState, UiState) {
                 mime_type: "text/csv".into(),
                 size: 42_110,
                 author_name: Some("Maya Chen".into()),
-                created_at: "2025-11-19T09:05:00Z".into(),
+                created_at: "2026-12-13T09:05:00Z".into(),
                 content_url: "https://acme.atlassian.net/rest/api/3/attachment/content/att-2"
                     .into(),
                 thumbnail_url: None,
@@ -872,8 +888,8 @@ fn build_demo_state() -> (AppState, UiState) {
                         "Canary at 25% held steady at 18ms p99 over the last 4 hours. Ready for 50% bump.",
                     )],
                 }],
-                created_at: "2025-11-19T12:10:00Z".into(),
-                updated_at: "2025-11-19T12:10:00Z".into(),
+                created_at: "2026-12-13T12:10:00Z".into(),
+                updated_at: "2026-12-13T12:10:00Z".into(),
             },
             IssueComment {
                 id: "c-2".into(),
@@ -886,8 +902,8 @@ fn build_demo_state() -> (AppState, UiState) {
                         "Confirmed Data Center mirror replication lag is <120ms across both regions.",
                     )],
                 }],
-                created_at: "2025-11-19T14:05:00Z".into(),
-                updated_at: "2025-11-19T14:05:00Z".into(),
+                created_at: "2026-12-13T14:05:00Z".into(),
+                updated_at: "2026-12-13T14:05:00Z".into(),
             },
         ],
         incomplete: vec![],
@@ -927,7 +943,7 @@ fn build_demo_state() -> (AppState, UiState) {
         status: "current".into(),
         version_number: 14,
         author_name: Some("Alex Rivera".into()),
-        updated_at: "2025-11-19T13:45:00Z".into(),
+        updated_at: "2026-12-13T13:45:00Z".into(),
         position: 0,
         has_children: Some(true),
         web_url: "https://acme.atlassian.net/wiki/spaces/ENG/pages/40200".into(),
@@ -941,7 +957,7 @@ fn build_demo_state() -> (AppState, UiState) {
         status: "current".into(),
         version_number: 9,
         author_name: Some("Alex Rivera".into()),
-        updated_at: "2025-11-19T14:20:00Z".into(),
+        updated_at: "2026-12-13T14:20:00Z".into(),
         position: 0,
         has_children: Some(false),
         web_url: "https://acme.atlassian.net/wiki/spaces/ENG/pages/40211".into(),
@@ -955,7 +971,7 @@ fn build_demo_state() -> (AppState, UiState) {
         status: "current".into(),
         version_number: 6,
         author_name: Some("Maya Chen".into()),
-        updated_at: "2025-11-18T16:10:00Z".into(),
+        updated_at: "2026-12-12T16:10:00Z".into(),
         position: 1,
         has_children: Some(false),
         web_url: "https://acme.atlassian.net/wiki/spaces/ENG/pages/40212".into(),
@@ -969,7 +985,7 @@ fn build_demo_state() -> (AppState, UiState) {
         status: "current".into(),
         version_number: 11,
         author_name: Some("Priya Nair".into()),
-        updated_at: "2025-11-17T08:00:00Z".into(),
+        updated_at: "2026-12-11T08:00:00Z".into(),
         position: 1,
         has_children: Some(true),
         web_url: "https://acme.atlassian.net/wiki/spaces/ENG/pages/40230".into(),
@@ -1108,7 +1124,7 @@ fn build_demo_state() -> (AppState, UiState) {
                     "Updated rollback command for secondary Data Center pool.",
                 )],
             }],
-            created_at: "2025-11-19T13:55:00Z".into(),
+            created_at: "2026-12-13T13:55:00Z".into(),
         }],
         linked_issue_keys: vec!["ENG-101".into(), "ENG-104".into()],
         incomplete: vec![],
@@ -1384,8 +1400,8 @@ async fn main() {
         "title": "atlassian · jira · confluence",
         "badge": format!("@bitefoundry/atlassian v{}", env!("CARGO_PKG_VERSION")),
         "mode": if light_mode { "light" } else { "dark" },
-        "width": WIDTH,
-        "height": HEIGHT,
+        "width": demo_cols(),
+        "height": demo_rows(),
         "bg": theme_rgb(base_tokens.bg_canvas, if light_mode { [248, 250, 252] } else { [22, 25, 37] }),
         "fg": theme_rgb(base_tokens.fg_primary, if light_mode { [30, 36, 51] } else { [226, 230, 243] }),
         "frames": frames,
