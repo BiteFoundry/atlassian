@@ -15,9 +15,9 @@
 <br />
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://bitefoundry.dev/assets/demos/atlassian-dark.avif" type="image/avif">
-  <source media="(prefers-color-scheme: light)" srcset="https://bitefoundry.dev/assets/demos/atlassian-light.avif" type="image/avif">
-  <img alt="Atlassian TUI Demo" src="https://bitefoundry.dev/assets/demos/atlassian.gif">
+  <source media="(prefers-color-scheme: dark)" srcset="https://bitefoundry.dev/assets/demos/atlassian-dark.avif?v=20261221-4" type="image/avif">
+  <source media="(prefers-color-scheme: light)" srcset="https://bitefoundry.dev/assets/demos/atlassian-light.avif?v=20261221-4" type="image/avif">
+  <img alt="Atlassian TUI Demo" src="https://bitefoundry.dev/assets/demos/atlassian.gif?v=20261221-4">
 </picture>
 
 </div>
