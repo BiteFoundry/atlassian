@@ -1629,7 +1629,7 @@ async fn theme_picker_live_previews_reverts_on_esc_and_saves_on_enter() {
     let (mut app, mut ui, dir) = test_app_and_ui();
     app.config.theme = ThemePreset::Dark;
     app.config.theme_name = None;
-    ui.theme = crate::ui::theme::Theme::midnight_dark();
+    ui.theme = crate::ui::theme::Theme::detect(app.config.theme);
     let orig_sidebar = ui.theme.bg_sidebar;
     let orig_canvas = ui.theme.bg_canvas;
 
@@ -1705,7 +1705,7 @@ async fn theme_picker_mouse_hover_filter_preview_confirm_and_cancel_outside() {
     app.config.theme_name = None;
     let catalog = bitefoundry_theme::discover_themes(&[]);
     let picker = bitefoundry_theme::ThemePickerState::new(catalog, "midnight-dark");
-    ui.theme = crate::ui::theme::Theme::midnight_dark();
+    ui.theme = crate::ui::theme::Theme::detect(app.config.theme);
     let orig_sidebar = ui.theme.bg_sidebar;
     ui.push_overlay(Overlay::ThemePicker(Box::new(picker)));
 

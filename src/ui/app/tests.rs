@@ -760,7 +760,11 @@ fn ui_state_initializes_all_preferences_from_app_config() {
         ui.graphics_caps.protocol,
         img_preview::TerminalImageProtocol::Sixel
     );
-    assert_eq!(ui.theme.bg_sidebar, Theme::daylight_light().bg_sidebar);
+    if bitefoundry_theme::is_no_color_env() {
+        assert_eq!(ui.theme.bg_sidebar, ratatui::style::Color::Reset);
+    } else {
+        assert_eq!(ui.theme.bg_sidebar, Theme::daylight_light().bg_sidebar);
+    }
 }
 
 #[tokio::test]
