@@ -328,17 +328,21 @@ impl Theme {
             no_color_env,
         ) {
             NamedThemeResolution::NoColor => Self::no_color(),
-            NamedThemeResolution::Auto => Self::detect(ThemePreset::Auto),
+            NamedThemeResolution::Auto => Self::from_preset(ThemePreset::Auto),
             NamedThemeResolution::Resolved(tokens) => Self::from_tokens(&tokens),
-            NamedThemeResolution::Unresolved => Self::detect(preset),
+            NamedThemeResolution::Unresolved => Self::from_preset(preset),
         }
     }
 
     /// Detects terminal color capabilities when `preset == ThemePreset::Auto`, or applies explicit preset.
     pub fn detect(preset: ThemePreset) -> Self {
-        if preset == ThemePreset::NoColor || bitefoundry_theme::is_no_color_env() {
+        if bitefoundry_theme::is_no_color_env() {
             return Self::no_color();
         }
+        Self::from_preset(preset)
+    }
+
+    fn from_preset(preset: ThemePreset) -> Self {
         match preset {
             ThemePreset::Dark => Self::midnight_dark(),
             ThemePreset::Light => Self::daylight_light(),
