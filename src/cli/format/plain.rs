@@ -120,10 +120,7 @@ pub(in crate::cli) fn print_page_detail(detail: &PageDetail) {
     println!(
         "Space: {} · Author: {} · Updated: {}",
         sanitize_terminal_inline(&s.space_key),
-        s.author_name
-            .as_deref()
-            .map(sanitize_terminal_inline)
-            .unwrap_or(std::borrow::Cow::Borrowed("-")),
+        sanitize_terminal_inline(&s.author_label()),
         sanitize_terminal_inline(&s.updated_at)
     );
     if !detail.ancestors.is_empty() {
@@ -177,7 +174,7 @@ pub(in crate::cli) fn print_page_detail(detail: &PageDetail) {
             println!(
                 "  [{}] {}:",
                 sanitize_terminal_inline(&c.created_at),
-                sanitize_terminal_inline(&c.author_name)
+                sanitize_terminal_inline(&c.author_label())
             );
             for line in sanitize_terminal_text(&c.body_markdown).lines() {
                 println!("    {line}");

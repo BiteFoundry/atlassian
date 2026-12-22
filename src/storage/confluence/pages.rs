@@ -148,7 +148,7 @@ impl Storage {
                 "
                 SELECT
                     id, space_id, space_key, parent_id, title, status,
-                    version_number, author_name, updated_at, position, has_children, web_url
+                    version_number, author_name, updated_at, position, has_children, web_url, author_id
                 FROM pages
                 WHERE site_id = ?1 AND space_key = ?2
                 ORDER BY updated_at DESC, title COLLATE NOCASE ASC, id ASC
@@ -164,7 +164,7 @@ impl Storage {
                 "
                 SELECT
                     id, space_id, space_key, parent_id, title, status,
-                    version_number, author_name, updated_at, position, has_children, web_url
+                    version_number, author_name, updated_at, position, has_children, web_url, author_id
                 FROM pages
                 WHERE site_id = ?1
                 ORDER BY updated_at DESC, title COLLATE NOCASE ASC, id ASC
@@ -192,7 +192,7 @@ impl Storage {
             "
             SELECT
                 id, space_id, space_key, parent_id, title, status,
-                version_number, author_name, updated_at, position, has_children, web_url
+                version_number, author_name, updated_at, position, has_children, web_url, author_id
             FROM pages
             WHERE site_id = ?1 AND space_key = ?2 AND (parent_id IS NULL OR parent_id = '')
             ORDER BY position ASC, title COLLATE NOCASE ASC, id ASC
@@ -218,7 +218,7 @@ impl Storage {
             "
             SELECT
                 id, space_id, space_key, parent_id, title, status,
-                version_number, author_name, updated_at, position, has_children, web_url
+                version_number, author_name, updated_at, position, has_children, web_url, author_id
             FROM pages
             WHERE site_id = ?1 AND parent_id = ?2
             ORDER BY position ASC, title COLLATE NOCASE ASC, id ASC
@@ -248,7 +248,7 @@ impl Storage {
             SELECT
                 p.site_id,
                 p.id, p.space_id, p.space_key, p.parent_id, p.title, p.status,
-                p.version_number, p.author_name, p.updated_at, p.position, p.has_children, p.web_url
+                p.version_number, p.author_name, p.updated_at, p.position, p.has_children, p.web_url, p.author_id
             FROM pages p
             WHERE NOT EXISTS (
                 SELECT 1 FROM sites s WHERE s.site_id = p.site_id AND s.enabled = 0
@@ -471,25 +471,28 @@ pub(super) fn upsert_page_row(
         "
         INSERT INTO pages (
             site_id, id, space_id, space_key, parent_id, title, status,
-            version_number, author_name, updated_at, position, has_children, web_url
+            version_number, author_name, updated_at, position, has_children, web_url, author_id
         ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7,
-            ?8, ?9, ?10, ?11, ?12, ?13
+            ?8, ?9, ?10, ?11, ?12, ?13, ?14
         )
         ON CONFLICT(site_id, id) DO UPDATE SET
             space_id = CASE WHEN excluded.space_id != '' THEN excluded.space_id ELSE pages.space_id END,
             space_key = CASE WHEN excluded.space_key != '' THEN excluded.space_key ELSE pages.space_key END,
             parent_id = CASE
-                WHEN ?14 != 0 THEN excluded.parent_id
+                WHEN ?15 != 0 THEN excluded.parent_id
                 WHEN excluded.parent_id IS NOT NULL AND excluded.parent_id != '' THEN excluded.parent_id
                 ELSE pages.parent_id
             END,
             title = CASE WHEN excluded.title != '' THEN excluded.title ELSE pages.title END,
             status = CASE WHEN excluded.status != '' THEN excluded.status ELSE pages.status END,
             version_number = CASE WHEN excluded.version_number > 0 THEN excluded.version_number ELSE pages.version_number END,
-            author_name = COALESCE(excluded.author_name, pages.author_name),
+            author_id = CASE WHEN excluded.author_name IS NOT NULL OR excluded.author_id IS NOT NULL
+                THEN excluded.author_id ELSE pages.author_id END,
+            author_name = CASE WHEN excluded.author_id IS NOT NULL THEN excluded.author_name
+                ELSE COALESCE(excluded.author_name, pages.author_name) END,
             updated_at = CASE WHEN excluded.updated_at != '' THEN excluded.updated_at ELSE pages.updated_at END,
-            position = CASE WHEN ?14 != 0 OR excluded.position != 0 THEN excluded.position ELSE pages.position END,
+            position = CASE WHEN ?15 != 0 OR excluded.position != 0 THEN excluded.position ELSE pages.position END,
             has_children = CASE WHEN excluded.has_children != 0 THEN excluded.has_children ELSE pages.has_children END,
             web_url = CASE WHEN excluded.web_url != '' THEN excluded.web_url ELSE pages.web_url END
         ",
@@ -512,6 +515,7 @@ pub(super) fn upsert_page_row(
             None => 0i32,
         },
         page.web_url,
+        page.author_id,
         authoritative_flag,
     ])?;
     if let Some(pid) = incoming_parent {
@@ -577,6 +581,7 @@ pub(super) fn map_page_summary_row(row: &Row<'_>, offset: usize) -> rusqlite::Re
         title: row.get(offset + 4)?,
         status: row.get(offset + 5)?,
         version_number: row.get(offset + 6)?,
+        author_id: row.get(offset + 12)?,
         author_name: row.get(offset + 7)?,
         updated_at: row.get(offset + 8)?,
         position: row.get(offset + 9)?,

@@ -169,6 +169,7 @@ impl AppState {
                         page.comments.push(ConfluenceComment {
                             id: optimistic_id.clone(),
                             page_id: page_id.clone(),
+                            author_id: (author.id != "me").then(|| author.id.clone()),
                             author_name: author.display_name.clone(),
                             body_raw: body.clone(),
                             body_markdown: body.clone(),

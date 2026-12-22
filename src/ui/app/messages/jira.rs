@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering;
 
 use crate::{
-    models::{BoardColumn, IssueDetail, IssueSummary, SprintSummary, StatusCategory},
+    models::{IssueDetail, IssueSummary, SprintSummary, StatusCategory},
     ui::overlays::Overlay,
 };
 
@@ -19,7 +19,7 @@ struct BoardDataLoaded {
     site_id: String,
     board_id: i64,
     requested_sprint_id: Option<i64>,
-    columns: Vec<BoardColumn>,
+    columns: crate::atlassian::agile::BoardColumnsResult,
     sprints: Vec<SprintSummary>,
     issues: Vec<IssueSummary>,
 }
@@ -271,24 +271,16 @@ impl AppState {
         let still_active = self.active_board(ui).is_some_and(|b| b.id == board_id)
             && self
                 .active_board_site_id(ui)
-                .is_none_or(|s| s.eq_ignore_ascii_case(&site_id));
+                .or(self.site_scope.site_id())
+                .unwrap_or_else(|| self.client.site_id())
+                .eq_ignore_ascii_case(&site_id);
         if !still_active {
             return;
         }
-        if !columns.is_empty() {
-            if self.board_site_ids.len() == self.boards.len() {
-                if let Some((b, _)) = self
-                    .boards
-                    .iter_mut()
-                    .zip(self.board_site_ids.iter())
-                    .find(|(b, b_sid)| b.id == board_id && b_sid.eq_ignore_ascii_case(&site_id))
-                {
-                    b.columns = columns;
-                }
-            } else if let Some(b) = self.boards.iter_mut().find(|b| b.id == board_id) {
-                b.columns = columns;
-            }
+        if columns.is_fallback {
+            ui.info("Default columns — board config unavailable");
         }
+        columns.apply(&mut self.boards[ui.board_ui.selected_board]);
         let effective_sprint = requested_sprint_id.or_else(|| {
             sprints
                 .iter()

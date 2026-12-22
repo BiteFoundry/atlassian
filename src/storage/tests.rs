@@ -29,6 +29,7 @@ fn make_board(id: i64, name: &str, project_key: &str) -> BoardSummary {
         board_type: "scrum".into(),
         project_key: Some(project_key.to_string()),
         project_name: Some("Engineering".into()),
+        columns_fallback: false,
         columns: vec![],
     }
 }
@@ -115,6 +116,7 @@ fn make_page(
         title: title.to_string(),
         status: "current".into(),
         version_number: 1,
+        author_id: None,
         author_name: Some("Author".into()),
         updated_at: updated_at.to_string(),
         position: 1,
@@ -853,6 +855,7 @@ fn create_legacy_v1_db(path: &Path) {
             title: "아키텍처 가이드".into(),
             status: "current".into(),
             version_number: 4,
+            author_id: None,
             author_name: Some("Bob".into()),
             updated_at: "2026-11-15T13:00:00Z".into(),
             position: 1,

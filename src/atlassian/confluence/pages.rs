@@ -158,7 +158,7 @@ impl AtlassianClient {
         let conf_root = self.require_confluence_root()?;
         let encoded_id = urlencoding::encode(page_id.trim());
 
-        match self.deployment() {
+        let (mut detail, meta) = match self.deployment() {
             DeploymentKind::Cloud => {
                 self.fetch_cloud_page(
                     &conf_root,
@@ -173,7 +173,14 @@ impl AtlassianClient {
                 self.fetch_dc_page(&conf_root, page_id, &encoded_id, require_native_body)
                     .await
             }
+        }?;
+        if let Some(me) = self.cached_me().or_else(|| {
+            let (_, storage) = title_cache?;
+            storage.identity_for_site(self.site_id()).ok().flatten()
+        }) {
+            detail.resolve_authors(&me);
         }
+        Ok((detail, meta))
     }
 
     async fn fetch_cloud_page_body(

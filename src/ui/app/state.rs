@@ -17,9 +17,9 @@ use crate::{
     config::{AppConfig, DensityMode, Persona, SiteProfile},
     img_preview::{self, RenderedTerminalImage, TerminalGraphicsCaps},
     models::{
-        AttachmentItem, BoardColumn, BoardSummary, ConfluenceComment, DownloadedFile, IssueComment,
-        IssueDetail, IssueStatus, IssueSummary, IssueTransition, PageDetail, PageSummary,
-        SavedFilter, SpaceSummary, SprintSummary, StatusCategory, UpdateCheckResult, UserSummary,
+        AttachmentItem, BoardSummary, ConfluenceComment, DownloadedFile, IssueComment, IssueDetail,
+        IssueStatus, IssueSummary, IssueTransition, PageDetail, PageSummary, SavedFilter,
+        SpaceSummary, SprintSummary, StatusCategory, UpdateCheckResult, UserSummary,
     },
     sync::MultiSiteSyncOutcome,
     ui::{
@@ -271,7 +271,7 @@ pub enum UiMsg {
         site_id: String,
         board_id: i64,
         requested_sprint_id: Option<i64>,
-        columns: Vec<BoardColumn>,
+        columns: crate::atlassian::agile::BoardColumnsResult,
         sprints: Vec<SprintSummary>,
         issues: Vec<IssueSummary>,
     },

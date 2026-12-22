@@ -51,6 +51,8 @@ pub struct BoardSummary {
     pub project_key: Option<String>,
     pub project_name: Option<String>,
     pub columns: Vec<BoardColumn>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub columns_fallback: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

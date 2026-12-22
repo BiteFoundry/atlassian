@@ -30,6 +30,7 @@ pub use multi_site::{
     run_multi_site_sync, spawn_multi_site_sync_engine, spawn_multi_site_sync_engine_with_status,
     sync_targets,
 };
+pub(crate) use resources::load_board_for_site;
 pub use resources::{
     load_board_issues_for_site, load_child_pages_for_site, load_space_root_pages_for_site,
     store_board_issues_for_site, store_child_pages_for_site, store_space_root_pages_for_site,

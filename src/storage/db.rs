@@ -60,6 +60,8 @@ fn is_v2_schema_current(conn: &Connection) -> bool {
              AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='issues_fts')
              AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='pages_fts')
              AND EXISTS(SELECT 1 FROM pragma_table_info('issues') WHERE name='detail_updated_at')
+             AND EXISTS(SELECT 1 FROM pragma_table_info('pages') WHERE name='author_id')
+             AND EXISTS(SELECT 1 FROM pragma_table_info('boards') WHERE name='columns_source')
              AND EXISTS(SELECT 1 FROM pragma_table_info('pages') WHERE name='detail_version')",
             [],
             |row| row.get(0),
@@ -100,7 +102,7 @@ fn init_connection(conn: &mut Connection, is_memory: bool) -> Result<()> {
         create_v2_schema(conn)?;
     }
 
-    ensure_detail_freshness_columns(conn)?;
+    ensure_cache_columns(conn)?;
     ensure_board_sprints(conn)?;
     conn.execute_batch(SITE_IDENTITIES_TABLE_SQL)
         .context("Failed to create site_identities table")?;
@@ -301,7 +303,16 @@ fn ensure_board_sprints(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn ensure_detail_freshness_columns(conn: &Connection) -> Result<()> {
+fn ensure_cache_columns(conn: &Connection) -> Result<()> {
+    if !column_exists(conn, "pages", "author_id")? {
+        conn.execute("ALTER TABLE pages ADD COLUMN author_id TEXT", [])?;
+    }
+    if !column_exists(conn, "boards", "columns_source")? {
+        conn.execute(
+            "ALTER TABLE boards ADD COLUMN columns_source TEXT NOT NULL DEFAULT 'unknown'",
+            [],
+        )?;
+    }
     if table_exists(conn, "issues")? && !column_exists(conn, "issues", "detail_updated_at")? {
         conn.execute("ALTER TABLE issues ADD COLUMN detail_updated_at TEXT", [])
             .context("Failed to add detail_updated_at column to issues")?;

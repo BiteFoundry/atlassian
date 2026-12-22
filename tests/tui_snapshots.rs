@@ -409,6 +409,7 @@ impl SnapshotFixture {
                 board_type: "scrum".into(),
                 project_key: Some("ENG".into()),
                 project_name: Some("Core Platform".into()),
+                columns_fallback: false,
                 columns: vec![
                     BoardColumn {
                         name: "To Do".into(),
@@ -442,6 +443,7 @@ impl SnapshotFixture {
                 board_type: "kanban".into(),
                 project_key: Some("INFRA".into()),
                 project_name: Some("Cloud Infrastructure".into()),
+                columns_fallback: false,
                 columns: vec![],
             },
         ];
@@ -776,6 +778,7 @@ impl SnapshotFixture {
             title: "System Architecture".into(),
             status: "current".into(),
             version_number: 14,
+            author_id: None,
             author_name: Some("Alex Rivera".into()),
             updated_at: "2025-11-19T13:45:00Z".into(),
             position: 0,
@@ -790,6 +793,7 @@ impl SnapshotFixture {
             title: "Zero-Downtime Migration Runbook".into(),
             status: "current".into(),
             version_number: 9,
+            author_id: None,
             author_name: Some("Alex Rivera".into()),
             updated_at: "2025-11-19T14:20:00Z".into(),
             position: 0,
@@ -804,6 +808,7 @@ impl SnapshotFixture {
             title: "API Gateway & Rate Limits".into(),
             status: "current".into(),
             version_number: 6,
+            author_id: None,
             author_name: Some("Maya Chen".into()),
             updated_at: "2025-11-18T16:10:00Z".into(),
             position: 1,
@@ -818,6 +823,7 @@ impl SnapshotFixture {
             title: "Incident Response Playbook".into(),
             status: "current".into(),
             version_number: 11,
+            author_id: None,
             author_name: Some("Priya Nair".into()),
             updated_at: "2025-11-17T08:00:00Z".into(),
             position: 1,
@@ -937,6 +943,7 @@ impl SnapshotFixture {
             comments: vec![ConfluenceComment {
                 id: "cc-1".into(),
                 page_id: "40211".into(),
+                author_id: None,
                 author_name: "Liam Brooks".into(),
                 body_raw: String::new(),
                 body_markdown: "Updated rollback command for secondary Data Center pool.".into(),

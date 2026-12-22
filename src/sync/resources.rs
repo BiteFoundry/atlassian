@@ -6,7 +6,7 @@ use crate::{
         collect::{SYNC_BOARD_ISSUE_CAP, SYNC_PROJECT_ISSUE_CAP, SYNC_ROOT_PAGE_CAP},
         AtlassianClient,
     },
-    models::{Collected, CoreEvent, IssueSummary, PageSummary, SprintSummary},
+    models::{BoardSummary, Collected, CoreEvent, IssueSummary, PageSummary, SprintSummary},
     storage::Storage,
 };
 
@@ -29,8 +29,8 @@ pub(super) async fn sync_board(
         if let Ok(Some(boards)) = run_db(storage, move |st| {
             let mut boards = st.list_boards_for_site(&sid, None).unwrap_or_default();
             if let Some(b) = boards.iter_mut().find(|b| b.id == board_id) {
-                b.columns = cols;
-                let _ = st.upsert_boards_for_site(&sid, &boards);
+                cols.apply(b);
+                st.upsert_boards_for_site(&sid, std::slice::from_ref(b))?;
                 Ok(Some(boards))
             } else {
                 Ok(None)
@@ -45,6 +45,8 @@ pub(super) async fn sync_board(
                 });
             }
         }
+    } else if let (Err(err), Some(tx)) = (cols_res, core_tx) {
+        let _ = tx.send(CoreEvent::SyncError(format!("{err:#}")));
     }
     details_res
 }
@@ -195,6 +197,41 @@ pub fn store_child_pages_for_site(
         }
     }
     Ok(())
+}
+
+pub(crate) async fn load_board_for_site(
+    client: &AtlassianClient,
+    storage: &Storage,
+    site_id: &str,
+    board: &mut BoardSummary,
+    sprint_id: Option<i64>,
+) -> Result<(Vec<SprintSummary>, Vec<IssueSummary>)> {
+    let id = board.id;
+    let columns = async {
+        if board.columns.is_empty() || board.columns_fallback {
+            client.get_board_columns(id).await?.apply(board);
+            let _ = storage.upsert_boards_for_site(site_id, std::slice::from_ref(board));
+        }
+        anyhow::Ok(())
+    };
+    let sprints = client.list_board_sprints(id);
+    let load = |sid| load_board_issues_for_site(client, storage, site_id, id, sid);
+    let (sprints, issues) = if sprint_id.is_some() {
+        let (cols, sprints, issues) = tokio::join!(columns, sprints, load(sprint_id));
+        cols?;
+        (sprints.unwrap_or_default(), issues)
+    } else {
+        let (cols, sprints) = tokio::join!(columns, sprints);
+        cols?;
+        let sprints = sprints.unwrap_or_default();
+        let active = sprints
+            .iter()
+            .find(|s| s.state.eq_ignore_ascii_case("active"))
+            .map(|s| s.id);
+        (sprints, load(active).await)
+    };
+    let _ = storage.upsert_sprints_for_site(site_id, &sprints);
+    Ok((sprints, issues?))
 }
 
 /// Fetches every issue of a board (or one sprint) and caches it. A cache write failure does

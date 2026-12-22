@@ -91,6 +91,20 @@ pub(super) fn validate_page_label(label: &str) -> Result<&str> {
     Ok(label)
 }
 
+fn page_author(val: &Value) -> (Option<String>, Option<String>) {
+    for source in [&val["version"], val] {
+        let id = source["authorId"].as_str().filter(|id| !id.is_empty());
+        let name = [&source["by"], &source["author"], source]
+            .into_iter()
+            .map(|a| first_nonempty_str(a, &["displayName", "publicName"]))
+            .find(|s| !s.is_empty() && Some(s.as_str()) != id);
+        if id.is_some() || name.is_some() {
+            return (id.map(str::to_owned), name);
+        }
+    }
+    (None, None)
+}
+
 pub(super) fn parse_cloud_page_summary(val: &Value, conf_root: &str) -> PageSummary {
     let id = json_id_to_string(val.get("id"));
     let space_id = json_id_to_string(val.get("spaceId"));
@@ -117,11 +131,7 @@ pub(super) fn parse_cloud_page_summary(val: &Value, conf_root: &str) -> PageSumm
 
     let version = val.get("version").unwrap_or(&Value::Null);
     let version_number = version.get("number").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-    let author_name = version
-        .get("authorId")
-        .or_else(|| val.get("authorId"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string);
+    let (author_id, author_name) = page_author(val);
     let updated_at = first_nonempty_str(version, &["createdAt"])
         .if_empty(|| first_nonempty_str(val, &["createdAt"]));
     let position = val
@@ -138,6 +148,7 @@ pub(super) fn parse_cloud_page_summary(val: &Value, conf_root: &str) -> PageSumm
         title: first_nonempty_str(val, &["title"]),
         status: first_nonempty_str(val, &["status"]).if_empty(|| "current".into()),
         version_number,
+        author_id,
         author_name,
         updated_at,
         position,
@@ -192,6 +203,7 @@ pub(super) fn parse_dc_page_summary(val: &Value, conf_root: &str) -> PageSummary
         title: first_nonempty_str(val, &["title"]),
         status: first_nonempty_str(val, &["status"]).if_empty(|| "current".into()),
         version_number,
+        author_id: None,
         author_name,
         updated_at,
         position,
@@ -222,14 +234,7 @@ fn parse_dc_has_children(val: &Value) -> Option<bool> {
 pub(super) fn parse_confluence_comment(val: &Value, page_id: &str) -> ConfluenceComment {
     let id = json_id_to_string(val.get("id"));
     let version = val.get("version").unwrap_or(&Value::Null);
-    let author_name = version
-        .get("by")
-        .and_then(|b| b.get("displayName"))
-        .and_then(|v| v.as_str())
-        .or_else(|| version.get("authorId").and_then(|v| v.as_str()))
-        .or_else(|| val.get("authorId").and_then(|v| v.as_str()))
-        .unwrap_or("")
-        .to_string();
+    let (author_id, author_name) = page_author(val);
     let created_at = first_nonempty_str(version, &["createdAt", "when"])
         .if_empty(|| first_nonempty_str(val, &["createdAt"]));
 
@@ -257,7 +262,8 @@ pub(super) fn parse_confluence_comment(val: &Value, page_id: &str) -> Confluence
     ConfluenceComment {
         id,
         page_id: page_id.to_string(),
-        author_name,
+        author_id,
+        author_name: author_name.unwrap_or_default(),
         body_raw,
         body_markdown,
         blocks,

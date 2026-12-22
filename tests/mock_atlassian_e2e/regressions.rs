@@ -2115,3 +2115,91 @@ async fn http_offline_issues_filters_status_before_limit() {
         "{body}"
     );
 }
+
+#[tokio::test]
+async fn board_cli_retries_legacy_and_fallback_columns_and_reports_denial() {
+    use std::sync::atomic::AtomicUsize;
+    let hits = Arc::new(AtomicUsize::new(0));
+    let requests = hits.clone();
+    let app = Router::new()
+        .route(
+            "/rest/agile/1.0/board",
+            get(|| async { Json(json!({"values":[{"id":7,"name":"Test","type":"kanban"}]})) }),
+        )
+        .route(
+            "/rest/agile/1.0/board/7/configuration",
+            get(move || {
+                let n = requests.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    match n {
+                        0 => StatusCode::NOT_FOUND.into_response(),
+                        1 => Json(json!({"columnConfig":{"columns":[]}})).into_response(),
+                        2 => StatusCode::FORBIDDEN.into_response(),
+                        _ => Json(json!({"columnConfig":{"columns":[{"name":"Ready"}]}}))
+                            .into_response(),
+                    }
+                }
+            }),
+        )
+        .route(
+            "/rest/agile/1.0/board/7/sprint",
+            get(|| async { Json(json!({"values":[]})) }),
+        )
+        .route(
+            "/rest/agile/1.0/board/7/issue",
+            get(|| async { Json(json!({"issues":[], "total":0})) }),
+        );
+    let base = spawn_server(app).await;
+    let profile = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_atlassian"));
+        cmd.current_dir(profile.path())
+            .env("ATLASSIAN_CONFIG_DIR", profile.path())
+            .env("ATLASSIAN_DATA_DIR", profile.path())
+            .env("ATLASSIAN_DISABLE_KEYRING", "1")
+            .env("ATLASSIAN_SITE_URL", &base)
+            .env("ATLASSIAN_DEPLOYMENT", "cloud")
+            .env("ATLASSIAN_EMAIL", "alice@acme.com")
+            .env("ATLASSIAN_API_TOKEN", "test")
+            .env("NO_PROXY", "127.0.0.1,localhost")
+            .args(["board", "7"])
+            .args(args);
+        async move { cmd.output().await.unwrap() }
+    };
+    let out = run(&["--json"]).await;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(data["board"]["columns_fallback"], true);
+    let db = profile.path().join("default/cache.db");
+    {
+        let storage = Storage::open(&db).unwrap();
+        let cfg = AppConfig::default();
+        let client = AtlassianClient::new(cfg.clone(), AuthManager::new("board-cache")).unwrap();
+        let rpc = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_boards","arguments":{}}});
+        let result = mcp::handle_rpc_line(&cfg, &client, &storage, &rpc.to_string())
+            .await
+            .unwrap();
+        assert_eq!(
+            result["result"]["structuredContent"]["boards"][0]["columns_fallback"], true,
+            "{result}"
+        );
+    }
+    let out = run(&[]).await;
+    assert!(String::from_utf8_lossy(&out.stdout)
+        .contains("(default columns — board config unavailable)"));
+    rusqlite::Connection::open(&db).unwrap().execute_batch("ALTER TABLE boards DROP COLUMN columns_source; ALTER TABLE pages DROP COLUMN author_id;").unwrap();
+    let denied = run(&[]).await;
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("403"));
+    for _ in 0..2 {
+        let out = run(&["--json"]).await;
+        let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(data["board"].get("columns_fallback").is_none());
+        assert_eq!(data["board"]["columns"][0]["name"], "Ready");
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 4);
+}
