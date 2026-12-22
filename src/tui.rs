@@ -89,7 +89,7 @@ fn enter_terminal(image_pref: ImageProtocolPreference) -> Result<TerminalSession
 }
 
 fn has_active_spinner(app: &AppState, ui: &UiState) -> bool {
-    app.syncing || ui.tasks.first_running().is_some()
+    ui.quit_after_writes.is_some() || app.syncing || ui.tasks.first_running().is_some()
 }
 
 #[cfg(test)]
@@ -602,14 +602,13 @@ pub async fn run_with_persona_and_options(
 
         let mut outcome = BatchOutcome::default();
         rt.wait_for_event(&mut outcome).await;
-        if outcome.should_quit {
-            break;
+        if !outcome.should_quit {
+            rt.drain_event_batch(&mut outcome);
         }
-        rt.drain_event_batch(&mut outcome);
         if outcome.needs_immediate_redraw {
             rt.force_immediate_draw = true;
         }
-        if outcome.should_quit {
+        if action::finish_quit(&mut rt.app, &mut rt.ui, &mut rt.ui_rx, outcome.should_quit) {
             break;
         }
         if outcome.needs_resize_probe {

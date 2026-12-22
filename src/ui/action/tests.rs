@@ -331,7 +331,10 @@ async fn drafts_persist_on_close_restore_on_reopen_and_clear_on_submit() {
             page_id: None,
             optimistic_id: None,
             task_label: "Comment on ATL-42".into(),
-            clear_draft_key: Some("comment:issue:ATL-42".into()),
+            submitted_draft: Some((
+                "comment:issue:ATL-42".into(),
+                app.drafts.get("comment:issue:ATL-42").unwrap().into(),
+            )),
             result: Err("HTTP 503".into()),
         },
     );
@@ -348,7 +351,10 @@ async fn drafts_persist_on_close_restore_on_reopen_and_clear_on_submit() {
             page_id: None,
             optimistic_id: None,
             task_label: "Comment on ATL-42".into(),
-            clear_draft_key: Some("comment:issue:ATL-42".into()),
+            submitted_draft: Some((
+                "comment:issue:ATL-42".into(),
+                app.drafts.get("comment:issue:ATL-42").unwrap().into(),
+            )),
             result: Ok(()),
         },
     );
@@ -382,7 +388,10 @@ async fn drafts_persist_on_close_restore_on_reopen_and_clear_on_submit() {
             site_id: "default".into(),
             detail: created_issue,
             toast: "Created".into(),
-            clear_draft_key: Some("issue:new:ATL".into()),
+            submitted_draft: Some((
+                "issue:new:ATL".into(),
+                app.drafts.get("issue:new:ATL").unwrap().into(),
+            )),
         },
     );
     assert!(app.drafts.get("issue:new:ATL").is_none());
@@ -416,7 +425,10 @@ async fn drafts_persist_on_close_restore_on_reopen_and_clear_on_submit() {
             site_id: "default".into(),
             detail: created_page,
             toast: "Saved".into(),
-            clear_draft_key: Some("page:new:ENG:900".into()),
+            submitted_draft: Some((
+                "page:new:ENG:900".into(),
+                app.drafts.get("page:new:ENG:900").unwrap().into(),
+            )),
         },
     );
     assert!(app.drafts.get("page:new:ENG:900").is_none());
@@ -3439,4 +3451,85 @@ async fn wiki_and_issue_detail_text_selection_remains_intact_with_item_drag() {
             "{tab:?} detail drag selection must produce OSC 52 clipboard output on copy"
         );
     }
+}
+
+fn posted(text: &str) -> UiMsg {
+    UiMsg::CommentAdded {
+        site_id: "default".into(),
+        issue_key: None,
+        page_id: None,
+        optimistic_id: None,
+        task_label: "Comment on ATL-42".into(),
+        submitted_draft: Some(("comment:issue:ATL-42".into(), text.into())),
+        result: Ok(()),
+    }
+}
+
+#[tokio::test]
+async fn quit_waits_for_writes_and_applies_success_before_exit() {
+    let (mut app, mut ui, dir) = test_app_and_ui();
+    let key = "comment:issue:ATL-42";
+    app.drafts.set(key, "sent");
+    app.save_drafts().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (release, wait) = tokio::sync::oneshot::channel();
+    app.in_flight_writes.push(tokio::spawn(async move {
+        wait.await.unwrap();
+        tx.send(posted("sent")).unwrap();
+    }));
+    assert!(!dispatch(Action::Quit, &mut app, &mut ui));
+    assert!(ui.quit_after_writes.is_some());
+    assert!(!finish_quit(&mut app, &mut ui, &mut rx, false));
+    release.send(()).unwrap();
+    while !app.in_flight_writes[0].is_finished() {
+        tokio::task::yield_now().await;
+    }
+    assert!(finish_quit(&mut app, &mut ui, &mut rx, false));
+    assert!(DraftStore::load_from(&dir.path().join("drafts.json"))
+        .unwrap()
+        .get(key)
+        .is_none());
+}
+
+#[tokio::test]
+async fn second_quit_or_expired_deadline_exits_with_pending_write() {
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    app.in_flight_writes
+        .push(tokio::spawn(std::future::pending()));
+    assert!(!dispatch(Action::Quit, &mut app, &mut ui));
+    assert!(dispatch(Action::Quit, &mut app, &mut ui));
+    ui.quit_after_writes = Some(std::time::Instant::now());
+    let (_, mut rx) = mpsc::unbounded_channel();
+    assert!(finish_quit(&mut app, &mut ui, &mut rx, false));
+}
+
+#[tokio::test]
+async fn normal_quit_drains_queued_success_and_preserves_newer_draft() {
+    let (mut app, mut ui, _dir) = test_app_and_ui();
+    let key = "comment:issue:ATL-42";
+    app.drafts.set(key, "new");
+    app.handle_ui_msg(&mut ui, posted("old"));
+    assert_eq!(app.drafts.get(key), Some("new"));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    tx.send(posted("new")).unwrap();
+    let quit = dispatch(Action::Quit, &mut app, &mut ui);
+    assert!(finish_quit(&mut app, &mut ui, &mut rx, quit));
+    assert!(app.drafts.get(key).is_none());
+}
+
+#[tokio::test]
+async fn failed_draft_save_reports_error_on_close() {
+    let (mut app, mut ui, dir) = test_app_and_ui();
+    let file = dir.path().join("file");
+    std::fs::write(&file, "").unwrap();
+    app.drafts_path_override = Some(file.join("drafts.json"));
+    dispatch(Action::OpenComment, &mut app, &mut ui);
+    dispatch(Action::Paste("keep".into()), &mut app, &mut ui);
+    dispatch(Action::CloseOverlay, &mut app, &mut ui);
+    assert!(ui
+        .toasts
+        .current()
+        .unwrap()
+        .message
+        .contains("Failed to save draft"));
 }

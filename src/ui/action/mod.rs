@@ -24,6 +24,32 @@ pub use self::registry::{AtlassianActionId, AtlassianActionScope, ATLASSIAN_ACTI
 pub use self::workspace::apply_settings_command;
 pub use crate::ui::keymap::Action as UiAction;
 
+pub(crate) fn finish_quit(
+    app: &mut AppState,
+    ui: &mut UiState,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::ui::app::UiMsg>,
+    quit: bool,
+) -> bool {
+    let n = app.pending_writes();
+    if !quit
+        && !ui
+            .quit_after_writes
+            .is_some_and(|end| n == 0 || std::time::Instant::now() >= end)
+    {
+        return false;
+    }
+    while let Ok(msg) = rx.try_recv() {
+        app.handle_ui_msg(ui, msg);
+    }
+    while ui.has_overlay() {
+        close_top_overlay_and_save_draft(app, ui);
+    }
+    if n > 0 {
+        eprintln!("Quitting with {n} unfinished change(s). Check remote status before retrying.");
+    }
+    true
+}
+
 use self::{
     mouse::{
         arm_drag_selection, copy_drag_selection, handle_mouse_click, handle_mouse_drag,
@@ -107,6 +133,13 @@ pub fn dispatch(mut action: Action, app: &mut AppState, ui: &mut UiState) -> boo
             Action::Quit => {
                 if ui.has_overlay() {
                     close_top_overlay_and_save_draft(app, ui);
+                    return false;
+                }
+                let n = app.pending_writes();
+                if n > 0 && ui.quit_after_writes.is_none() {
+                    ui.quit_after_writes =
+                        Some(std::time::Instant::now() + std::time::Duration::from_secs(5));
+                    ui.info(format!("Saving {n} change(s)… press q again to force quit"));
                     return false;
                 }
                 return true;

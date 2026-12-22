@@ -460,13 +460,13 @@ impl AppState {
             .map(|(site, key)| (Some(site), UploadTarget::Issue(key)))
     }
 
-    pub fn request_upload_attachment(&self, ui: &mut UiState, overlay: &PathInputOverlay) {
+    pub fn request_upload_attachment(&mut self, ui: &mut UiState, overlay: &PathInputOverlay) {
         let path = PathBuf::from(overlay.path.text.trim());
         self.request_upload_file(ui, overlay.site_id.as_deref(), overlay.target.clone(), path);
     }
 
     pub fn request_upload_file(
-        &self,
+        &mut self,
         ui: &mut UiState,
         site_id: Option<&str>,
         target: UploadTarget,
@@ -485,7 +485,7 @@ impl AppState {
         let tx = self.ui_tx.clone();
         match target {
             UploadTarget::Issue(key) => {
-                tokio::spawn(async move {
+                self.spawn_write(async move {
                     let res = match client.upload_issue_attachment(&key, &path).await {
                         Ok(atts) => {
                             let _ =
@@ -503,7 +503,7 @@ impl AppState {
                 });
             }
             UploadTarget::Page(id) => {
-                tokio::spawn(async move {
+                self.spawn_write(async move {
                     let res = match client.upload_page_attachment(&id, &path).await {
                         Ok(atts) => {
                             let _ = storage.append_page_attachments_for_site(&site_id, &id, &atts);

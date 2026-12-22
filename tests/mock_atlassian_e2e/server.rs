@@ -762,6 +762,9 @@ pub(crate) fn build_mock_atlassian_router(state: Arc<MockAtlassianState>) -> Rou
                 let tid = body.pointer("/transition/id").and_then(|v| v.as_str()).unwrap_or("");
                 let mut guard = st.issues.write().unwrap();
                 if let Some(rec) = guard.get_mut(&key) {
+                    if let Some(add) = body.pointer("/update/comment/0/add") {
+                        rec.comments.push(jira_comment(&st, add));
+                    }
                     if tid == "31" {
                         rec.status_id = "12".into();
                         rec.status_name = "Done".into();
@@ -796,14 +799,7 @@ pub(crate) fn build_mock_atlassian_router(state: Arc<MockAtlassianState>) -> Rou
                 if let Err(resp) = check_basic_auth(&headers, &st.cloud_email, &st.cloud_token) {
                     return *resp;
                 }
-                let cid = format!("c-{}", st.next_num());
-                let comment_json = json!({
-                    "id": cid,
-                    "author": { "accountId": "acc-alice", "displayName": "Alice Kim", "active": true },
-                    "body": body.get("body").cloned().unwrap_or(Value::Null),
-                    "created": "2026-11-15T12:00:00.000+0000",
-                    "updated": "2026-11-15T12:00:00.000+0000"
-                });
+                let comment_json = jira_comment(&st, &body);
                 if let Some(rec) = st.issues.write().unwrap().get_mut(&key) {
                     rec.comments.push(comment_json.clone());
                 }
@@ -1265,4 +1261,15 @@ pub(crate) async fn spawn_server(app: Router) -> String {
         let _ = axum::serve(listener, app).await;
     });
     format!("http://{addr}")
+}
+
+fn jira_comment(st: &MockAtlassianState, body: &Value) -> Value {
+    let cid = format!("c-{}", st.next_num());
+    json!({
+        "id": cid,
+        "author": { "accountId": "acc-alice", "displayName": "Alice Kim", "active": true },
+        "body": body.get("body").cloned().unwrap_or(Value::Null),
+        "created": "2026-11-15T12:00:00.000+0000",
+        "updated": "2026-11-15T12:00:00.000+0000"
+    })
 }

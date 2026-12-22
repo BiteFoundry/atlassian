@@ -207,6 +207,14 @@ pub(super) fn dispatch_active_overlay(
     OverlayStep::Done
 }
 
+fn save_draft(app: &AppState, ui: &mut UiState, kind: Option<&str>) {
+    match (app.save_drafts(), kind) {
+        (Err(e), _) => ui.error(format!("Failed to save draft: {e}")),
+        (Ok(()), Some(kind)) => ui.info(format!("Saved {kind} draft")),
+        _ => {}
+    }
+}
+
 pub(super) fn close_top_overlay_and_save_draft(app: &mut AppState, ui: &mut UiState) {
     let Some(top) = ui.overlays.pop() else {
         return;
@@ -216,30 +224,27 @@ pub(super) fn close_top_overlay_and_save_draft(app: &mut AppState, ui: &mut UiSt
             let key = app.scoped_draft_key(ov.site_id.as_deref(), ov.draft_key());
             if ov.has_unsent_content() {
                 app.drafts.set(key, ov.draft_text());
-                let _ = app.save_drafts();
-                ui.info("Saved comment draft");
+                save_draft(app, ui, Some("comment"));
             } else if app.drafts.remove(&key).is_some() {
-                let _ = app.save_drafts();
+                save_draft(app, ui, None);
             }
         }
         Overlay::IssueForm(ov) => {
             let key = app.scoped_draft_key(ov.site_id.as_deref(), ov.draft_key());
             if ov.has_unsent_content() {
                 app.drafts.set(key, ov.to_draft_json());
-                let _ = app.save_drafts();
-                ui.info("Saved issue draft");
+                save_draft(app, ui, Some("issue"));
             } else if app.drafts.remove(&key).is_some() {
-                let _ = app.save_drafts();
+                save_draft(app, ui, None);
             }
         }
         Overlay::PageForm(ov) => {
             let key = app.scoped_draft_key(ov.site_id.as_deref(), ov.draft_key());
             if ov.has_unsent_content() {
                 app.drafts.set(key, ov.to_draft_json());
-                let _ = app.save_drafts();
-                ui.info("Saved page draft");
+                save_draft(app, ui, Some("page"));
             } else if app.drafts.remove(&key).is_some() {
-                let _ = app.save_drafts();
+                save_draft(app, ui, None);
             }
         }
         Overlay::Settings(_) => app.request_load_preview_image(ui),
@@ -319,27 +324,33 @@ fn handle_overlay_dispatch(action: Action, app: &mut AppState, ui: &mut UiState)
                 }
                 Overlay::IssueForm(ov) => {
                     let draft_key = app.scoped_draft_key(ov.site_id.as_deref(), ov.draft_key());
-                    if ov.has_unsent_content() {
-                        app.drafts.set(draft_key.clone(), ov.to_draft_json());
-                        let _ = app.save_drafts();
-                    }
-                    app.request_submit_issue_form(ui, &ov, Some(draft_key));
+                    let draft = ov.has_unsent_content().then(|| {
+                        let text = ov.to_draft_json();
+                        app.drafts.set(draft_key.clone(), &text);
+                        save_draft(app, ui, None);
+                        (draft_key, text)
+                    });
+                    app.request_submit_issue_form(ui, &ov, draft);
                 }
                 Overlay::PageForm(ov) => {
                     let draft_key = app.scoped_draft_key(ov.site_id.as_deref(), ov.draft_key());
-                    if ov.has_unsent_content() {
-                        app.drafts.set(draft_key.clone(), ov.to_draft_json());
-                        let _ = app.save_drafts();
-                    }
-                    app.request_submit_page_form(ui, &ov, Some(draft_key));
+                    let draft = ov.has_unsent_content().then(|| {
+                        let text = ov.to_draft_json();
+                        app.drafts.set(draft_key.clone(), &text);
+                        save_draft(app, ui, None);
+                        (draft_key, text)
+                    });
+                    app.request_submit_page_form(ui, &ov, draft);
                 }
                 Overlay::Comment(ov) => {
                     let draft_key = app.scoped_draft_key(ov.site_id.as_deref(), ov.draft_key());
-                    if ov.has_unsent_content() {
-                        app.drafts.set(draft_key.clone(), ov.draft_text());
-                        let _ = app.save_drafts();
-                    }
-                    app.request_submit_comment(ui, &ov, Some(draft_key));
+                    let draft = ov.has_unsent_content().then(|| {
+                        let text = ov.draft_text().to_owned();
+                        app.drafts.set(draft_key.clone(), &text);
+                        save_draft(app, ui, None);
+                        (draft_key, text)
+                    });
+                    app.request_submit_comment(ui, &ov, draft);
                 }
                 Overlay::CrossLink(ov) => {
                     if let Some(target) = ov.selected_target().cloned() {
@@ -430,7 +441,7 @@ fn open_file_picker(app: &AppState, ui: &mut UiState) {
 
 pub(super) fn try_paste_clipboard_image(
     target: Option<(Option<String>, UploadTarget)>,
-    app: &AppState,
+    app: &mut AppState,
     ui: &mut UiState,
 ) -> bool {
     let Some(res) = overlays::read_clipboard_image_to_temp() else {

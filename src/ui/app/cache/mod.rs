@@ -138,10 +138,20 @@ impl AppState {
         }
     }
 
-    pub(super) fn clear_draft_and_save(&mut self, key: &str) {
-        if self.drafts.remove(key).is_some() {
-            let _ = self.save_drafts();
+    pub(super) fn finish_draft(&mut self, ui: &mut UiState, submitted: &Option<(String, String)>) {
+        if let Some((key, text)) = submitted {
+            if let Err(e) = self.clear_draft_and_save(key, text) {
+                ui.error(format!("Failed to save draft: {e}"));
+            }
         }
+    }
+
+    fn clear_draft_and_save(&mut self, key: &str, text: &str) -> anyhow::Result<()> {
+        if self.drafts.get(key) == Some(text) {
+            self.drafts.remove(key);
+            self.save_drafts()?;
+        }
+        Ok(())
     }
 
     pub fn save_config(&self) -> anyhow::Result<()> {

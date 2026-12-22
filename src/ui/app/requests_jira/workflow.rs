@@ -161,7 +161,7 @@ impl AppState {
         let tx = self.ui_tx.clone();
         let key_owned = key.to_string();
         let title_owned = col_title.to_string();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             let transitions = match client.list_transitions(&key_owned).await {
                 Ok(list) => list,
                 Err(e) => {
@@ -267,7 +267,7 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         let key_owned = key.to_string();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             match client.transition_issue(&key_owned, &tr.id, None).await {
                 Ok(_) => {
                     let _ =
@@ -479,7 +479,7 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         let key_owned = key.to_string();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             let me = match known_me {
                 Some(me) => me,
                 None => match client.get_myself().await {
@@ -514,7 +514,7 @@ impl AppState {
                                 site_id,
                                 detail,
                                 toast: format!("Assigned {key_owned} to you"),
-                                clear_draft_key: None,
+                                submitted_draft: None,
                             });
                         }
                         Err(e) => {
@@ -612,7 +612,7 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         let key_owned = key.to_string();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             let id_ref = user.as_ref().map(|u| u.id.as_str());
             match client.assign_issue(&key_owned, id_ref).await {
                 Ok(()) => {
@@ -629,7 +629,7 @@ impl AppState {
                                 site_id,
                                 detail,
                                 toast: format!("{key_owned} assignee → {label}"),
-                                clear_draft_key: None,
+                                submitted_draft: None,
                             });
                         }
                         Err(e) => {

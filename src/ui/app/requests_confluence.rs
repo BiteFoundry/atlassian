@@ -556,12 +556,10 @@ impl AppState {
         &mut self,
         ui: &mut UiState,
         form: &PageFormOverlay,
-        draft_key: Option<String>,
+        draft_key: Option<(String, String)>,
     ) {
         if tokio::runtime::Handle::try_current().is_err() {
-            if let Some(dk) = draft_key.as_deref() {
-                self.clear_draft_and_save(dk);
-            }
+            self.finish_draft(ui, &draft_key);
             return;
         }
         let site = form
@@ -574,9 +572,7 @@ impl AppState {
         if let Some(pid) = form.edit_page_id.clone() {
             let body_unchanged = form.body.text == form.initial_body;
             if form.title.text.trim() == form.initial_title.trim() && body_unchanged {
-                if let Some(key) = draft_key.as_deref() {
-                    self.clear_draft_and_save(key);
-                }
+                self.finish_draft(ui, &draft_key);
                 return;
             }
             ui.tasks.begin("Update page");
@@ -592,7 +588,7 @@ impl AppState {
                 prev_version: form.prev_version,
                 version_message: Some("Edited via atlassian-cli TUI".to_string()),
             };
-            tokio::spawn(async move {
+            self.spawn_write(async move {
                 match client.update_page(&pid, &patch).await {
                     Ok(detail) => {
                         let _ = storage.upsert_page_detail_for_site(&site_id, &detail);
@@ -600,7 +596,7 @@ impl AppState {
                             site_id,
                             detail,
                             toast: "Confluence page saved".to_string(),
-                            clear_draft_key: draft_key,
+                            submitted_draft: draft_key,
                         });
                     }
                     Err(e) => {
@@ -619,7 +615,7 @@ impl AppState {
                 title: form.title.text.trim().to_string(),
                 body_markdown: form.body.text.clone(),
             };
-            tokio::spawn(async move {
+            self.spawn_write(async move {
                 match client.create_page(&req).await {
                     Ok(detail) => {
                         let _ = storage.upsert_page_detail_for_site(&site_id, &detail);
@@ -627,7 +623,7 @@ impl AppState {
                             site_id,
                             detail,
                             toast: "Created Confluence page".to_string(),
-                            clear_draft_key: draft_key,
+                            submitted_draft: draft_key,
                         });
                     }
                     Err(e) => {
@@ -663,7 +659,7 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         let pid = page_id.to_string();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             match client.delete_page(&pid).await {
                 Ok(()) => {
                     let _ = storage.delete_page_for_site(&resolved_site, &pid);

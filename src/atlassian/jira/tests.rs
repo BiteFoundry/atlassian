@@ -178,7 +178,7 @@ async fn test_datacenter_search_jql_uses_v2_search_and_start_at() {
 
 #[tokio::test]
 async fn test_issue_crud_transitions_assignee_and_remote_confluence_links() {
-    let transition_called: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let transition_called: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
     let comment_called: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let assigned_to: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
 
@@ -258,9 +258,7 @@ async fn test_issue_crud_transitions_assignee_and_remote_confluence_links() {
             .post(move |Json(body): Json<Value>| {
                 let tc = tc.clone();
                 async move {
-                    tc.lock()
-                        .unwrap()
-                        .push(body["transition"]["id"].as_str().unwrap().to_string());
+                    tc.lock().unwrap().push(body);
                     AxumStatus::NO_CONTENT
                 }
             }),
@@ -351,14 +349,22 @@ async fn test_issue_crud_transitions_assignee_and_remote_confluence_links() {
         by_name.as_ref().map(|t| t.to_status.name.as_str()),
         Some("Done")
     );
-    // Transition by numeric ID without comment
+    {
+        let calls = transition_called.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["transition"]["id"], "21");
+        let body = &calls[0]["update"]["comment"][0]["add"]["body"];
+        assert_eq!(body["type"], "doc");
+        assert_eq!(body["content"][0]["content"][0]["text"], "Closing out");
+    }
+    assert!(comment_called.lock().unwrap().is_empty());
     let by_id = client.transition_issue("ENG-42", "11", None).await.unwrap();
     assert!(by_id.is_none());
     assert_eq!(
-        *transition_called.lock().unwrap(),
-        vec!["21".to_string(), "11".to_string()]
+        transition_called.lock().unwrap()[1],
+        json!({"transition":{"id":"11"}})
     );
-    assert_eq!(comment_called.lock().unwrap().len(), 1);
+    assert!(comment_called.lock().unwrap().is_empty());
 
     client.assign_issue("ENG-42", Some("acc-77")).await.unwrap();
     assert_eq!(
@@ -778,4 +784,20 @@ async fn get_issue_with_meta_fetches_issue_and_remotelink_concurrently() {
     assert!(meta.remote_links_ok);
     assert_eq!(detail.linked_pages.len(), 1);
     assert_eq!(detail.linked_pages[0].page_id, "42");
+}
+
+#[tokio::test]
+async fn data_center_transition_includes_wiki_comment() {
+    let app = Router::new().route(
+        "/rest/api/2/issue/{key}/transitions",
+        post(|Json(body): Json<Value>| async move {
+            assert_eq!(body["update"]["comment"][0]["add"]["body"], "*Done*");
+            AxumStatus::NO_CONTENT
+        }),
+    );
+    let base = spawn_router(app).await;
+    make_client(&base, DeploymentKind::DataCenter)
+        .transition_issue("ENG-42", "31", Some("**Done**"))
+        .await
+        .unwrap();
 }

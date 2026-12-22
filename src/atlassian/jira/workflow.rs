@@ -110,12 +110,12 @@ impl AtlassianClient {
         };
 
         let url = format!("{base}/rest/api/{ver}/issue/{encoded_key}/transitions");
-        self.post_json_empty(&url, &json!({ "transition": { "id": resolved_id } }))
-            .await?;
-
+        let mut payload = json!({ "transition": { "id": resolved_id } });
         if let Some(comment) = comment_markdown.map(str::trim).filter(|s| !s.is_empty()) {
-            self.add_issue_comment(key, comment).await?;
+            payload["update"] =
+                json!({ "comment": [{ "add": self.build_comment_payload(comment) }] });
         }
+        self.post_json_empty(&url, &payload).await?;
 
         Ok(selected)
     }
@@ -173,19 +173,22 @@ impl AtlassianClient {
         ))
     }
 
+    fn build_comment_payload(&self, body_markdown: &str) -> Value {
+        match self.deployment() {
+            DeploymentKind::Cloud => json!({ "body": markdown_to_adf(body_markdown) }),
+            DeploymentKind::DataCenter => {
+                json!({ "body": markdown_to_jira_wiki(body_markdown) })
+            }
+        }
+    }
+
     pub async fn add_issue_comment(&self, key: &str, body_markdown: &str) -> Result<IssueComment> {
         let base = self.require_site_url()?;
         let ver = self.jira_api_version();
         let encoded_key = urlencoding::encode(key);
         let url = format!("{base}/rest/api/{ver}/issue/{encoded_key}/comment");
 
-        let body_val = match self.deployment() {
-            DeploymentKind::Cloud => json!({ "body": markdown_to_adf(body_markdown) }),
-            DeploymentKind::DataCenter => {
-                json!({ "body": markdown_to_jira_wiki(body_markdown) })
-            }
-        };
-
+        let body_val = self.build_comment_payload(body_markdown);
         let resp: Value = self.post_json(&url, &body_val).await?;
         Ok(parse_issue_comment(&resp, key, self.deployment()))
     }
