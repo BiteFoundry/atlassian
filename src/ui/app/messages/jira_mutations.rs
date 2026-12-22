@@ -13,7 +13,7 @@ pub(super) struct CommentAdded {
     pub(super) page_id: Option<String>,
     pub(super) optimistic_id: Option<String>,
     pub(super) task_label: String,
-    pub(super) clear_draft_key: Option<String>,
+    pub(super) submitted_draft: Option<(String, String)>,
     pub(super) result: Result<(), String>,
 }
 
@@ -24,17 +24,15 @@ impl AppState {
         site_id: String,
         detail: IssueDetail,
         toast: String,
-        clear_draft_key: Option<String>,
+        submitted_draft: Option<(String, String)>,
     ) {
-        if let Some(dk) = clear_draft_key.as_deref() {
-            self.clear_draft_and_save(dk);
-        }
+        self.finish_draft(ui, &submitted_draft);
         let key = detail.summary.key.clone();
         let summary = detail.summary.summary.clone();
         let is_create = toast.starts_with("Created ")
-            || clear_draft_key
-                .as_deref()
-                .is_some_and(|dk| dk.contains("issue:new"));
+            || submitted_draft
+                .as_ref()
+                .is_some_and(|(dk, _)| dk.contains("issue:new"));
         ui.tasks.finish(&format!("Assign {key} to me"), None);
         ui.tasks.finish(&format!("Assign {key}"), None);
         ui.tasks.finish(&format!("Update {key}"), None);
@@ -187,14 +185,12 @@ impl AppState {
             page_id,
             optimistic_id,
             task_label,
-            clear_draft_key,
+            submitted_draft,
             result,
         } = data;
         match result {
             Ok(()) => {
-                if let Some(dk) = clear_draft_key.as_deref() {
-                    self.clear_draft_and_save(dk);
-                }
+                self.finish_draft(ui, &submitted_draft);
                 ui.tasks.finish(&task_label, None);
                 ui.success("Comment posted");
                 if let Some(k) = issue_key {

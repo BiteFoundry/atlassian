@@ -148,6 +148,7 @@ pub struct AppState {
 
     /// Persistent unsent drafts (`drafts.json`) for comments, issues, and Confluence pages.
     pub drafts: DraftStore,
+    pub in_flight_writes: Vec<tokio::task::JoinHandle<()>>,
 
     /// Optional file path overrides for isolated persistence in tests.
     pub config_path_override: Option<PathBuf>,
@@ -193,6 +194,15 @@ pub struct AppState {
 }
 
 impl AppState {
+    fn spawn_write(&mut self, task: impl std::future::Future<Output = ()> + Send + 'static) {
+        self.in_flight_writes.push(tokio::spawn(task));
+    }
+
+    pub(crate) fn pending_writes(&mut self) -> usize {
+        self.in_flight_writes.retain(|h| !h.is_finished());
+        self.in_flight_writes.len()
+    }
+
     pub fn new_with_persona(
         config: AppConfig,
         persona: Persona,
@@ -259,6 +269,7 @@ impl AppState {
             html_server: bitefoundry_html::NativeHtmlServer::new(),
             last_served_html_url: None,
             drafts,
+            in_flight_writes: Vec::new(),
             config_path_override: None,
             drafts_path_override: None,
             cli_theme_override: None,

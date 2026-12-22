@@ -20,12 +20,10 @@ impl AppState {
         &mut self,
         ui: &mut UiState,
         form: &IssueFormOverlay,
-        draft_key: Option<String>,
+        draft_key: Option<(String, String)>,
     ) {
         if tokio::runtime::Handle::try_current().is_err() {
-            if let Some(dk) = draft_key.as_deref() {
-                self.clear_draft_and_save(dk);
-            }
+            self.finish_draft(ui, &draft_key);
             return;
         }
         let site = self.issue_write_site(form.site_id.as_deref());
@@ -40,14 +38,12 @@ impl AppState {
                 && patch.assignee_id.is_none()
                 && patch.labels.is_none()
             {
-                if let Some(dk) = draft_key.as_deref() {
-                    self.clear_draft_and_save(dk);
-                }
+                self.finish_draft(ui, &draft_key);
                 ui.info(format!("{key}: no fields changed"));
                 return;
             }
             ui.tasks.begin(format!("Update {key}"));
-            tokio::spawn(async move {
+            self.spawn_write(async move {
                 match client.update_issue(&key, &patch).await {
                     Ok(detail) => {
                         let _ = storage.upsert_issue_detail_for_site(&site_id, &detail);
@@ -55,7 +51,7 @@ impl AppState {
                             site_id,
                             detail,
                             toast: format!("Updated {key}"),
-                            clear_draft_key: draft_key,
+                            submitted_draft: draft_key,
                         });
                     }
                     Err(e) => {
@@ -79,7 +75,7 @@ impl AppState {
                 labels: form.parsed_labels(),
                 parent_key: None,
             };
-            tokio::spawn(async move {
+            self.spawn_write(async move {
                 match client.create_issue(&req).await {
                     Ok(detail) => {
                         let k = detail.summary.key.clone();
@@ -88,7 +84,7 @@ impl AppState {
                             site_id,
                             detail,
                             toast: format!("Created {k}"),
-                            clear_draft_key: draft_key,
+                            submitted_draft: draft_key,
                         });
                     }
                     Err(e) => {
@@ -106,7 +102,7 @@ impl AppState {
         &mut self,
         ui: &mut UiState,
         overlay: &CommentOverlay,
-        draft_key: Option<String>,
+        draft_key: Option<(String, String)>,
     ) {
         self.request_add_comment_with_draft(
             ui,
@@ -127,7 +123,7 @@ impl AppState {
         site: Option<String>,
         target: CommentTarget,
         body: String,
-        draft_key: Option<String>,
+        draft_key: Option<(String, String)>,
     ) {
         let site = match &target {
             CommentTarget::Issue(_) => self.issue_write_site(site.as_deref()),
@@ -185,9 +181,7 @@ impl AppState {
         }
 
         if tokio::runtime::Handle::try_current().is_err() {
-            if let Some(dk) = draft_key.as_deref() {
-                self.clear_draft_and_save(dk);
-            }
+            self.finish_draft(ui, &draft_key);
             ui.success("Comment posted");
             return;
         }
@@ -198,7 +192,7 @@ impl AppState {
             CommentTarget::Issue(key) => {
                 let task_label = format!("Comment on {key}");
                 ui.tasks.begin(&task_label);
-                tokio::spawn(async move {
+                self.spawn_write(async move {
                     let res = match client.add_issue_comment(&key, &body).await {
                         Ok(comment) => {
                             let _ = storage.append_issue_comment_for_site(&site_id, &key, &comment);
@@ -212,7 +206,7 @@ impl AppState {
                         page_id: None,
                         optimistic_id: Some(optimistic_id),
                         task_label,
-                        clear_draft_key: draft_key,
+                        submitted_draft: draft_key,
                         result: res,
                     });
                 });
@@ -220,7 +214,7 @@ impl AppState {
             CommentTarget::Page { page_id, title } => {
                 let task_label = format!("Comment on {title}");
                 ui.tasks.begin(&task_label);
-                tokio::spawn(async move {
+                self.spawn_write(async move {
                     let res = match client.add_page_comment(&page_id, &body).await {
                         Ok(comment) => {
                             let _ =
@@ -235,7 +229,7 @@ impl AppState {
                         page_id: Some(page_id),
                         optimistic_id: Some(optimistic_id),
                         task_label,
-                        clear_draft_key: draft_key,
+                        submitted_draft: draft_key,
                         result: res,
                     });
                 });
@@ -263,7 +257,7 @@ impl AppState {
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
         let key_owned = key.to_string();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             match client.delete_issue(&key_owned).await {
                 Ok(()) => {
                     let _ = storage.delete_issue_for_site(&resolved_site, &key_owned);

@@ -102,8 +102,8 @@ impl AppState {
                 site_id,
                 detail,
                 toast,
-                clear_draft_key,
-            } => self.handle_issue_mutated(ui, site_id, detail, toast, clear_draft_key),
+                submitted_draft,
+            } => self.handle_issue_mutated(ui, site_id, detail, toast, submitted_draft),
             UiMsg::IssueTransitioned {
                 site_id,
                 key,
@@ -190,7 +190,7 @@ impl AppState {
                 page_id,
                 optimistic_id,
                 task_label,
-                clear_draft_key,
+                submitted_draft,
                 result,
             } => self.handle_comment_added(
                 ui,
@@ -200,7 +200,7 @@ impl AppState {
                     page_id,
                     optimistic_id,
                     task_label,
-                    clear_draft_key,
+                    submitted_draft,
                     result,
                 },
             ),

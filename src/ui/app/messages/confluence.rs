@@ -53,8 +53,8 @@ impl AppState {
                 site_id,
                 detail,
                 toast,
-                clear_draft_key,
-            } => self.handle_page_mutated(ui, site_id, detail, toast, clear_draft_key),
+                submitted_draft,
+            } => self.handle_page_mutated(ui, site_id, detail, toast, submitted_draft),
             UiMsg::PageActionFailed { task_label, error } => {
                 ui.tasks.finish(&task_label, Some(error.clone()));
                 ui.error(&error);
@@ -259,11 +259,9 @@ impl AppState {
         site_id: String,
         detail: PageDetail,
         toast: String,
-        clear_draft_key: Option<String>,
+        submitted_draft: Option<(String, String)>,
     ) {
-        if let Some(dk) = clear_draft_key.as_deref() {
-            self.clear_draft_and_save(dk);
-        }
+        self.finish_draft(ui, &submitted_draft);
         ui.tasks.finish("Update page", None);
         ui.tasks.finish("Create page", None);
         let sk = detail.summary.space_key.clone();
@@ -349,9 +347,9 @@ impl AppState {
             }
 
             let is_create = toast.starts_with("Created ")
-                || clear_draft_key
-                    .as_deref()
-                    .is_some_and(|dk| dk.contains("page:new"));
+                || submitted_draft
+                    .as_ref()
+                    .is_some_and(|(dk, _)| dk.contains("page:new"));
             let active_matches_site = self
                 .active_page_site_id
                 .as_deref()

@@ -72,7 +72,7 @@ impl AppState {
         let old_parent = old_parent_id.map(str::to_string);
         let target_parent = new_parent_id.to_string();
         let target_title = new_parent_title.to_string();
-        tokio::spawn(async move {
+        self.spawn_write(async move {
             let resolved_version = match version {
                 Some(v) => Some(v),
                 None if client.deployment() == crate::config::DeploymentKind::DataCenter => {

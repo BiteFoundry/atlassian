@@ -890,7 +890,7 @@ async fn optimistic_transition_assign_and_comment_rollback_on_failure() {
             page_id: None,
             optimistic_id: Some(opt_id),
             task_label: "Comment on ATL-99".into(),
-            clear_draft_key: None,
+            submitted_draft: None,
             result: Err("network error".into()),
         },
     );
