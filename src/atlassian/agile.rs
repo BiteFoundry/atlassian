@@ -16,6 +16,19 @@ use crate::{
     models::{BoardColumn, BoardSummary, IssueSummary, ListPage, SprintSummary, StatusCategory},
 };
 
+#[derive(Debug)]
+pub struct BoardColumnsResult {
+    pub columns: Vec<BoardColumn>,
+    pub is_fallback: bool,
+}
+
+impl BoardColumnsResult {
+    pub(crate) fn apply(self, board: &mut BoardSummary) {
+        board.columns = self.columns;
+        board.columns_fallback = self.is_fallback;
+    }
+}
+
 impl AtlassianClient {
     pub async fn move_issues_to_sprint(
         &self,
@@ -116,6 +129,7 @@ impl AtlassianClient {
                     project_key,
                     project_name,
                     columns: Vec::new(),
+                    columns_fallback: false,
                 };
                 if seen.insert(board.id) {
                     all.push(board);
@@ -135,21 +149,19 @@ impl AtlassianClient {
         Ok(all)
     }
 
-    pub async fn get_board_columns(&self, board_id: i64) -> Result<Vec<BoardColumn>> {
+    pub async fn get_board_columns(&self, board_id: i64) -> Result<BoardColumnsResult> {
         let base = self.require_site_url()?;
         let url = format!("{base}/rest/agile/1.0/board/{board_id}/configuration");
 
         let val: Value = match self.get_json(&url).await {
             Ok(v) => v,
+            Err(err) if super::client::is_not_found_error(&err) => Value::Null,
             Err(err) => {
-                let is_unavailable = err
-                    .downcast_ref::<HttpStatusError>()
-                    .map(|e| matches!(e.status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND))
-                    .unwrap_or(false);
-                if is_unavailable {
-                    return Ok(default_board_columns());
-                }
-                return Err(err);
+                let reason = match super::client::http_status_code(&err) {
+                    Some(StatusCode::FORBIDDEN) => "HTTP 403 access denied",
+                    _ => "request failed",
+                };
+                return Err(err.context(format!("Board #{board_id} configuration: {reason}")));
             }
         };
 
@@ -161,10 +173,13 @@ impl AtlassianClient {
             .unwrap_or(&[]);
 
         if cols.is_empty() {
-            return Ok(default_board_columns());
+            return Ok(BoardColumnsResult {
+                columns: default_board_columns(),
+                is_fallback: true,
+            });
         }
 
-        Ok(cols
+        let columns = cols
             .iter()
             .map(|col| {
                 let name = first_nonempty_str(col, &["name"]);
@@ -196,7 +211,11 @@ impl AtlassianClient {
                     status_names,
                 }
             })
-            .collect())
+            .collect();
+        Ok(BoardColumnsResult {
+            columns,
+            is_fallback: false,
+        })
     }
 
     pub async fn list_board_sprints_page(
@@ -421,6 +440,10 @@ mod tests {
                 }),
             )
             .route(
+                "/rest/agile/1.0/board/30/configuration",
+                get(|| async { Json(json!({"columnConfig": {"columns": []}})) }),
+            )
+            .route(
                 "/rest/agile/1.0/board/20/configuration",
                 get(|| async { AxumStatus::FORBIDDEN }),
             )
@@ -493,15 +516,24 @@ mod tests {
         assert_eq!(boards[0].board_type, "scrum");
 
         let cols10 = client.get_board_columns(10).await.unwrap();
+        assert!(!cols10.is_fallback);
+        let cols10 = cols10.columns;
         assert_eq!(cols10.len(), 3);
         assert_eq!(cols10[0].category_hint, StatusCategory::Todo);
         assert_eq!(cols10[1].category_hint, StatusCategory::InProgress);
         assert_eq!(cols10[2].category_hint, StatusCategory::Done);
 
-        // 403 returns 3-column default
-        let cols20 = client.get_board_columns(20).await.unwrap();
-        assert_eq!(cols20.len(), 3);
-        assert_eq!(cols20[0].name, "To Do");
+        let err = client.get_board_columns(20).await.unwrap_err();
+        assert_eq!(
+            crate::atlassian::client::http_status_code(&err),
+            Some(StatusCode::FORBIDDEN)
+        );
+        assert!(err.to_string().contains("HTTP 403"));
+        for id in [30, 40] {
+            let result = client.get_board_columns(id).await.unwrap();
+            assert!(result.is_fallback);
+            assert_eq!(result.columns, default_board_columns());
+        }
 
         let sprints10 = client.list_board_sprints(10).await.unwrap();
         assert_eq!(sprints10.len(), 1);
@@ -516,6 +548,25 @@ mod tests {
 
         let kanban_issues = client.list_board_issues(20, None, 50).await.unwrap();
         assert_eq!(kanban_issues[0].key, "OPS-88");
+
+        let storage = crate::storage::Storage::open_in_memory().unwrap();
+        let mut configured = boards[0].clone();
+        configured.columns = cols10;
+        storage.upsert_boards(&[configured.clone()]).unwrap();
+        let client = client.with_workspace_defaults(&crate::config::AppConfig {
+            default_board_id: Some(20),
+            ..Default::default()
+        });
+        let (_, warnings) = crate::sync::sync_site("default", &client, &storage)
+            .await
+            .unwrap();
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("Board #20") && w.contains("403")),
+            "{warnings:?}"
+        );
+        assert!(storage.list_boards(None).unwrap().contains(&configured));
     }
 
     #[tokio::test]

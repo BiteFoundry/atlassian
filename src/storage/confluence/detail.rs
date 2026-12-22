@@ -92,7 +92,7 @@ impl Storage {
                             "
                             SELECT
                                 id, space_id, space_key, parent_id, title, status,
-                                version_number, author_name, updated_at, position, has_children, web_url
+                                version_number, author_name, updated_at, position, has_children, web_url, author_id
                             FROM pages
                             WHERE site_id = ?1 AND id = ?2
                             ",
@@ -128,7 +128,7 @@ impl Storage {
                 "
                 SELECT
                     id, space_id, space_key, parent_id, title, status,
-                    version_number, author_name, updated_at, position, has_children, web_url
+                    version_number, author_name, updated_at, position, has_children, web_url, author_id
                 FROM pages
                 WHERE site_id = ?1 AND id = ?2
                 ",
@@ -197,12 +197,13 @@ impl Storage {
         site_id: &str,
         page_id: &str,
     ) -> Result<Option<PageDetail>> {
+        let me = self.identity_for_site(site_id).ok().flatten();
         let conn = self.read_conn()?;
         let mut stmt = conn.prepare_cached(
             "
             SELECT
                 id, space_id, space_key, parent_id, title, status,
-                version_number, author_name, updated_at, position, has_children, web_url,
+                version_number, author_name, updated_at, position, has_children, web_url, author_id,
                 detail_json
             FROM pages
             WHERE site_id = ?1 AND id = ?2
@@ -211,7 +212,7 @@ impl Storage {
         let row_opt: Option<(PageSummary, Option<String>)> = stmt
             .query_row(params![site_id, page_id], |row| {
                 let summary = map_page_summary_row(row, 0)?;
-                let detail_json: Option<String> = row.get(12)?;
+                let detail_json: Option<String> = row.get(13)?;
                 Ok((summary, detail_json))
             })
             .optional()?;
@@ -222,6 +223,9 @@ impl Storage {
                 // Reconcile summary metadata with authoritative table columns so list and
                 // offline reader views never split-brain after list/sync updates.
                 detail.summary = summary;
+                if let Some(me) = me {
+                    detail.resolve_authors(&me);
+                }
                 Ok(Some(detail))
             }
             _ => Ok(None),

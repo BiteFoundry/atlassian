@@ -202,6 +202,7 @@ fn test_board_sprint_issue_listing() {
             board_type: "scrum".into(),
             project_key: Some("PLAT".into()),
             project_name: Some("Platform".into()),
+            columns_fallback: false,
             columns: vec![],
         }])
         .unwrap();
@@ -240,6 +241,7 @@ fn test_site_scoped_board_issues_do_not_leak_across_sites() {
                     board_type: "scrum".into(),
                     project_key: Some("ENG".into()),
                     project_name: Some("Engineering".into()),
+                    columns_fallback: false,
                     columns: vec![],
                 }],
             )

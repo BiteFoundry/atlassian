@@ -265,10 +265,7 @@ pub(crate) fn render_page_print_lines(
         format!(
             "Space: {}{sep}Author: {}{sep}Updated: {}",
             sanitize_terminal_inline(&s.space_key),
-            s.author_name
-                .as_deref()
-                .map(sanitize_terminal_inline)
-                .unwrap_or(std::borrow::Cow::Borrowed("-")),
+            sanitize_terminal_inline(&s.author_label()),
             sanitize_terminal_inline(&s.updated_at),
         ),
         theme.muted_style(),
@@ -334,7 +331,7 @@ pub(crate) fn render_page_print_lines(
         for c in &detail.comments {
             lines.push(Line::from(vec![
                 Span::styled(
-                    sanitize_terminal_inline(&c.author_name).into_owned(),
+                    sanitize_terminal_inline(&c.author_label()).into_owned(),
                     Style::default()
                         .fg(theme.author(&c.author_name))
                         .add_modifier(Modifier::BOLD),

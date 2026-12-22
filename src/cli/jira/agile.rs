@@ -212,47 +212,8 @@ pub(super) async fn cmd_board(
             .context("No available Jira boards found. Specify `board <ID>`.")?,
     };
 
-    let need_cols = board.columns.is_empty();
-    let (cols_opt, sprints, issues) = if let Some(sid) = sprint_id {
-        let (cols_res, sprints_res, issues_res) = tokio::join!(
-            async {
-                if need_cols {
-                    client.get_board_columns(board.id).await.ok()
-                } else {
-                    None
-                }
-            },
-            client.list_board_sprints(board.id),
-            sync::load_board_issues_for_site(&client, &storage, site_id, board.id, Some(sid)),
-        );
-        let sprints = sprints_res.unwrap_or_default();
-        let _ = storage.upsert_sprints_for_site(site_id, &sprints);
-        (cols_res, sprints, issues_res?)
-    } else {
-        let (cols_res, sprints_res) = tokio::join!(
-            async {
-                if need_cols {
-                    client.get_board_columns(board.id).await.ok()
-                } else {
-                    None
-                }
-            },
-            client.list_board_sprints(board.id),
-        );
-        let sprints = sprints_res.unwrap_or_default();
-        let _ = storage.upsert_sprints_for_site(site_id, &sprints);
-        let active_id = sprints
-            .iter()
-            .find(|s| s.state.eq_ignore_ascii_case("active"))
-            .map(|s| s.id);
-        let issues =
-            sync::load_board_issues_for_site(&client, &storage, site_id, board.id, active_id)
-                .await?;
-        (cols_res, sprints, issues)
-    };
-    if let Some(cols) = cols_opt {
-        board.columns = cols;
-    }
+    let (sprints, issues) =
+        sync::load_board_for_site(&client, &storage, site_id, &mut board, sprint_id).await?;
 
     let active_sprint = if let Some(sid) = sprint_id {
         sprints.iter().find(|s| s.id == sid).cloned()

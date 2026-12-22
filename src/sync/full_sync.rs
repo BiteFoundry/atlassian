@@ -269,7 +269,7 @@ async fn sync_boards_stage(
     let mut boards = client.list_boards(None).await?;
     let count = boards.len();
     let mut board_issues = 0usize;
-    let storage_err = {
+    let mut storage_err = {
         let sid = site_id.to_string();
         let to_store = boards.clone();
         run_db(storage, move |st| {
@@ -288,7 +288,7 @@ async fn sync_boards_stage(
         );
         if let Ok(cols) = cols_res {
             if let Some(b) = boards.iter_mut().find(|b| b.id == board_id) {
-                b.columns = cols;
+                cols.apply(b);
             }
             let sid = site_id.to_string();
             let to_store = boards.clone();
@@ -296,6 +296,11 @@ async fn sync_boards_stage(
                 st.upsert_boards_for_site(&sid, &to_store)
             })
             .await;
+        } else if let Err(err) = cols_res {
+            storage_err = Some(match storage_err {
+                Some(previous) => err.context(previous),
+                None => err,
+            });
         }
         if let Ok((_, fetched_count)) = details_res {
             board_issues += fetched_count;

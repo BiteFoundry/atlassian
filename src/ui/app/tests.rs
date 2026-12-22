@@ -471,6 +471,7 @@ fn kanban_groups_issues_into_board_columns_and_default_categories() {
         board_type: "scrum".into(),
         project_key: Some("ATL".into()),
         project_name: None,
+        columns_fallback: false,
         columns: vec![
             BoardColumn {
                 name: "Backlog".into(),
@@ -2414,4 +2415,42 @@ async fn filtered_issue_refs_borrow_rows_and_resolve_sites() {
         .iter()
         .zip(&cloned)
         .all(|((sid, issue), (csid, cissue))| sid == csid && issue.key == cissue.key));
+}
+
+#[tokio::test]
+async fn fallback_toast_only_for_current_board_request() {
+    let (mut app, mut ui) = two_site_app();
+    app.site_scope = SiteScope::All;
+    app.board_data_req_seq = 2;
+    app.boards = vec![named_board(10, "A board")];
+    app.board_site_ids = vec!["site-a".into()];
+    let loaded = |seq, site: &str, board_id| UiMsg::BoardDataLoaded {
+        seq,
+        site_id: site.into(),
+        board_id,
+        requested_sprint_id: None,
+        columns: crate::atlassian::agile::BoardColumnsResult {
+            columns: vec![BoardColumn::default()],
+            is_fallback: true,
+        },
+        sprints: vec![],
+        issues: vec![],
+    };
+    for msg in [
+        loaded(1, "site-a", 10),
+        loaded(2, "site-b", 10),
+        loaded(2, "site-a", 11),
+    ] {
+        app.handle_ui_msg(&mut ui, msg);
+        assert!(ui.toasts.is_empty());
+        assert!(!app.boards[0].columns_fallback);
+    }
+    app.handle_ui_msg(&mut ui, loaded(2, "site-a", 10));
+    assert!(ui
+        .toasts
+        .current()
+        .unwrap()
+        .message
+        .contains("Default columns"));
+    assert!(app.boards[0].columns_fallback);
 }

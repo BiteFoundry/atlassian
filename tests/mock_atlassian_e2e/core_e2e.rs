@@ -61,7 +61,8 @@ async fn e2e_cloud_jira_agile_and_sqlite_fts() {
     let cols = client
         .get_board_columns(11)
         .await
-        .expect("get_board_columns");
+        .expect("get_board_columns")
+        .columns;
     assert_eq!(cols.len(), 3);
     assert_eq!(cols[1].category_hint, StatusCategory::InProgress);
 

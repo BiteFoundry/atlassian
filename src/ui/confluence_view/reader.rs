@@ -198,6 +198,7 @@ fn wiki_render_cache_key(page: &PageDetail, width: u16, app: &AppState, ui: &UiS
     page.summary.title.hash(&mut h);
     page.summary.version_number.hash(&mut h);
     page.summary.updated_at.hash(&mut h);
+    page.summary.author_id.hash(&mut h);
     page.summary.author_name.hash(&mut h);
     page.labels.hash(&mut h);
     if page.blocks.is_empty() {
@@ -217,6 +218,7 @@ fn wiki_render_cache_key(page: &PageDetail, width: u16, app: &AppState, ui: &UiS
     }
     for c in &page.comments {
         c.id.hash(&mut h);
+        c.author_id.hash(&mut h);
         c.author_name.hash(&mut h);
         c.created_at.hash(&mut h);
         if c.blocks.is_empty() {
@@ -346,7 +348,7 @@ fn append_wiki_header_and_actions(
     ));
 
     // 3. Metadata: v{N} · Author · Updated · #labels
-    let author = s.author_name.as_deref().unwrap_or("Unknown");
+    let author = s.author_label();
     let labels = if page.labels.is_empty() {
         String::new()
     } else {
@@ -523,7 +525,7 @@ fn append_wiki_comments(
                     .add_modifier(Modifier::BOLD)
             };
             doc.push_line(Line::from(vec![
-                Span::styled(format!("  {} ", c.author_name), author_style),
+                Span::styled(format!("  {} ", c.author_label()), author_style),
                 Span::styled(c.created_at.clone(), theme.muted_style()),
             ]));
             let c_seg = render_blocks_or_markdown_cached(

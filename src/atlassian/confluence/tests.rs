@@ -249,7 +249,9 @@ async fn test_confluence_cloud_v2_spaces_pages_crud_comments_and_cql() {
                         "spaceId": "999",
                         "title": "New Spec",
                         "status": "current",
-                        "version": { "number": 3, "createdAt": "2026-11-15T12:00:00Z" },
+                        "authorId": "creator",
+                        "author": {"displayName": "Creator"},
+                        "version": { "number": 3, "authorId": "712020:abcd-123456", "createdAt": "2026-11-15T12:00:00Z" },
                         "_links": { "webui": "/spaces/ENG/pages/200/New+Spec" },
                         "body": {
                             "atlas_doc_format": {
@@ -350,6 +352,62 @@ async fn test_confluence_cloud_v2_spaces_pages_crud_comments_and_cql() {
     assert_eq!(created.summary.id, "200");
     assert_eq!(created.labels, vec!["architecture"]);
     assert_eq!(created.comments.len(), 1);
+    let id = "712020:abcd-123456";
+    assert_eq!(created.summary.author_id.as_deref(), Some(id));
+    assert_eq!(created.summary.author_name, None);
+    assert_eq!(created.comments[0].author_id.as_deref(), Some("acc-1"));
+    assert_eq!(created.comments[0].author_name, "");
+
+    let storage = crate::storage::Storage::open_in_memory().unwrap();
+    let site = client.site_id();
+    let mut legacy = created.clone();
+    legacy.summary.author_id = None;
+    legacy.summary.author_name = Some("712020:old-654321".into());
+    assert_eq!(legacy.summary.author_label(), "Account …654321");
+    storage.upsert_page_detail_for_site(site, &legacy).unwrap();
+    let me = crate::models::UserSummary {
+        id: id.into(),
+        display_name: "Editor".into(),
+        ..Default::default()
+    };
+    storage.save_identity_for_site("unrelated", &me).unwrap();
+    let (other, _) = client
+        .get_page_with_meta_in_cache("200", "unrelated", &storage)
+        .await
+        .unwrap();
+    assert_eq!(other.summary.author_name, None);
+    let refresh = || client.get_page_with_meta_in_cache("200", site, &storage);
+    let (mut detail, meta) = refresh().await.unwrap();
+    storage
+        .upsert_page_detail_for_site_with_meta(site, &mut detail, meta)
+        .unwrap();
+    let cached = storage
+        .get_page_detail_for_site(site, "200")
+        .unwrap()
+        .unwrap();
+    assert_eq!(cached.summary.author_name, None);
+    assert_eq!(cached.summary.author_id.as_deref(), Some(id));
+    assert_eq!(cached.summary.author_label(), "Account …123456");
+    storage.save_identity_for_site(site, &me).unwrap();
+    let (detail, _) = refresh().await.unwrap();
+    assert_eq!(detail.summary.author_label(), "Editor");
+    assert_eq!(detail.comments[0].author_name, "");
+    storage
+        .save_identity_for_site(
+            site,
+            &crate::models::UserSummary {
+                id: "acc-1".into(),
+                display_name: "Commenter".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let cached = storage
+        .get_page_detail_for_site(site, "200")
+        .unwrap()
+        .unwrap();
+    assert_eq!(cached.comments[0].author_name, "Commenter");
+    assert_eq!(cached.summary.author_name, None);
 
     let _updated = client
         .update_page(
@@ -965,4 +1023,24 @@ async fn dc_fetch_page_loads_content_and_comments_concurrently() {
             .unwrap();
     assert_eq!(detail.summary.title, "DC Page");
     assert!(meta.comments_ok);
+}
+
+#[test]
+fn author_display_names_stay_with_their_version() {
+    let dc = json!({"version":{"by":{"displayName":"DC user"}}});
+    assert_eq!(
+        parse_dc_page_summary(&dc, "").author_name.as_deref(),
+        Some("DC user")
+    );
+    assert_eq!(
+        super::parse::parse_confluence_comment(&dc, "1").author_name,
+        "DC user"
+    );
+    let cloud = json!({"version":{"authorId":"editor","author":{"publicName":"Public"}}});
+    assert_eq!(
+        super::parse::parse_cloud_page_summary(&cloud, "")
+            .author_name
+            .as_deref(),
+        Some("Public")
+    );
 }

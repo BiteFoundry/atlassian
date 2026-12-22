@@ -74,6 +74,9 @@ pub(crate) fn format_kanban_board(
         sanitize_terminal_inline(&board.board_type)
     ));
 
+    if board.columns_fallback {
+        out.push_str("(default columns — board config unavailable)\n");
+    }
     let col_count = columns.len().max(1);
     let top = format!(
         "┌{}┐\n",

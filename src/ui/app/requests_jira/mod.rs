@@ -33,55 +33,21 @@ impl AppState {
         ui.tasks.begin(format!("Board #{board_id}"));
         let storage = self.storage.clone();
         let tx = self.ui_tx.clone();
+        let mut board = self.boards[row].clone();
         tokio::spawn(async move {
-            let (columns, sprints, issues_res) = if let Some(sid) = sprint_id {
-                let (cols_res, sprints_res, issues_res) = tokio::join!(
-                    client.get_board_columns(board_id),
-                    client.list_board_sprints(board_id),
-                    sync::load_board_issues_for_site(
-                        &client,
-                        &storage,
-                        &site_id,
-                        board_id,
-                        Some(sid),
-                    ),
-                );
-                let sprints = sprints_res.unwrap_or_default();
-                if !sprints.is_empty() {
-                    let _ = storage.upsert_sprints_for_site(&site_id, &sprints);
-                }
-                (cols_res.unwrap_or_default(), sprints, issues_res)
-            } else {
-                let (cols_res, sprints_res) = tokio::join!(
-                    client.get_board_columns(board_id),
-                    client.list_board_sprints(board_id),
-                );
-                let sprints = sprints_res.unwrap_or_default();
-                if !sprints.is_empty() {
-                    let _ = storage.upsert_sprints_for_site(&site_id, &sprints);
-                }
-                let effective_sprint = sprints
-                    .iter()
-                    .find(|s| s.state.eq_ignore_ascii_case("active"))
-                    .map(|s| s.id);
-                let issues_res = sync::load_board_issues_for_site(
-                    &client,
-                    &storage,
-                    &site_id,
-                    board_id,
-                    effective_sprint,
-                )
-                .await;
-                (cols_res.unwrap_or_default(), sprints, issues_res)
-            };
-            match issues_res {
-                Ok(issues) => {
+            match sync::load_board_for_site(&client, &storage, &site_id, &mut board, sprint_id)
+                .await
+            {
+                Ok((sprints, issues)) => {
                     let _ = tx.send(UiMsg::BoardDataLoaded {
                         seq,
                         site_id,
                         board_id,
                         requested_sprint_id: sprint_id,
-                        columns,
+                        columns: crate::atlassian::agile::BoardColumnsResult {
+                            columns: board.columns,
+                            is_fallback: board.columns_fallback,
+                        },
                         sprints,
                         issues,
                     });

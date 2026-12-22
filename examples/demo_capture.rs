@@ -543,6 +543,7 @@ fn build_demo_state() -> (AppState, UiState) {
             board_type: "scrum".into(),
             project_key: Some("ENG".into()),
             project_name: Some("Core Platform".into()),
+            columns_fallback: false,
             columns: vec![
                 BoardColumn {
                     name: "To Do".into(),
@@ -576,6 +577,7 @@ fn build_demo_state() -> (AppState, UiState) {
             board_type: "kanban".into(),
             project_key: Some("INFRA".into()),
             project_name: Some("Cloud Infrastructure".into()),
+            columns_fallback: false,
             columns: vec![],
         },
     ];
@@ -942,6 +944,7 @@ fn build_demo_state() -> (AppState, UiState) {
         title: "System Architecture".into(),
         status: "current".into(),
         version_number: 14,
+        author_id: None,
         author_name: Some("Alex Rivera".into()),
         updated_at: "2026-12-13T13:45:00Z".into(),
         position: 0,
@@ -956,6 +959,7 @@ fn build_demo_state() -> (AppState, UiState) {
         title: "Zero-Downtime Migration Runbook".into(),
         status: "current".into(),
         version_number: 9,
+        author_id: None,
         author_name: Some("Alex Rivera".into()),
         updated_at: "2026-12-13T14:20:00Z".into(),
         position: 0,
@@ -970,6 +974,7 @@ fn build_demo_state() -> (AppState, UiState) {
         title: "API Gateway & Rate Limits".into(),
         status: "current".into(),
         version_number: 6,
+        author_id: None,
         author_name: Some("Maya Chen".into()),
         updated_at: "2026-12-12T16:10:00Z".into(),
         position: 1,
@@ -984,6 +989,7 @@ fn build_demo_state() -> (AppState, UiState) {
         title: "Incident Response Playbook".into(),
         status: "current".into(),
         version_number: 11,
+        author_id: None,
         author_name: Some("Priya Nair".into()),
         updated_at: "2026-12-11T08:00:00Z".into(),
         position: 1,
@@ -1116,6 +1122,7 @@ fn build_demo_state() -> (AppState, UiState) {
         comments: vec![ConfluenceComment {
             id: "cc-1".into(),
             page_id: "40211".into(),
+            author_id: None,
             author_name: "Liam Brooks".into(),
             body_raw: String::new(),
             body_markdown: "Updated rollback command for secondary Data Center pool.".into(),

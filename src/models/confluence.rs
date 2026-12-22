@@ -6,6 +6,7 @@ pub(super) const PAGE_COMPACT_OMITTED_FIELDS: &[&str] = &[
     "summary.parent_id",
     "summary.status",
     "summary.author_name",
+    "summary.author_id",
     "summary.updated_at",
     "summary.position",
     "summary.has_children",
@@ -43,6 +44,8 @@ pub struct PageSummary {
     pub title: String,
     pub status: String,
     pub version_number: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_id: Option<String>,
     pub author_name: Option<String>,
     pub updated_at: String,
     pub position: i32,
@@ -61,6 +64,8 @@ pub struct TocEntry {
 pub struct ConfluenceComment {
     pub id: String,
     pub page_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_id: Option<String>,
     pub author_name: String,
     pub body_raw: String,
     pub body_markdown: String,
@@ -87,7 +92,50 @@ pub struct PageDetail {
     pub incomplete: Vec<String>,
 }
 
+fn author_label(name: Option<&str>, id: Option<&str>) -> String {
+    let name = name.unwrap_or_default();
+    // Older caches stored Cloud account IDs in author_name.
+    let legacy = name.split_once(':').is_some_and(|(prefix, _)| {
+        !prefix.is_empty() && prefix.bytes().all(|c| c.is_ascii_digit())
+    }) || (name.len() == 24 && name.bytes().all(|c| c.is_ascii_hexdigit()));
+    if !legacy && !name.is_empty() && Some(name) != id {
+        return name.to_owned();
+    }
+    let account = id.unwrap_or(name);
+    if account.is_empty() {
+        return "-".into();
+    }
+    let start = account.char_indices().rev().nth(5).map_or(0, |(i, _)| i);
+    format!("Account …{}", &account[start..])
+}
+
+impl PageSummary {
+    pub(crate) fn author_label(&self) -> String {
+        author_label(self.author_name.as_deref(), self.author_id.as_deref())
+    }
+}
+
+impl ConfluenceComment {
+    pub(crate) fn author_label(&self) -> String {
+        author_label(Some(&self.author_name), self.author_id.as_deref())
+    }
+}
+
 impl PageDetail {
+    pub(crate) fn resolve_authors(&mut self, me: &super::UserSummary) {
+        if me.id.is_empty() || me.display_name.is_empty() || me.display_name == me.id {
+            return;
+        }
+        if self.summary.author_id.as_ref() == Some(&me.id) && self.summary.author_name.is_none() {
+            self.summary.author_name = Some(me.display_name.clone());
+        }
+        for c in &mut self.comments {
+            if c.author_id.as_ref() == Some(&me.id) && c.author_name.is_empty() {
+                c.author_name.clone_from(&me.display_name);
+            }
+        }
+    }
+
     pub(crate) fn output(&self, compact: bool) -> serde_json::Value {
         if compact {
             serde_json::json!({

@@ -24,13 +24,15 @@ impl Storage {
         {
             let mut stmt = tx.prepare_cached(
                 "
-                INSERT INTO boards (site_id, id, name, board_type, project_key, project_name, columns_json)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                INSERT INTO boards (site_id, id, name, board_type, project_key, project_name, columns_json, columns_source)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                        CASE WHEN ?7 = '[]' THEN 'unknown' WHEN ?8 THEN 'fallback' ELSE 'config' END)
                 ON CONFLICT(site_id, id) DO UPDATE SET
                     name = excluded.name,
                     board_type = excluded.board_type,
                     project_key = COALESCE(excluded.project_key, boards.project_key),
                     project_name = COALESCE(excluded.project_name, boards.project_name),
+                    columns_source = CASE WHEN excluded.columns_json != '[]' THEN excluded.columns_source ELSE boards.columns_source END,
                     columns_json = CASE
                         WHEN excluded.columns_json != '[]' THEN excluded.columns_json
                         ELSE boards.columns_json
@@ -47,6 +49,7 @@ impl Storage {
                     b.project_key,
                     b.project_name,
                     columns_json,
+                    b.columns_fallback,
                 ])?;
             }
         }
@@ -67,7 +70,7 @@ impl Storage {
         if let Some(pk) = project_key {
             let mut stmt = conn.prepare_cached(
                 "
-                SELECT id, name, board_type, project_key, project_name, columns_json
+                SELECT id, name, board_type, project_key, project_name, columns_json, columns_source
                 FROM boards
                 WHERE site_id = ?1 AND project_key = ?2
                 ORDER BY name COLLATE NOCASE ASC, id ASC
@@ -78,7 +81,7 @@ impl Storage {
         } else {
             let mut stmt = conn.prepare_cached(
                 "
-                SELECT id, name, board_type, project_key, project_name, columns_json
+                SELECT id, name, board_type, project_key, project_name, columns_json, columns_source
                 FROM boards
                 WHERE site_id = ?1
                 ORDER BY name COLLATE NOCASE ASC, id ASC
@@ -97,7 +100,7 @@ impl Storage {
         if let Some(pk) = project_key {
             let mut stmt = conn.prepare_cached(
                 "
-                SELECT site_id, id, name, board_type, project_key, project_name, columns_json
+                SELECT site_id, id, name, board_type, project_key, project_name, columns_json, columns_source
                 FROM boards
                 WHERE project_key = ?1
                 ORDER BY site_id ASC, name COLLATE NOCASE ASC, id ASC
@@ -112,7 +115,7 @@ impl Storage {
         } else {
             let mut stmt = conn.prepare_cached(
                 "
-                SELECT site_id, id, name, board_type, project_key, project_name, columns_json
+                SELECT site_id, id, name, board_type, project_key, project_name, columns_json, columns_source
                 FROM boards
                 ORDER BY site_id ASC, name COLLATE NOCASE ASC, id ASC
                 ",
@@ -358,7 +361,12 @@ impl Storage {
 
 fn map_board_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<BoardSummary> {
     let columns_json: String = row.get(offset + 5)?;
-    let columns: Vec<BoardColumn> = serde_json::from_str(&columns_json).unwrap_or_default();
+    let source: String = row.get(offset + 6)?;
+    // Pre-migration columns may be synthetic. Leave them empty to trigger a fresh lookup.
+    let columns: Vec<BoardColumn> = match source.as_str() {
+        "unknown" => Vec::new(),
+        _ => serde_json::from_str(&columns_json).unwrap_or_default(),
+    };
     Ok(BoardSummary {
         id: row.get(offset)?,
         name: row.get(offset + 1)?,
@@ -366,5 +374,6 @@ fn map_board_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<BoardSummary>
         project_key: row.get(offset + 3)?,
         project_name: row.get(offset + 4)?,
         columns,
+        columns_fallback: source == "fallback",
     })
 }
